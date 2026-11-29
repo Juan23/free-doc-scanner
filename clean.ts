@@ -220,16 +220,42 @@ half darkAt(float2 xy, half3 p) {
 half paleAt(float2 xy, half3 p) {
   return darkOf(levelsAt(xy, p, 0.95));
 }
-half paleAcross(float2 xy, half3 p, float2 across) {
-  return max(paleAt(xy - across, p), max(paleAt(xy, p), paleAt(xy + across, p)));
+// How much darker than the paper a pixel is, unclipped: a line's ink split between two pixels adds up.
+half inkAt(float2 xy, half3 p) {
+  half3 r = page.eval(xy).rgb / p;
+  return max(0.0, 1 - min(min(r.r, r.g), r.b));
 }
-half paleLine(float2 xy, half3 p, float2 across, half b) {
+// Ink as dark as Light shows it.
+half paleOf(half ink) {
+  return saturate((ink - 0.05) / 0.6);
+}
+// Across 3 pixels: the most ink one holds, and the most two side by side hold.
+half2 inkAcross(float2 xy, half3 p, float2 across) {
+  half a = inkAt(xy - across, p);
+  half b = inkAt(xy, p);
+  half c = inkAt(xy + across, p);
+  return half2(max(b, max(a, c)), b + max(a, c));
+}
+// How much a pixel stays as a pale line, and the ink it is drawn with. A line turned a little
+// splits its ink between two pixels, so the darker of the two takes both, up to the most ink one
+// pixel holds along the line (16 px covers a 2 degree line's half-pixel shift), which keeps a 2 px line as it is.
+half2 paleLine(float2 xy, half3 p, float2 across, half ink) {
   float2 along = across.yx;
-  half side = max(min(paleAt(xy - across, p), paleAt(xy + across, p)), max(paleAt(xy - 2 * across, p), paleAt(xy + 2 * across, p)));
-  half runs = min(min(paleAcross(xy - 4 * along, p, across), paleAcross(xy + 4 * along, p, across)),
-                  min(paleAcross(xy - 8 * along, p, across), paleAcross(xy + 8 * along, p, across)));
+  half a1 = inkAt(xy - across, p);
+  half c1 = inkAt(xy + across, p);
+  half2 n4 = inkAcross(xy - 4 * along, p, across);
+  half2 p4 = inkAcross(xy + 4 * along, p, across);
+  half2 n8 = inkAcross(xy - 8 * along, p, across);
+  half2 p8 = inkAcross(xy + 8 * along, p, across);
+  half far = max(inkAcross(xy - 16 * along, p, across).x, inkAcross(xy + 16 * along, p, across).x);
+  half peak = max(max(max(ink, max(a1, c1)), far), max(max(n4.x, p4.x), max(n8.x, p8.x)));
+  half runs = paleOf(min(min(n4.y, p4.y), min(n8.y, p8.y)));
+  half side = max(a1, c1);
+  half drawn = ink >= side ? min(ink + side, peak) : ink;
+  half b = paleOf(drawn);
+  half beside = max(min(paleOf(a1), paleOf(c1)), max(paleAt(xy - 2 * across, p), paleAt(xy + 2 * across, p)));
   half f = half(paleFloor);
-  return smoothstep(f, f + 0.05, b) * smoothstep(f, f + 0.05, runs) * (1 - smoothstep(0.25, 0.4, side / max(b, 0.01)));
+  return half2(smoothstep(f, f + 0.05, b) * smoothstep(f, f + 0.05, runs) * (1 - smoothstep(0.25, 0.4, beside / max(b, 0.01))), drawn);
 }
 half sumAcross(float2 xy, half3 p, float2 across) {
   return darkAt(xy - across, p) + darkAt(xy, p) + darkAt(xy + across, p);
@@ -264,11 +290,16 @@ half4 main(float2 xy) {
   half text = smoothstep(0.01, 0.04, letterInk.eval(xy).a);
   keep = max(keep, text);
   if (keep < 1 && dark > 0.1) keep = max(keep, max(ridge(xy, p, float2(1, 0)), ridge(xy, p, float2(0, 1))));
-  half b = paleAt(xy, p);
-  if (keep < 1 && b > half(paleFloor)) {
-    half pale = max(paleLine(xy, p, float2(1, 0), b), paleLine(xy, p, float2(0, 1), b));
-    c = mix(c, levelsAt(xy, p, 0.95), pale);
-    keep = max(keep, pale);
+  half ink = inkAt(xy, p);
+  half b = paleOf(ink);
+  // Half the floor lets in a crooked line's pixels, each holding part of its ink, which paleLine sums.
+  if (keep < 1 && b > 0.5 * half(paleFloor)) {
+    half2 h = paleLine(xy, p, float2(1, 0), ink);
+    half2 v = paleLine(xy, p, float2(0, 1), ink);
+    half2 pale = h.x >= v.x ? h : v;
+    half3 r = 1 - (1 - page.eval(xy).rgb / p) * (pale.y / max(ink, 0.01));
+    c = mix(c, saturate((r - 0.35) / 0.6), pale.x);
+    keep = max(keep, pale.x);
   }
   half lightStrokes = saturate((half(whitePoint) - 0.8) / 0.05);
   if (keep > 0 && lightStrokes > 0 && half(whitePoint) < 0.945 && b > 0.08) {

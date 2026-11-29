@@ -451,6 +451,9 @@ function Detail(props: {
   // Runs when the images are replaced, and when the editor or filter panel closes or unmounts.
   useEffect(() => () => disposeNextFrame(Object.values(previews.images ?? {})), [previews]);
   const livePreview = useStrengthPreview(previewPage, width * PixelRatio.get(), subjectKey, strengthsOpen ? recorded : null);
+  // A tapped filter's thumbnail stands in on the Select panel until its full-size preview is drawn.
+  const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
+  const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
   // Until a lift's store starts, another action would take its turn in Root's queue and drop it.
   const busy = props.busy || livePreview.finishing;
   // Closing hides the preview: the slider can vanish mid-drag (a second finger taps the thumbnail), and then no lift comes.
@@ -804,9 +807,7 @@ function Detail(props: {
         />
         {panel === 'filter' ? (
           <>
-            {livePreview.image && (
-              <LivePage image={livePreview.image} style={[styles.panelPreview, { top: insets.top + 12 }]} {...panelPreviewBox} />
-            )}
+            {panelImage && <LivePage image={panelImage} style={[styles.panelPreview, { top: insets.top + 12 }]} {...panelPreviewBox} />}
             <View
               style={[styles.sheet, styles.sheetDark, { paddingBottom: bottomPad(insets.bottom) }]}
               onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}>
@@ -820,9 +821,21 @@ function Detail(props: {
               </View>
               <Text style={styles.sheetHeading} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
                 Filter {pagesLabel(pickedPages.length)}
-                {livePreview.image && pickedPages.length > 1 ? ', the first shown' : ''}
+                {panelImage && pickedPages.length > 1 ? ', the first shown' : ''}
               </Text>
-              <FilterStrip {...stripProps} onFilter={(filter) => livePreview.session.store(filter, (f) => props.onFilterPages(pickedPages, f), { keep: 'untilNextChange' })} />
+              <FilterStrip
+                {...stripProps}
+                onFilter={async (filter) => {
+                  // The grid behind shows the pages as they were until every picked page is stored, so the first is shown filtered meanwhile.
+                  setTapped(filter.kind);
+                  livePreview.preview(filter);
+                  try {
+                    await livePreview.session.store(filter, (f) => props.onFilterPages(pickedPages, f), { keep: 'untilNextChange' });
+                  } finally {
+                    setTapped(null);
+                  }
+                }}
+              />
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Done"
