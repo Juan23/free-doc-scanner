@@ -11,7 +11,8 @@ import recordedFrames from './inkkeep.frames.json';
 // One tab-separated line per photo and strength: file, strength, pale (stroke pixels with contrast
 // under 60), paleKept%, dark, darkKept%, paperClean% (paper 6+ px from a stroke with luma 235 or
 // more), nearPaperClean% (the same for paper within 5 px of a stroke), pageWhite% (all measured
-// pixels with luma 235 or more), ms.
+// pixels with luma 235 or more), ms. Paper is flat, near neutral and not dark in the photo: Clean
+// keeps a coloured band, a photo or a dark card, and a coloured desk past a missed page edge.
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const fs = require('fs') as {
@@ -79,6 +80,25 @@ function readLuma(image: SkImage): Uint8Array {
     luma[i] = Math.round(0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2]);
   }
   return luma;
+}
+
+/** 1 where the photo is near neutral (its channels within 25% of the brightest) and at least 0.3 of its 90th-percentile luma, as paper in a deep shadow is. */
+function paperLike(image: SkImage, luma: Uint8Array): Uint8Array {
+  const rgba = image.readPixels(0, 0, {
+    width: image.width(),
+    height: image.height(),
+    colorType: ColorType.RGBA_8888,
+    alphaType: AlphaType.Unpremul,
+  }) as Uint8Array;
+  const sorted = Uint8Array.from(luma).sort();
+  const least = 0.3 * sorted[Math.floor(0.9 * (sorted.length - 1))];
+  const out = new Uint8Array(luma.length);
+  for (let i = 0, j = 0; i < luma.length; i++, j += 4) {
+    const hi = Math.max(rgba[j], rgba[j + 1], rgba[j + 2]);
+    const lo = Math.min(rgba[j], rgba[j + 1], rgba[j + 2]);
+    out[i] = luma[i] >= least && hi - lo <= 0.25 * hi ? 1 : 0;
+  }
+  return out;
 }
 
 const BLOCK = 32;
@@ -170,7 +190,7 @@ function inputMasks(cIn: Float32Array, w: number, h: number) {
   return { x0, x1, y0, y1, stroke, near };
 }
 
-function measure(cIn: Float32Array, m: ReturnType<typeof inputMasks>, lumaOut: Uint8Array, w: number, h: number) {
+function measure(cIn: Float32Array, m: ReturnType<typeof inputMasks> & { paperLike: Uint8Array }, lumaOut: Uint8Array, w: number, h: number) {
   const cOut = contrastMap(lumaOut, w, h);
   const n = { pale: 0, paleKept: 0, dark: 0, darkKept: 0, paper: 0, paperClean: 0, nearPaper: 0, nearPaperClean: 0, all: 0, white: 0 };
   for (let y = m.y0; y < m.y1; y++) {
@@ -187,7 +207,7 @@ function measure(cIn: Float32Array, m: ReturnType<typeof inputMasks>, lumaOut: U
           n.dark++;
           n.darkKept += kept;
         }
-      } else if (cIn[i] < 8) {
+      } else if (cIn[i] < 8 && m.paperLike[i]) {
         const clean = lumaOut[i] >= 235 ? 1 : 0;
         if (m.near[i]) {
           n.nearPaper++;
@@ -256,7 +276,7 @@ function selectShard(files: string[], shard?: string): { files: string[]; n: num
         const h = page.height();
         const lumaIn = readLuma(page);
         const cIn = contrastMap(lumaIn, w, h);
-        const masks = inputMasks(cIn, w, h);
+        const masks = { ...inputMasks(cIn, w, h), paperLike: paperLike(page, lumaIn) };
 
         for (const strength of Object.keys(FLOORS).map(Number)) {
           const t0 = performance.now();
