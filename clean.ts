@@ -2,6 +2,7 @@ import {
   AlphaType, ColorType, FilterMode, MipmapMode, Skia, TileMode, type SkImage, type SkMatrix, type SkSurface,
 } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
+import { AppState } from 'react-native';
 
 import type { Disposable } from './liveImages';
 import { copyPage, heldPhoto, keepOriginal, originalOf, readPage, replacePage } from './scans';
@@ -1317,8 +1318,8 @@ export function shrunkCopy(
  * `image` is the page's full untouched photo, not a thumbnail: the paper and ink are measured on a
  * small copy of it. A new image `width` pixels wide, as tall as the photo's shape makes it. Writes
  * no file. The caller disposes the result; everything else made here is freed. The paper, ink and
- * past-edge analysis runs on the same small copy at any width, so a preview and the page stored from
- * the photo agree. A width under 500 px is cleaned at 500 px (or the photo's width, if narrower), then
+ * past-edge analysis runs on the same small copy at any width, so a preview of a filter matches
+ * the page `cleanPage` stores from the photo. A width under 500 px is cleaned at 500 px (or the photo's width, if narrower), then
  * shrunk: the final pass per output pixel would break text into fragments. A hairline the full-size
  * pass keeps can still vanish from such a preview (0.8 px grid on a 3024 px photo).
  */
@@ -1630,11 +1631,13 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
   }
   const image = await readPage(originalOf(uri));
   try {
-    // The GPU pass strengthPreview draws, so the stored page is the one previewed.
+    // The GPU pass strengthPreview draws, so the stored page is the one previewed. iOS's Metal
+    // refuses GPU work from an app in the background, as when the user leaves during a scan's store.
+    const surface = AppState.currentState === 'background' ? cpuSurface : gpuSurface;
     const analysis = analysePage(image);
     let filtered: SkImage;
     try {
-      filtered = filterAnalysed(analysis, filter, image.width(), image.height(), gpuSurface);
+      filtered = filterAnalysed(analysis, filter, image.width(), image.height(), surface);
     } finally {
       analysis.dispose();
     }

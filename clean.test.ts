@@ -5,6 +5,7 @@
 import {
   AlphaType, BlurStyle, ColorType, ImageFormat, Skia, type SkImage,
 } from '@shopify/react-native-skia';
+import { AppState } from 'react-native';
 
 import { cleanPages, defaultFilter, filterImage, filterPreviews, markDarkBackground, pageFilter, setDefaultFilter, sharedFilter, shrunkCopy, strengthPreview, type Filter } from './clean';
 import { rotatePage } from './upright';
@@ -658,12 +659,26 @@ it('stores a Clean page from the full-size GPU pass the strength preview draws',
   const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen');
 
   try {
-    const photo = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(mockFiles.get(PAGE1)!))!;
     await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
 
-    expect(offscreen).toHaveBeenCalledWith(photo.width(), photo.height());
-    photo.dispose();
+    expect(offscreen).toHaveBeenCalledWith(W, H);
   } finally {
+    offscreen.mockRestore();
+  }
+}, 30000);
+
+it('stores on the CPU while the app is in the background, where iOS refuses GPU work', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen');
+  const state = AppState.currentState;
+  AppState.currentState = 'background';
+
+  try {
+    await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+
+    expect(offscreen).not.toHaveBeenCalled();
+  } finally {
+    AppState.currentState = state;
     offscreen.mockRestore();
   }
 }, 30000);
