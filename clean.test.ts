@@ -683,6 +683,32 @@ it('stores on the CPU while the app is in the background, where iOS refuses GPU 
   }
 }, 30000);
 
+it('stores the page again on the CPU when the app goes to the background during its GPU pass', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  let leaving = false;
+  const [, changed] = jest.mocked(AppState.addEventListener).mock.calls[0];
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen').mockImplementation((w, h) => {
+    if (leaving) changed('background');
+    return Skia.Surface.Make(w, h);
+  });
+  const fullSize = jest.spyOn(Skia.Surface, 'Make');
+  const fullSizeSurfaces = () => fullSize.mock.calls.filter(([w, h]) => w === W && h === H).length;
+
+  try {
+    await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+    const staying = fullSizeSurfaces();
+    fullSize.mockClear();
+    leaving = true;
+    const failed = await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+
+    expect(failed).toBe(0);
+    expect(fullSizeSurfaces()).toBe(staying + 1);
+  } finally {
+    fullSize.mockRestore();
+    offscreen.mockRestore();
+  }
+}, 60000);
+
 it('measures the paper and ink once for the Clean and Grayscale previews of a page', async () => {
   mockFiles.set(PAGE1, photographedPage());
   // The analysis ends by making the past-edge mask; nothing else here makes one.
