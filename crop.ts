@@ -712,6 +712,118 @@ function runsOnPast(q: Quad, inPatch: Patch['inPatch'], rgba: Uint8Array, w: num
   });
 }
 
+// Share of the way up the brightness inside a frame where its brightest paper is read.
+const BRIGHT_SHARE = 0.9;
+// Share of that brightness, and most hue gap from its colour, that a pixel keeps to count as that paper; print and shade fall out.
+const BRIGHT_KEPT = 0.8;
+const BRIGHT_HUE = 0.05;
+// Share of the brightest paper's outline lying past a frame's sides that makes the frame cut the page; a frame round the page leaves at most 3% out on DocUNet, where a frame across a page leaves 8% or more.
+const MAX_PAGE_OUTSIDE = 0.05;
+// Share of that outline past a side under which none of it lies past the side.
+const NONE_PAST = 0.01;
+// Share of a side's points with a change of colour across it, under which the side runs over paper along part of it; glare can join a page to a pale table, but each side keeps its edge (SmartDoc).
+const MIN_STEP_ACROSS = 2 / 3;
+
+/** True when a side runs on paper with no change of colour across it, and the frame's brightest paper, all of it that joins up inside and out, runs on past the frame, but not past one of its sides inside the photo: the frame lies across the page, where a pale table runs on past every side. */
+function crossesPage(q: Quad, rgba: Uint8Array, w: number, h: number): boolean {
+  const n = w * h;
+  const { at, medianColour, sides } = framePaper(q, rgba, w, h);
+  // A side along the photo's edge has nothing past it to differ from.
+  const alongPhotoEdge = sides.map(({ nx, ny, points }) => points.filter(({ x, y }) => at(x + nx * RING[RING.length - 1], y + ny * RING[RING.length - 1]) < 0).length > points.length / 2);
+  const edgeless = sides.map(
+    ({ nx, ny, points }, s) =>
+      !alongPhotoEdge[s] &&
+      points.filter(({ x, y }) => {
+        const [inside, outside] = [-1, 1].map((dir) => medianColour(RING.map((d) => at(x + dir * nx * d, y + dir * ny * d))));
+        return !inside || !outside || !sameColour(inside, outside);
+      }).length <
+        MIN_STEP_ACROSS * points.length,
+  );
+  if (!edgeless.some(Boolean)) return false;
+  // The side outBy last found the point farthest past.
+  let pastSide = 0;
+  // Px outside the frame, negative inside.
+  const outBy = (x: number, y: number) => {
+    let out = -Infinity;
+    for (let s = 0; s < 4; s++) {
+      const d = (x + 0.5 - q[s].x) * sides[s].nx + (y + 0.5 - q[s].y) * sides[s].ny;
+      if (d > out) [out, pastSide] = [d, s];
+    }
+    return out;
+  };
+  const luma = new Uint8Array(n);
+  const inside = new Uint8Array(n);
+  const counts = new Uint32Array(256);
+  let insideCount = 0;
+  for (let p = 0; p < n; p++) {
+    luma[p] = (rgba[p * 4] * 77 + rgba[p * 4 + 1] * 150 + rgba[p * 4 + 2] * 29) >> 8;
+    // Clear of the side's own edge.
+    if (outBy(p % w, Math.floor(p / w)) < -3) {
+      inside[p] = 1;
+      counts[luma[p]]++;
+      insideCount++;
+    }
+  }
+  let top = 255;
+  for (let below = insideCount; top > 0 && below - counts[top] >= BRIGHT_SHARE * insideCount; top--) below -= counts[top];
+  const ref = [0, 0, 0];
+  for (let p = 0; p < n; p++) {
+    if (!inside[p] || luma[p] < top) continue;
+    for (let c = 0; c < 3; c++) ref[c] += rgba[p * 4 + c];
+  }
+  const isPaper = (p: number) => luma[p] >= BRIGHT_KEPT * top && hueGap(colourOf(rgba, p * 4), ref) <= BRIGHT_HUE;
+
+  // The largest piece of that paper that reaches inside the frame.
+  const piece = new Int32Array(n);
+  const queue = new Int32Array(n);
+  let best = 0;
+  let bestSize = 0;
+  for (let s = 0; s < n; s++) {
+    if (!inside[s] || piece[s] || !isPaper(s)) continue;
+    const id = s + 1;
+    let tail = 0;
+    queue[tail++] = s;
+    piece[s] = id;
+    for (let head = 0; head < tail; head++) {
+      const p = queue[head];
+      const x = p % w;
+      // Steps of 1 and 2 px, so a stroke of print 1 px wide does not split the paper.
+      for (let k = 0; k < 8; k++) {
+        const j = 1 + (k >> 2);
+        const o = (k & 3) === 0 ? (x >= j ? p - j : -1) : (k & 3) === 1 ? (x < w - j ? p + j : -1) : (k & 3) === 2 ? p - j * w : p + j * w;
+        if (o < 0 || o >= n || piece[o] || !isPaper(o)) continue;
+        piece[o] = id;
+        queue[tail++] = o;
+      }
+    }
+    if (tail > bestSize) [best, bestSize] = [id, tail];
+  }
+  if (!best) return false;
+
+  const hull = patchHull((p) => piece[p] === best, w, h);
+  const past = [0, 0, 0, 0];
+  let all = 0;
+  for (let y = 0; y < h; y++) {
+    // The hull's span along this row's middle, from its edges that cross it.
+    const cy = y + 0.5;
+    let lo = Infinity;
+    let hi = -Infinity;
+    hull.forEach((a, i) => {
+      const b = hull[(i + 1) % hull.length];
+      if ((a.y <= cy) === (b.y <= cy)) return;
+      const x = a.x + ((cy - a.y) * (b.x - a.x)) / (b.y - a.y);
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+    });
+    for (let x = Math.max(0, Math.ceil(lo - 0.5)); x <= Math.min(w - 1, Math.floor(hi - 0.5)); x++) {
+      all++;
+      if (outBy(x, y) > 2) past[pastSide]++;
+    }
+  }
+  const clearSide = past.some((v, s) => v <= NONE_PAST * all && !alongPhotoEdge[s]);
+  return clearSide && past.reduce((a, b) => a + b) > MAX_PAGE_OUTSIDE * all;
+}
+
 // shortcut: a band flush with the page's end in exactly the surface's colour, with no edge where the page ends, is left outside the frame, and so is one 15 per channel darker than a brown desk on a tilted page in 5 of 16 tries (#116), upgrade when a real photo shows one.
 /** The page as the largest patch the surface round it does not reach, framed by its largest quad, or null when that frame leaves part of the patch out, is not filled by it, or fails a frame check. */
 function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: Int16Array, rgba: Uint8Array, w: number, h: number): Quad | null {
@@ -751,11 +863,9 @@ function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: In
       const o = at(x + nx * d, y + ny * d);
       return o < 0 || (!inPatch(o / 4) && !isPaper(o) && brightness(colourOf(rgba, o)) < PAPER_BRIGHT * paperBrightness);
     }).length > RING.length / 2;
-  const edged = sides.every(
-    ({ nx, ny, points }) =>
-      points.filter(({ x, y }) => pageEdge(x, y, nx, ny)).length >= RING_SHARE * points.length &&
-      points.filter(({ x, y }) => surfacePast(x, y, nx, ny)).length >= RING_SHARE * points.length,
-  );
+  const share = (test: typeof pageEdge) => sides.map(({ nx, ny, points }) => points.filter(({ x, y }) => test(x, y, nx, ny)).length >= RING_SHARE * points.length);
+  // A box or clipboard round the page is dark inside every side; a printed band, as a footer, inside one only.
+  const edged = share(surfacePast).every(Boolean) && share(pageEdge).filter(Boolean).length >= 3;
   // A band the surface took in, in a colour near its own, carries both neighbouring sides' edges on past the side; past a page's end there is surface on both sides of their lines.
   const outlineCarriesOn = (s: number) =>
     [0, 1].every((j) => {
@@ -876,8 +986,15 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
     }
   }
 
-  // A frame that ends at a band, lies across the page, has the page's paper running on past it or ends at a flush band's near edge with the desk past it is turned away, never swapped for another: a cut page is worse than the whole photo.
-  if (endsAtBand(bestQuad, rgba, w, h) || liesAcrossPage(bestQuad, rgba, w, h) || runsOnPast(bestQuad, unreached.inPatch, rgba, w, h) || endsAtBandEdge(bestQuad, gx, gy, rgba, w, h, true)) return null;
+  // A frame that ends at a band, lies across the page, has the page's paper running on past it, ends at a flush band's near edge with the desk past it or crosses the page's brightest paper is turned away, never swapped for another: a cut page is worse than the whole photo.
+  if (
+    endsAtBand(bestQuad, rgba, w, h) ||
+    liesAcrossPage(bestQuad, rgba, w, h) ||
+    runsOnPast(bestQuad, unreached.inPatch, rgba, w, h) ||
+    endsAtBandEdge(bestQuad, gx, gy, rgba, w, h, true) ||
+    crossesPage(bestQuad, rgba, w, h)
+  )
+    return null;
   return refineFrame(bestQuad, gx, gy, w, h);
 }
 
