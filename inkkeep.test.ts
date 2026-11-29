@@ -233,14 +233,15 @@ function selectShard(files: string[], shard?: string): { files: string[]; n: num
       .sort();
     const { files, n: shards } = selectShard(allFiles, process.env.SHARD);
     expect(files.length).toBeGreaterThan(0);
+    const frames = recordedFrames as Record<string, number[][]>;
+    expect(files.filter((f) => !frames[f])).toEqual([]);
     const floorsHold = shards === 1 || shards === 4;
     const outPath = process.env.OUT;
     const byStrength = new Map<number, ReturnType<typeof shares>[]>();
 
     for (const file of files) {
       const filePath = path.join(DOCUNET_DIR!, file);
-      const frame = (recordedFrames as Record<string, number[][]>)[file];
-      if (!frame) throw new Error(`No recorded frame for ${file} in inkkeep.frames.json`);
+      const frame = frames[file];
       const memKey = `mem://${file}.jpg`;
       await cropPage(filePath, frame.map(([x, y]) => ({ x, y })) as Quad, memKey);
       const pageBytes = mockFiles.get(memKey)!;
