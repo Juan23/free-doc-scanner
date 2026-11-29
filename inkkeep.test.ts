@@ -3,7 +3,9 @@
  */
 /// <reference types="jest" />
 import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
-import { cropPage, findPage } from './crop';
+import { cropPage, type Quad } from './crop';
+// findPage's corners on main d1e0a42, so a crop.ts change cannot move Clean's scores (#122).
+import recordedFrames from './inkkeep.frames.json';
 
 // Scores Clean on real photos and fails below FLOORS (DOCUNET=<folder> [CLEAN=<module>] [SHARD=i/n] [OUT=<file>]).
 // One tab-separated line per photo and strength: file, strength, pale (stroke pixels with contrast
@@ -205,8 +207,8 @@ type Floor = Omit<ReturnType<typeof shares>, 'pageWhite'>;
 // Means over docunet-original, whole or a SHARD=i/4 quarter, that the filter clears by 0.7+ points; shards of another size are only scored.
 // paleKept and darkKept score table or carpet texture as print, so they fall where Clean whitens the table (such as 26_1).
 const FLOORS: Record<number, Floor> = {
-  1: { paleKept: 48, darkKept: 94, paperClean: 95, nearPaperClean: 96 },
-  2: { paleKept: 27, darkKept: 93, paperClean: 96, nearPaperClean: 97 },
+  1: { paleKept: 52, darkKept: 94, paperClean: 95, nearPaperClean: 96 },
+  2: { paleKept: 26, darkKept: 94, paperClean: 96, nearPaperClean: 97 },
 };
 const pct = (a: number, b: number) => (a / (b || 1)) * 100;
 function shares(n: Counts) {
@@ -231,15 +233,17 @@ function selectShard(files: string[], shard?: string): { files: string[]; n: num
       .sort();
     const { files, n: shards } = selectShard(allFiles, process.env.SHARD);
     expect(files.length).toBeGreaterThan(0);
+    const frames = recordedFrames as Record<string, number[][]>;
+    expect(files.filter((f) => !frames[f])).toEqual([]);
     const floorsHold = shards === 1 || shards === 4;
     const outPath = process.env.OUT;
     const byStrength = new Map<number, ReturnType<typeof shares>[]>();
 
     for (const file of files) {
       const filePath = path.join(DOCUNET_DIR!, file);
-      const found = await findPage(filePath);
+      const frame = frames[file];
       const memKey = `mem://${file}.jpg`;
-      await cropPage(filePath, found.corners, memKey);
+      await cropPage(filePath, frame.map(([x, y]) => ({ x, y })) as Quad, memKey);
       const pageBytes = mockFiles.get(memKey)!;
       mockFiles.delete(memKey);
 
@@ -287,5 +291,5 @@ function selectShard(files: string[], shard?: string): { files: string[]; n: num
         .filter((f) => f.mean < f.min);
     });
     expect(below).toEqual([]);
-  }, 600000);
+  }, 4 * 3600000); // a quarter takes about 2 h when all four run at once
 });
