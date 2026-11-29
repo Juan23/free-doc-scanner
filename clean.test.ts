@@ -686,7 +686,7 @@ it('stores on the CPU while the app is in the background, where iOS refuses GPU 
 it('stores the page again on the CPU when the app goes to the background during its GPU pass', async () => {
   mockFiles.set(PAGE1, photographedPage());
   let leaving = false;
-  const [, changed] = jest.mocked(AppState.addEventListener).mock.calls[0];
+  const [, changed] = jest.mocked(AppState.addEventListener).mock.calls.find(([type]) => type === 'change')!;
   const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen').mockImplementation((w, h) => {
     if (leaving) changed('background');
     return Skia.Surface.Make(w, h);
@@ -708,6 +708,19 @@ it('stores the page again on the CPU when the app goes to the background during 
     offscreen.mockRestore();
   }
 }, 60000);
+
+it('stores the page on the CPU when its GPU pass fails', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen').mockImplementation(() => {
+    throw new Error('GPU work refused');
+  });
+
+  try {
+    expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(0);
+  } finally {
+    offscreen.mockRestore();
+  }
+}, 30000);
 
 it('measures the paper and ink once for the Clean and Grayscale previews of a page', async () => {
   mockFiles.set(PAGE1, photographedPage());

@@ -1636,18 +1636,17 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
   }
   const image = await readPage(originalOf(uri));
   try {
-    // iOS's Metal refuses GPU work from an app in the background, so a page whose GPU pass ran
-    // as the user left is stored again on the CPU.
-    const onGpu = AppState.currentState !== 'background';
-    const leaves = timesBackgrounded;
-    await storeFiltered(uri, image, filter, onGpu ? gpuSurface : cpuSurface);
-    if (onGpu && timesBackgrounded !== leaves) await storeFiltered(uri, image, filter, cpuSurface);
+    // iOS's Metal refuses GPU work from an app in the background, as when the user leaves mid-store.
+    const backgroundsBefore = timesBackgrounded;
+    const storedOnGpu = AppState.currentState !== 'background'
+      && await storeFiltered(uri, image, filter, gpuSurface).then(() => timesBackgrounded === backgroundsBefore, () => false);
+    if (!storedOnGpu) await storeFiltered(uri, image, filter, cpuSurface);
   } finally {
     image.dispose();
   }
 }
 
-/** The GPU pass strengthPreview draws, so the stored page is the one previewed. */
+/** On `gpuSurface` this is the pass strengthPreview draws, so the stored page is the one previewed. */
 async function storeFiltered(uri: string, image: SkImage, filter: Filter, surface: MakeSurface): Promise<void> {
   const analysis = analysePage(image);
   let filtered: SkImage;
