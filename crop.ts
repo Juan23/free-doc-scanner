@@ -732,7 +732,7 @@ const PAPER_STEPS = [[-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, -2],
 // Share of a side's points with a change of colour across it, under which the side runs over paper along part of it; glare can join a page to a pale table, but each side keeps its edge (SmartDoc).
 const MIN_STEP_ACROSS = 2 / 3;
 
-/** Whether a pixel is the brightest paper among the `among` pixels: at `kept` of their 90th percentile of brightness or more, and near the hue of what lies above it. */
+/** Whether a pixel is the brightest paper among the `among` pixels: at `kept` of their 90th percentile of brightness or more, and near the hue of the pixels at or above it. */
 function brightestPaper(rgba: Uint8Array, among: Uint8Array, kept: number): (p: number) => boolean {
   const n = among.length;
   const luma = new Uint8Array(n);
@@ -784,18 +784,21 @@ function largestPaperPiece(inside: Uint8Array, isPaper: (p: number) => boolean, 
   return { piece, best };
 }
 
-/** The span a convex hull covers along the row at height cy, from its edges that cross it; [Infinity, -Infinity] when none do. */
-function hullSpan(hull: Point[], cy: number): [number, number] {
-  let lo = Infinity;
-  let hi = -Infinity;
-  hull.forEach((a, i) => {
-    const b = hull[(i + 1) % hull.length];
-    if ((a.y <= cy) === (b.y <= cy)) return;
-    const x = a.x + ((cy - a.y) * (b.x - a.x)) / (b.y - a.y);
-    lo = Math.min(lo, x);
-    hi = Math.max(hi, x);
-  });
-  return [lo, hi];
+/** Calls `visit` on each pixel of the photo whose middle lies inside the convex hull. */
+function forEachHullPixel(hull: Point[], w: number, h: number, visit: (x: number, y: number) => void) {
+  for (let y = 0; y < h; y++) {
+    const cy = y + 0.5;
+    let lo = Infinity;
+    let hi = -Infinity;
+    hull.forEach((a, i) => {
+      const b = hull[(i + 1) % hull.length];
+      if ((a.y <= cy) === (b.y <= cy)) return;
+      const x = a.x + ((cy - a.y) * (b.x - a.x)) / (b.y - a.y);
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+    });
+    for (let x = Math.max(0, Math.ceil(lo - 0.5)); x <= Math.min(w - 1, Math.floor(hi - 0.5)); x++) visit(x, y);
+  }
 }
 
 /** True when a side inside the photo has no change of colour across over a third of it, and the hull of the frame's brightest paper (its largest joined piece reaching inside) runs on past the frame but stays clear of some side inside the photo: the frame lies across the page, where a pale table runs on past every side. */
@@ -835,27 +838,28 @@ function paperPast(q: Quad, rgba: Uint8Array, w: number, h: number, kept: number
   const { piece, best } = largestPaperPiece(inside, brightestPaper(rgba, inside, kept), w, h);
   if (!best) return null;
 
-  const hull = patchHull((p) => piece[p] === best, w, h);
   const past = [0, 0, 0, 0];
   let all = 0;
-  for (let y = 0; y < h; y++) {
-    const [lo, hi] = hullSpan(hull, y + 0.5);
-    for (let x = Math.max(0, Math.ceil(lo - 0.5)); x <= Math.min(w - 1, Math.floor(hi - 0.5)); x++) {
-      all++;
-      const s = farthestPast(x, y);
-      if (distancePast(x, y, s) > SIDE_BLUR) past[s]++;
-    }
-  }
+  forEachHullPixel(patchHull((p) => piece[p] === best, w, h), w, h, (x, y) => {
+    all++;
+    const s = farthestPast(x, y);
+    if (distancePast(x, y, s) > SIDE_BLUR) past[s]++;
+  });
   return { past, all };
 }
 
 // A crumpled page or receipt fills this share of the quad round its hull; a page with a white patch of table joined to it fills less (DocUNet 4_2).
 const ENCLOSED_FILL = 0.85;
-// Longest over shortest side of a receipt's frame.
-const RECEIPT_SIDE_RATIO = 6;
-// Share of the brightest paper's brightness kept by paper in shade or past a fold, which a frame round the page has at most MAX_LOOSE_PAST of past it (0.003 on DocUNet, 0.02 or more where it cuts the page).
+// A receipt's frame.
+const ENCLOSED_MAX_SIDE_RATIO = 6;
+// Share of the brightest paper's brightness kept by paper in shade or past a fold, which a frame round the page has under MAX_LOOSE_PAST of past it (0.003 on DocUNet, 0.02 or more where it cuts the page).
 const LOOSE_KEPT = 0.6;
 const MAX_LOOSE_PAST = 0.02;
+// Search-copy px just past a side, and farther out, whose colours a page's edge with the surface right past it keeps alike; a thin printed band past the side, as a leaflet's coloured end, does not (DocUNet 7_1).
+const JUST_PAST = [1, 2, 3];
+const FARTHER_PAST = [8, 9, 10, 11, 12];
+// Share of a side's points where they are alike.
+const MIN_ALIKE_PAST = 0.7;
 
 /** The convex hull of the brightest paper joined to the photo's middle third, as a patch, or an empty one when that paper reaches the photo's edge. */
 function paperPatch(rgba: Uint8Array, w: number, h: number): Patch {
@@ -870,16 +874,12 @@ function paperPatch(rgba: Uint8Array, w: number, h: number): Patch {
   let size = 0;
   const onPhotoEdge = (p: number) => p % w === 0 || p % w === w - 1 || p < w || p >= n - w;
   let reachesPhotoEdge = false;
-  for (let p = 0; p < n && best; p++) if (piece[p] === best && onPhotoEdge(p)) reachesPhotoEdge = true;
+  for (let p = 0; p < n && !reachesPhotoEdge; p++) reachesPhotoEdge = piece[p] === best && onPhotoEdge(p);
   if (best && !reachesPhotoEdge) {
-    const hull = patchHull((p) => piece[p] === best, w, h);
-    for (let y = 0; y < h; y++) {
-      const [lo, hi] = hullSpan(hull, y + 0.5);
-      for (let x = Math.max(0, Math.ceil(lo - 0.5)); x <= Math.min(w - 1, Math.floor(hi - 0.5)); x++) {
-        filled[y * w + x] = 1;
-        size++;
-      }
-    }
+    forEachHullPixel(patchHull((p) => piece[p] === best, w, h), w, h, (x, y) => {
+      filled[y * w + x] = 1;
+      size++;
+    });
   }
   return { inPatch: (p: number) => p >= 0 && filled[p] === 1, size, runnerUp: 0 };
 }
@@ -895,7 +895,7 @@ function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: In
   const q = ordered && enclose ? enclosing(ordered, hull) : ordered;
   if (!q || area(q) < minArea) return null;
   const lengths = [0, 1, 2, 3].map((s) => Math.hypot(q[(s + 1) % 4].x - q[s].x, q[(s + 1) % 4].y - q[s].y));
-  if (Math.max(...lengths) > (enclose ? RECEIPT_SIDE_RATIO : MAX_SIDE_RATIO) * Math.min(...lengths)) return null;
+  if (Math.max(...lengths) > (enclose ? ENCLOSED_MAX_SIDE_RATIO : MAX_SIDE_RATIO) * Math.min(...lengths)) return null;
 
   const { at, medianColour, paper, isPaper, sides, besideNeighbours } = framePaper(q, rgba, w, h);
   let leftOut = 0;
@@ -948,10 +948,9 @@ function enclosing(q: Quad, hull: Point[]): Quad | null {
   const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
   const lines = [0, 1, 2, 3].map((s) => {
     const l = lineThrough(q[s], q[(s + 1) % 4]);
-    // Outward is away from the middle.
-    const sign = cx * Math.cos(l.theta) + cy * Math.sin(l.theta) < l.rho ? 1 : -1;
-    const reach = Math.max(...hull.map((p) => sign * (p.x * Math.cos(l.theta) + p.y * Math.sin(l.theta))));
-    return { theta: l.theta, rho: Math.max(sign * l.rho, reach) * sign };
+    const outward = cx * Math.cos(l.theta) + cy * Math.sin(l.theta) < l.rho ? 1 : -1;
+    const reach = Math.max(...hull.map((p) => outward * (p.x * Math.cos(l.theta) + p.y * Math.sin(l.theta))));
+    return { theta: l.theta, rho: Math.max(outward * l.rho, reach) * outward };
   });
   const corners = [intersect(lines[3], lines[0]), intersect(lines[0], lines[1]), intersect(lines[1], lines[2]), intersect(lines[2], lines[3])];
   return corners.some((p) => !p) ? null : orderCorners(corners as Quad);
@@ -1078,23 +1077,28 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
   return refineFrame(bestQuad, gx, gy, w, h);
 }
 
-/** The frame round the brightest paper joined to the photo's middle, when the line search finds no frame at all; null when it fails a patch check, a looser paper runs on past it, or the surface round the page does not reach past every side, as past a coloured part of the page. */
+/** The frame round the brightest paper joined to the photo's middle, for when the line search finds none; null when a looser paper spills past it, or the surface round the page does not reach past every side or changes colour just past one (a coloured part of the page). It is not fitted to the edges, which would pull a side moved out round a curl back in. */
 function paperCorners(surface: Uint8Array, gx: Int16Array, gy: Int16Array, rgba: Uint8Array, w: number, h: number): Quad | null {
   const q = patchCorners(paperPatch(rgba, w, h), gx, gy, rgba, w, h, true);
   if (!q) return null;
   const spill = paperPast(q, rgba, w, h, LOOSE_KEPT);
-  if (spill && spill.past.reduce((a, b) => a + b) > MAX_LOOSE_PAST * spill.all) return null;
-  const { at, sides } = framePaper(q, rgba, w, h);
-  const reachedPast = sides.every(
-    ({ nx, ny, points }) =>
-      points.filter(({ x, y }) =>
-        RING.filter((d) => {
-          const o = at(x + nx * d, y + ny * d);
-          return o < 0 || surface[o / 4] === 1;
-        }).length > RING.length / 2,
-      ).length >= RING_SHARE * points.length,
+  if (spill && spill.past.reduce((a, b) => a + b) >= MAX_LOOSE_PAST * spill.all) return null;
+  const { at, medianColour, sides } = framePaper(q, rgba, w, h);
+  const shareOfPoints = (test: (x: number, y: number, nx: number, ny: number) => boolean) =>
+    sides.map(({ nx, ny, points }) => points.filter(({ x, y }) => test(x, y, nx, ny)).length / points.length);
+  const reached = shareOfPoints(
+    (x, y, nx, ny) =>
+      RING.filter((d) => {
+        const o = at(x + nx * d, y + ny * d);
+        return o < 0 || surface[o / 4] === 1;
+      }).length >
+      RING.length / 2,
   );
-  return reachedPast ? refineFrame(q, gx, gy, w, h) : null;
+  const alike = shareOfPoints((x, y, nx, ny) => {
+    const [near, far] = [JUST_PAST, FARTHER_PAST].map((ds) => medianColour(ds.map((d) => at(x + nx * d, y + ny * d))));
+    return !near || !far || !unlikeSurface(near, far);
+  });
+  return reached.every((v) => v >= RING_SHARE) && alike.every((v) => v >= MIN_ALIKE_PAST) ? q : null;
 }
 
 /** When no page stands out, the corners are the whole photo's. */
