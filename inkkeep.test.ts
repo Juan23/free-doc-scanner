@@ -291,5 +291,5 @@ function selectShard(files: string[], shard?: string): { files: string[]; n: num
         .filter((f) => f.mean < f.min);
     });
     expect(below).toEqual([]);
-  }, 4 * 3600000); // a quarter took 2 h with all four running at once on a busy Mac
+  }, 4 * 3600000); // a quarter takes about 2 h when all four run at once
 });
