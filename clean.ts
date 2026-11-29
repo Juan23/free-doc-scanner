@@ -178,6 +178,8 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const;
 // most creases) go white too; dark marks always stay, so full stops and lines survive.
 // Whatever shows past the paper's edges goes white too, and so does a dark table or carpet that
 // fills much of the frame (`markDarkBackground`), at every strength.
+// Inside a fill (`fillPaper`) the page is only divided by the paper round it, near-white turned
+// white: the levels stretch would turn a coloured band neon and a dark card black.
 // A hairline between two pixels is faint in each, and fainter still on the small copy. So a pixel
 // also stays on a thin ridge: summed across the line it holds at least `least` and at most a
 // hairline's ink, the pixels beside hold little, and the ink runs on 4 px both ways (summed across,
@@ -203,6 +205,7 @@ uniform shader paper;
 uniform shader ink;
 uniform shader beyond;
 uniform shader letterInk;
+uniform shader fill;
 uniform float whitePoint;
 uniform float grey;
 uniform float paleFloor;
@@ -264,6 +267,9 @@ half4 main(float2 xy) {
   half keep = max(smoothstep(0.45, 0.65, dark), smoothstep(0.02, 0.05, ink.eval(xy).a));
   half text = smoothstep(0.01, 0.04, letterInk.eval(xy).a);
   keep = max(keep, text);
+  // A fill is kept whole, so the line checks below skip it.
+  half f = fill.eval(xy).a;
+  keep = mix(keep, 1, f);
   if (keep < 1 && dark > 0.1) keep = max(keep, max(ridge(xy, p, float2(1, 0)), ridge(xy, p, float2(0, 1))));
   half b = paleAt(xy, p);
   if (keep < 1 && b > half(paleFloor)) {
@@ -275,6 +281,10 @@ half4 main(float2 xy) {
   if (keep > 0 && lightStrokes > 0 && half(whitePoint) < 0.945 && b > 0.08) {
     half s = max(strokeAt(xy, p, float2(1, 0), b), strokeAt(xy, p, float2(0, 1), b));
     c = mix(c, levelsAt(xy, p, 0.95), s * lightStrokes * smoothstep(0.08, 0.16, b));
+  }
+  if (f > 0) {
+    half3 r = saturate(page.eval(xy).rgb / p);
+    c = mix(c, mix(r, half3(1), smoothstep(0.88, 0.96, dot(r, half3(${LUMA})))), f);
   }
   half3 cleaned = mix(half3(1), c, keep * (1 - beyond.eval(xy).a));
   half greyed = dot(cleaned, half3(${LUMA}));
@@ -1274,6 +1284,210 @@ function meanColours(rgba: Uint8Array, counted: Uint8Array, w: number, h: number
   return { tint, bright };
 }
 
+// A place of another hue than the page's paper by this much (in r / (r + g + b)), or under this
+// share of its brightness, is a fill: a coloured band, a photo, a dark card. Its paper is taken from
+// the paper round it, so the fill keeps its colour instead of turning white.
+const FILL_HUE = [0.03, 0.05] as const;
+const FILL_DARK = [0.3, 0.42] as const;
+// A fill counts only across at least 2 * FILL_CORE + 1 px: a bold stroke or a small coloured label keeps the levels.
+const FILL_CORE = 7;
+// Light print on a dark card: strokes up to 2 * FILL_STROKE px wide on the small copy, this far
+// (FILL_PRINT px) from the card's dark, standing this far (a share of the paper's luma) above it.
+const FILL_STROKE = 2;
+const FILL_PRINT = 2 * FILL_CORE;
+const FILL_INK = 0.15;
+// The coarse paper, grown 6 px and blurred 8 px, still follows a fill this far in.
+const FILL_GROW = 12;
+// A pixel tinted this much (as FILL_HUE) next to a fill is part of it.
+const FILL_TINT = 0.02;
+// Fills are judged on the page's mean colour over this radius: light print on a dark card leaves it dark.
+const FILL_MEAN = 3;
+// The paper under a fill is the mean paper within these radii, the nearest that holds enough paper.
+const FILL_REACH = [15, 60] as const;
+
+// Separable box blur of `src` (`w` x `h`) with radius `r`, three times: close to a Gaussian.
+function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  let a = src;
+  for (let pass = 0; pass < 3; pass++) a = eachLine(eachLine(a, w, h, r, blurLine, true), w, h, r, blurLine, false);
+  return a;
+}
+
+// Separable max filter of `src` with radius `r`.
+function grow(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  return eachLine(eachLine(src, w, h, r, maxLine, true), w, h, r, maxLine, false);
+}
+
+// Separable min filter of `src` with radius `r`.
+function shrink(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  return Float32Array.from(grow(Float32Array.from(src, (v) => -v), w, h, r), (v) => -v);
+}
+
+type LineOp = (line: Float32Array, out: Float32Array, r: number) => void;
+
+// `op` on each row (`rows`) or column of `src`, copied out to a line and back, as Math.min and Math.max per pixel are slow in Jest.
+function eachLine(src: Float32Array, w: number, h: number, r: number, op: LineOp, rows: boolean): Float32Array {
+  const [len, lines, step, lineStep] = rows ? [w, h, 1, w] : [h, w, w, 1];
+  const result = new Float32Array(w * h);
+  const line = new Float32Array(len + 2 * r);
+  const out = new Float32Array(len);
+  for (let l = 0; l < lines; l++) {
+    const base = l * lineStep;
+    for (let i = 0; i < len; i++) line[r + i] = src[base + i * step];
+    line.fill(line[r], 0, r);
+    line.fill(line[r + len - 1], r + len);
+    op(line, out, r);
+    for (let i = 0; i < len; i++) result[base + i * step] = out[i];
+  }
+  return result;
+}
+
+// The mean of each 2r + 1 run of `line` (padded by r at each end).
+function blurLine(line: Float32Array, out: Float32Array, r: number): void {
+  let sum = 0;
+  for (let k = 0; k <= 2 * r; k++) sum += line[k];
+  for (let i = 0; i < out.length; i++) {
+    out[i] = sum / (2 * r + 1);
+    sum += line[i + 2 * r + 1] - line[i];
+  }
+}
+
+// The max of each 2r + 1 run of `line` (padded by r at each end): van Herk's running max from block ends.
+function maxLine(line: Float32Array, out: Float32Array, r: number): void {
+  const k = 2 * r + 1;
+  const n = line.length;
+  const ahead = new Float32Array(n);
+  const behind = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = line[i];
+    ahead[i] = i % k === 0 || v > ahead[i - 1] ? v : ahead[i - 1];
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const v = line[i];
+    behind[i] = i === n - 1 || (i + 1) % k === 0 || v > behind[i + 1] ? v : behind[i + 1];
+  }
+  for (let i = 0; i < out.length; i++) out[i] = behind[i] > ahead[i + 2 * r] ? behind[i] : ahead[i + 2 * r];
+}
+
+const smooth = (lo: number, hi: number, v: number) => {
+  const t = v <= lo ? 0 : v >= hi ? 1 : (v - lo) / (hi - lo);
+  return t * t * (3 - 2 * t);
+};
+
+// Channel `c` of `rgba`, times `by` where given.
+function channel(rgba: Uint8Array, c: number, by?: Float32Array): Float32Array {
+  const out = new Float32Array(rgba.length / 4);
+  for (let i = 0; i < out.length; i++) out[i] = by ? by[i] * rgba[i * 4 + c] : rgba[i * 4 + c];
+  return out;
+}
+
+/**
+ * Where the small copy `page` (RGBA) is a fill, as alpha bytes, measured against the paper of its
+ * `coarse` estimate, and `paper` (RGBA) with each fill's paper taken from the paper round it, or the
+ * page's paper where none is near.
+ */
+function fillPaper(page: Uint8Array, coarse: Uint8Array, paper: Uint8Array, w: number, h: number): { fill: Uint8Array; paper: Uint8Array } {
+  const n = w * h;
+  const mean = [0, 1, 2].map((c) => boxBlur(channel(page, c), w, h, FILL_MEAN));
+  const luma = new Uint8Array(n);
+  const hist = new Int32Array(256);
+  for (let i = 0; i < n; i++) {
+    luma[i] = LUMA[0] * coarse[i * 4] + LUMA[1] * coarse[i * 4 + 1] + LUMA[2] * coarse[i * 4 + 2];
+    hist[luma[i]]++;
+  }
+  let cutoff = 0;
+  for (let below = hist[0]; below < PAPER_PERCENTILE * n; ) below += hist[++cutoff];
+  const ref = [0, 0, 0];
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    if (luma[i] < cutoff) continue;
+    for (let c = 0; c < 3; c++) ref[c] += coarse[i * 4 + c];
+    count++;
+  }
+  const refSum = ref[0] + ref[1] + ref[2] + count;
+  const refLuma = (LUMA[0] * ref[0] + LUMA[1] * ref[1] + LUMA[2] * ref[2]) / count;
+  const refTint = ref.map((v) => v / refSum);
+  const raw = new Float32Array(n);
+  const light = new Float32Array(n);
+  const tinted = new Uint8Array(n);
+  const [mr, mg, mb] = mean;
+  const [tr, tg, tb] = refTint;
+  for (let i = 0; i < n; i++) {
+    const r = mr[i];
+    const g = mg[i];
+    const b = mb[i];
+    const sum = r + g + b + 1;
+    const dr = r / sum - tr;
+    const dg = g / sum - tg;
+    const db = b / sum - tb;
+    let hue = dr > -dr ? dr : -dr;
+    if (dg > hue || -dg > hue) hue = dg > -dg ? dg : -dg;
+    if (db > hue || -db > hue) hue = db > -db ? db : -db;
+    raw[i] = smooth(FILL_HUE[0], FILL_HUE[1], hue);
+    light[i] = smooth(FILL_DARK[0], FILL_DARK[1], (LUMA[0] * r + LUMA[1] * g + LUMA[2] * b) / refLuma);
+    tinted[i] = hue > FILL_TINT ? 1 : 0;
+  }
+  const plainNear = grow(Float32Array.from(raw, (v) => 1 - v), w, h, FILL_CORE);
+  const lightNear = grow(light, w, h, FILL_CORE);
+  // A dark place is a card where light print lies on it; a shadow has dark print on it instead.
+  const lum = Float32Array.from({ length: n }, (_, i) => LUMA[0] * page[i * 4] + LUMA[1] * page[i * 4 + 1] + LUMA[2] * page[i * 4 + 2]);
+  const opened = grow(shrink(lum, w, h, FILL_STROKE), w, h, FILL_STROKE);
+  const closed = shrink(grow(lum, w, h, FILL_STROKE), w, h, FILL_STROKE);
+  const lightPrint = grow(Float32Array.from(lum, (v, i) => v - opened[i]), w, h, FILL_PRINT);
+  const darkPrint = grow(Float32Array.from(closed, (v, i) => v - lum[i]), w, h, FILL_PRINT);
+  const stack: number[] = [];
+  for (let i = 0; i < n; i++) {
+    raw[i] = 1 - plainNear[i];
+    if (lightNear[i] < 0.5 && lightPrint[i] > FILL_INK * refLuma && lightPrint[i] > 2 * darkPrint[i]) {
+      raw[i] = 1;
+      stack.push(i);
+    }
+  }
+  // The card's blank margins and gaps between lines are dark too.
+  while (stack.length) {
+    eachBeside(stack.pop()!, w, n, (q) => {
+      if (lightNear[q] < 0.5 && raw[q] < 1) {
+        raw[q] = 1;
+        stack.push(q);
+      }
+    });
+  }
+  // A photo's pale parts are only tinted: they belong to the fill they touch.
+  for (let i = 0; i < n; i++) if (raw[i] >= 0.5) stack.push(i);
+  while (stack.length) {
+    eachBeside(stack.pop()!, w, n, (q) => {
+      if (tinted[q] && raw[q] < 0.5) {
+        raw[q] = 1;
+        stack.push(q);
+      }
+    });
+  }
+  const fill = boxBlur(grow(raw, w, h, FILL_GROW), w, h, 1);
+  const weight = new Float32Array(n);
+  for (let i = 0; i < n; i++) weight[i] = 1 - fill[i];
+  const spread = FILL_REACH.map((r) => ({
+    total: boxBlur(weight, w, h, r),
+    channels: [0, 1, 2].map((c) => boxBlur(channel(paper, c, weight), w, h, r)),
+  }));
+  const [near, far] = spread;
+  const fillBytes = new Uint8Array(n);
+  const out = new Uint8Array(n * 4);
+  const refColour = ref.map((v) => v / count);
+  for (let i = 0; i < n; i++) {
+    const f = fill[i];
+    fillBytes[i] = 255 * f + 0.5;
+    const nearShare = smooth(0.05, 0.2, near.total[i]);
+    const farShare = smooth(0.01, 0.05, far.total[i]);
+    for (let c = 0; c < 3; c++) {
+      const farPaper = far.total[i] > 1e-4 ? far.channels[c][i] / far.total[i] : refColour[c];
+      const nearPaper = near.total[i] > 1e-4 ? near.channels[c][i] / near.total[i] : farPaper;
+      const under = nearShare * nearPaper + (1 - nearShare) * (farShare * farPaper + (1 - farShare) * refColour[c]);
+      out[i * 4 + c] = f * under + (1 - f) * paper[i * 4 + c] + 0.5;
+    }
+    out[i * 4 + 3] = 255;
+  }
+  return { fill: fillBytes, paper: out };
+}
+
 function withDisposables<T>(fn: (own: <D extends Disposable>(o: D) => D) => T): T {
   const held: Disposable[] = [];
   try {
@@ -1358,7 +1572,7 @@ function filterWith(image: SkImage, filter: Filter, width: number, shared?: Anal
 }
 
 // Its `dispose` frees what it made; the caller owns `image`.
-type Analysis = { image: SkImage; sw: number; sh: number; smallPage: SkImage; letters: SkImage; coarse: SkImage; paper: SkImage; beyond: SkImage; dispose: () => void };
+type Analysis = { image: SkImage; sw: number; sh: number; smallPage: SkImage; letters: SkImage; coarse: SkImage; paper: SkImage; fill: SkImage; beyond: SkImage; dispose: () => void };
 
 function analysePage(image: SkImage): Analysis {
   const w = image.width();
@@ -1396,12 +1610,15 @@ function analysePage(image: SkImage): Analysis {
       const pickPaper = own(Skia.Paint());
       pickPaper.setShader(pickShader);
       canvas.drawRect(Skia.XYWHRect(0, 0, sw, sh), pickPaper);
-      const paper = result(surface.makeImageSnapshot());
+      const picked = own(surface.makeImageSnapshot());
 
       const rgba = { width: sw, height: sh, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
-      const pagePixels = smallPage.readPixels(0, 0, rgba) as Uint8Array | null;
+      const pagePixels = smallPage.readPixels(0, 0, rgba) as Uint8Array;
+      const filled = fillPaper(pagePixels, coarse.readPixels(0, 0, rgba) as Uint8Array, picked.readPixels(0, 0, rgba) as Uint8Array, sw, sh);
+      const paper = result(Skia.Image.MakeImage(rgba, own(Skia.Data.fromBytes(filled.paper)), sw * 4)!);
+      const fill = result(Skia.Image.MakeImage({ ...rgba, colorType: ColorType.Alpha_8, alphaType: AlphaType.Premul }, own(Skia.Data.fromBytes(filled.fill)), sw)!);
       const finePixels = fine.readPixels(0, 0, rgba) as Uint8Array | null;
-      const pastEdgesMask = pagePixels && finePixels ? pastEdges(pagePixels, finePixels, sw, sh) : new Uint8Array(sw * sh);
+      const pastEdgesMask = finePixels ? pastEdges(pagePixels, finePixels, sw, sh) : new Uint8Array(sw * sh);
       if (finePixels) markDarkBackground(pastEdgesMask, finePixels, sw, sh);
       const beyondData = own(Skia.Data.fromBytes(pastEdgesMask));
       const beyondMask = own(Skia.Image.MakeImage({ width: sw, height: sh, colorType: ColorType.Alpha_8, alphaType: AlphaType.Premul }, beyondData, sw)!);
@@ -1413,8 +1630,8 @@ function analysePage(image: SkImage): Analysis {
       canvas.drawImage(beyondMask, 0, 0, feather);
       const beyond = result(surface.makeImageSnapshot());
       return {
-        image, sw, sh, smallPage, letters, coarse, paper, beyond,
-        dispose: () => [smallPage, letters, coarse, paper, beyond].forEach((o) => o.dispose()),
+        image, sw, sh, smallPage, letters, coarse, paper, fill, beyond,
+        dispose: () => [smallPage, letters, coarse, paper, fill, beyond].forEach((o) => o.dispose()),
       };
     });
   } catch (e) {
@@ -1466,10 +1683,11 @@ function filterAnalysed(
     const paperShader = own(clamp(analysis.paper, FilterMode.Linear, toOut));
     const textShader = own(clamp(ink, FilterMode.Linear, toOut));
     const beyondShader = own(clamp(analysis.beyond, FilterMode.Linear, toOut));
+    const fillShader = own(clamp(analysis.fill, FilterMode.Linear, toOut));
     const letterInkShader = own(clamp(letterInk, FilterMode.Linear, toOut));
     const cleanShader = own(cleanEffect.makeShaderWithChildren(
       [keep.whitePoint, filter.kind === 'gray' ? 1 : 0, outW >= PALE_LINE_WIDTH ? keep.paleLine : 1],
-      [pageShader, paperShader, textShader, beyondShader, letterInkShader],
+      [pageShader, paperShader, textShader, beyondShader, letterInkShader, fillShader],
     ));
     const out = own(makeSurface(outW, outH));
     const paint = own(Skia.Paint());
