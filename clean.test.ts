@@ -5,6 +5,7 @@
 import {
   AlphaType, BlurStyle, ColorType, ImageFormat, Skia, type SkImage,
 } from '@shopify/react-native-skia';
+import { AppState } from 'react-native';
 
 import { cleanPages, defaultFilter, filterImage, filterPreviews, markDarkBackground, pageFilter, setDefaultFilter, sharedFilter, shrunkCopy, strengthPreview, type Filter } from './clean';
 import { rotatePage } from './upright';
@@ -652,6 +653,74 @@ it('previews Original, Clean and Grayscale Normal from the untouched photo, writ
   }
   // Three paper and ink analyses (the previews and the two direct filters): 23 s at load 31.
 }, 60000);
+
+it('stores a Clean page from the full-size GPU pass the strength preview draws', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen');
+
+  try {
+    await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+
+    expect(offscreen).toHaveBeenCalledWith(W, H);
+  } finally {
+    offscreen.mockRestore();
+  }
+}, 30000);
+
+it('stores on the CPU while the app is in the background, where iOS refuses GPU work', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen');
+  const state = AppState.currentState;
+  AppState.currentState = 'background';
+
+  try {
+    await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+
+    expect(offscreen).not.toHaveBeenCalled();
+  } finally {
+    AppState.currentState = state;
+    offscreen.mockRestore();
+  }
+}, 30000);
+
+it('stores the page again on the CPU when the app goes to the background during its GPU pass', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  let leaving = false;
+  const [, changed] = jest.mocked(AppState.addEventListener).mock.calls.find(([type]) => type === 'change')!;
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen').mockImplementation((w, h) => {
+    if (leaving) changed('background');
+    return Skia.Surface.Make(w, h);
+  });
+  const fullSize = jest.spyOn(Skia.Surface, 'Make');
+  const fullSizeSurfaces = () => fullSize.mock.calls.filter(([w, h]) => w === W && h === H).length;
+
+  try {
+    await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+    const staying = fullSizeSurfaces();
+    fullSize.mockClear();
+    leaving = true;
+    const failed = await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+
+    expect(failed).toBe(0);
+    expect(fullSizeSurfaces()).toBe(staying + 1);
+  } finally {
+    fullSize.mockRestore();
+    offscreen.mockRestore();
+  }
+}, 60000);
+
+it('stores the page on the CPU when its GPU pass fails', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen').mockImplementation(() => {
+    throw new Error('GPU work refused');
+  });
+
+  try {
+    expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(0);
+  } finally {
+    offscreen.mockRestore();
+  }
+}, 30000);
 
 it('measures the paper and ink once for the Clean and Grayscale previews of a page', async () => {
   mockFiles.set(PAGE1, photographedPage());

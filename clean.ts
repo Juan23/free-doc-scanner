@@ -2,6 +2,7 @@ import {
   AlphaType, ColorType, FilterMode, MipmapMode, Skia, TileMode, type SkImage, type SkMatrix, type SkSurface,
 } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
+import { AppState } from 'react-native';
 
 import type { Disposable } from './liveImages';
 import { copyPage, heldPhoto, keepOriginal, originalOf, readPage, replacePage } from './scans';
@@ -1317,8 +1318,8 @@ export function shrunkCopy(
  * `image` is the page's full untouched photo, not a thumbnail: the paper and ink are measured on a
  * small copy of it. A new image `width` pixels wide, as tall as the photo's shape makes it. Writes
  * no file. The caller disposes the result; everything else made here is freed. The paper, ink and
- * past-edge analysis runs on the same small copy at any width, so a preview and the page stored from
- * the photo agree. A width under 500 px is cleaned at 500 px (or the photo's width, if narrower), then
+ * past-edge analysis runs on the same small copy at any width, so a preview and the page stored
+ * from the photo agree. A width under 500 px is cleaned at 500 px (or the photo's width, if narrower), then
  * shrunk: the final pass per output pixel would break text into fragments. A hairline the full-size
  * pass keeps can still vanish from such a preview (0.8 px grid on a 3024 px photo).
  */
@@ -1578,7 +1579,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
         }
       }
     } catch {
-      // The page is still filtered when stored; the preview just ends.
+      // The preview just ends; a store reports its own failure.
       if (!stopped) {
         stop();
         show(null);
@@ -1621,6 +1622,11 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   };
 }
 
+let timesBackgrounded = 0;
+AppState.addEventListener('change', (state) => {
+  if (state === 'background') timesBackgrounded++;
+});
+
 async function cleanPage(uri: string, filter: Filter): Promise<void> {
   // Every filter starts from the photo as it was before any cleaning, so changes never stack.
   await keepOriginal(uri);
@@ -1630,14 +1636,29 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
   }
   const image = await readPage(originalOf(uri));
   try {
-    const filtered = filterImage(image, filter);
-    try {
-      await replacePage(uri, filtered);
-    } finally {
-      filtered.dispose();
-    }
+    // iOS's Metal refuses GPU work from an app in the background, as when the user leaves mid-store.
+    const backgroundsBefore = timesBackgrounded;
+    const storedOnGpu = AppState.currentState !== 'background'
+      && await storeFiltered(uri, image, filter, gpuSurface).then(() => timesBackgrounded === backgroundsBefore, () => false);
+    if (!storedOnGpu) await storeFiltered(uri, image, filter, cpuSurface);
   } finally {
     image.dispose();
+  }
+}
+
+/** On `gpuSurface` this is the pass strengthPreview draws, so the stored page is the one previewed. */
+async function storeFiltered(uri: string, image: SkImage, filter: Filter, surface: MakeSurface): Promise<void> {
+  const analysis = analysePage(image);
+  let filtered: SkImage;
+  try {
+    filtered = filterAnalysed(analysis, filter, image.width(), image.height(), surface);
+  } finally {
+    analysis.dispose();
+  }
+  try {
+    await replacePage(uri, filtered);
+  } finally {
+    filtered.dispose();
   }
 }
 
