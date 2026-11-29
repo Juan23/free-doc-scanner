@@ -82,7 +82,7 @@ function readLuma(image: SkImage): Uint8Array {
   return luma;
 }
 
-/** 1 where the photo is near neutral (its channels within 25% of the brightest) and at least 0.3 of its 90th-percentile luma, as paper in a deep shadow is. */
+/** 1 where the photo is near neutral (its channels within 20% of the brightest) and at least 0.3 of its 90th-percentile luma, as paper in a deep shadow is. */
 function paperLike(image: SkImage, luma: Uint8Array): Uint8Array {
   const rgba = image.readPixels(0, 0, {
     width: image.width(),
@@ -96,7 +96,7 @@ function paperLike(image: SkImage, luma: Uint8Array): Uint8Array {
   for (let i = 0, j = 0; i < luma.length; i++, j += 4) {
     const hi = Math.max(rgba[j], rgba[j + 1], rgba[j + 2]);
     const lo = Math.min(rgba[j], rgba[j + 1], rgba[j + 2]);
-    out[i] = luma[i] >= least && hi - lo <= 0.25 * hi ? 1 : 0;
+    out[i] = luma[i] >= least && hi - lo <= 0.2 * hi ? 1 : 0;
   }
   return out;
 }

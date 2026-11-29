@@ -1298,8 +1298,10 @@ const FILL_PRINT = 2 * FILL_CORE;
 const FILL_INK = 0.15;
 // The coarse paper, grown 6 px and blurred 8 px, still follows a fill this far in.
 const FILL_GROW = 12;
-// A pixel tinted this much (as FILL_HUE) next to a fill is part of it.
+// A pixel tinted this much (the length of its shift in r, g and b over their sum) next to a fill,
+// within this cosine of the fill's shift, is part of it.
 const FILL_TINT = 0.02;
+const FILL_SAME = 0.8;
 // Fills are judged on the page's mean colour over this radius: light print on a dark card leaves it dark.
 const FILL_MEAN = 3;
 // The paper under a fill is the mean paper within these radii, the nearest that holds enough paper.
@@ -1408,7 +1410,7 @@ function fillPaper(page: Uint8Array, coarse: Uint8Array, paper: Uint8Array, w: n
   const refTint = ref.map((v) => v / refSum);
   const raw = new Float32Array(n);
   const light = new Float32Array(n);
-  const tinted = new Uint8Array(n);
+  const tint = new Float32Array(3 * n);
   const [mr, mg, mb] = mean;
   const [tr, tg, tb] = refTint;
   for (let i = 0; i < n; i++) {
@@ -1424,7 +1426,7 @@ function fillPaper(page: Uint8Array, coarse: Uint8Array, paper: Uint8Array, w: n
     if (db > hue || -db > hue) hue = db > -db ? db : -db;
     raw[i] = smooth(FILL_HUE[0], FILL_HUE[1], hue);
     light[i] = smooth(FILL_DARK[0], FILL_DARK[1], (LUMA[0] * r + LUMA[1] * g + LUMA[2] * b) / refLuma);
-    tinted[i] = hue > FILL_TINT ? 1 : 0;
+    tint.set([dr, dg, db], 3 * i);
   }
   const plainNear = grow(Float32Array.from(raw, (v) => 1 - v), w, h, FILL_CORE);
   const lightNear = grow(light, w, h, FILL_CORE);
@@ -1451,12 +1453,22 @@ function fillPaper(page: Uint8Array, coarse: Uint8Array, paper: Uint8Array, w: n
       }
     });
   }
-  // A photo's pale parts are only tinted: they belong to the fill they touch.
+  // A photo's pale parts are only tinted, toward the colour of the fill they touch; paper with a
+  // cast of another colour beside it is not.
+  const toward = Float32Array.from(tint);
   for (let i = 0; i < n; i++) if (raw[i] >= 0.5) stack.push(i);
   while (stack.length) {
-    eachBeside(stack.pop()!, w, n, (q) => {
-      if (tinted[q] && raw[q] < 0.5) {
+    const p = stack.pop()!;
+    const [ar, ag, ab] = toward.subarray(3 * p, 3 * p + 3);
+    const along = Math.hypot(ar, ag, ab);
+    if (along < FILL_TINT) continue;
+    eachBeside(p, w, n, (q) => {
+      if (raw[q] >= 0.5) return;
+      const [qr, qg, qb] = tint.subarray(3 * q, 3 * q + 3);
+      const size = Math.hypot(qr, qg, qb);
+      if (size > FILL_TINT && ar * qr + ag * qg + ab * qb > FILL_SAME * along * size) {
         raw[q] = 1;
+        toward.set([ar, ag, ab], 3 * q);
         stack.push(q);
       }
     });
