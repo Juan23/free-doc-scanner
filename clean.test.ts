@@ -653,6 +653,21 @@ it('previews Original, Clean and Grayscale Normal from the untouched photo, writ
   // Three paper and ink analyses (the previews and the two direct filters): 23 s at load 31.
 }, 60000);
 
+it('stores a Clean page from the full-size GPU pass the strength preview draws', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen');
+
+  try {
+    const photo = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(mockFiles.get(PAGE1)!))!;
+    await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+
+    expect(offscreen).toHaveBeenCalledWith(photo.width(), photo.height());
+    photo.dispose();
+  } finally {
+    offscreen.mockRestore();
+  }
+}, 30000);
+
 it('measures the paper and ink once for the Clean and Grayscale previews of a page', async () => {
   mockFiles.set(PAGE1, photographedPage());
   // The analysis ends by making the past-edge mask; nothing else here makes one.

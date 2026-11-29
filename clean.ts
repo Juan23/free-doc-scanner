@@ -1630,7 +1630,14 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
   }
   const image = await readPage(originalOf(uri));
   try {
-    const filtered = filterImage(image, filter);
+    // The GPU pass strengthPreview draws, so the stored page is the one previewed, and faster.
+    const analysis = analysePage(image);
+    let filtered: SkImage;
+    try {
+      filtered = filterAnalysed(analysis, filter, image.width(), image.height(), gpuSurface);
+    } finally {
+      analysis.dispose();
+    }
     try {
       await replacePage(uri, filtered);
     } finally {
