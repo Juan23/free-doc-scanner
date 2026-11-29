@@ -547,6 +547,8 @@ const RING_SHARE = 0.7;
 const EDGE_BRIGHT = 0.5;
 // Sides that must keep that brightness inside; a printed footer darkens one (DocUNet 37_2).
 const PALE_INSIDE_SIDES = 3;
+// Share of the darkened side's points that still keep it: a header or footer inside thins or breaks somewhere (0.2 at least on DocUNet), a header the frame cuts across does not (0.04 on 26_1).
+const MIN_PALE_INSIDE = 0.1;
 // Share of the paper's brightness from which what lies outside a side counts as more paper.
 const PAPER_BRIGHT = 0.9;
 // Search-copy px past a side where the neighbouring sides' edges are looked for, within the thinnest band a page holds.
@@ -872,8 +874,12 @@ function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: In
       const o = at(x + nx * d, y + ny * d);
       return o < 0 || (!inPatch(o / 4) && !isPaper(o) && brightness(colourOf(rgba, o)) < PAPER_BRIGHT * paperBrightness);
     }).length > RING.length / 2;
-  const share = (test: typeof pageEdge) => sides.map(({ nx, ny, points }) => points.filter(({ x, y }) => test(x, y, nx, ny)).length >= RING_SHARE * points.length);
-  const edged = share(surfacePast).every(Boolean) && share(pageEdge).filter(Boolean).length >= PALE_INSIDE_SIDES;
+  const shareOf = (test: typeof pageEdge) => sides.map(({ nx, ny, points }) => points.filter(({ x, y }) => test(x, y, nx, ny)).length / points.length);
+  const paleInside = shareOf(pageEdge);
+  const edged =
+    shareOf(surfacePast).every((v) => v >= RING_SHARE) &&
+    paleInside.filter((v) => v >= RING_SHARE).length >= PALE_INSIDE_SIDES &&
+    paleInside.every((v) => v >= MIN_PALE_INSIDE);
   // A band the surface took in, in a colour near its own, carries both neighbouring sides' edges on past the side; past a page's end there is surface on both sides of their lines.
   const outlineCarriesOn = (s: number) =>
     [0, 1].every((j) => {
