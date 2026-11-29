@@ -1578,7 +1578,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
         }
       }
     } catch {
-      // The page is still filtered when stored; the preview just ends.
+      // The preview just ends; a store reports its own failure.
       if (!stopped) {
         stop();
         show(null);
@@ -1630,7 +1630,7 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
   }
   const image = await readPage(originalOf(uri));
   try {
-    // The GPU pass strengthPreview draws, so the stored page is the one previewed, and faster.
+    // The GPU pass strengthPreview draws, so the stored page is the one previewed.
     const analysis = analysePage(image);
     let filtered: SkImage;
     try {
