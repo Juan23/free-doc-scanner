@@ -1247,6 +1247,86 @@ describe('table lines', () => {
     }
   }, 120000);
 
+  // A form photographed a little crooked: a grid of grey 150 and 180 lines, 1 and 2 px wide, every
+  // 100 px on a 1600 x 2000 page, turned `angle` degrees about its middle.
+  function crookedForm(angle: number): SkImage {
+    const surface = Skia.Surface.Make(1600, 2000)!;
+    const canvas = surface.getCanvas();
+    canvas.drawColor(Skia.Color('rgb(230,224,208)'));
+    const paint = Skia.Paint();
+    paint.setAntiAlias(true);
+    canvas.rotate(angle, 800, 1000);
+    for (let i = 1; i < 15; i++) {
+      const grey = i % 4 < 2 ? 150 : 180;
+      const width = 1 + (i % 2);
+      paint.setColor(Skia.Color(`rgb(${grey},${grey},${grey})`));
+      canvas.drawRect(Skia.XYWHRect(100 * i, 100, width, 1800), paint);
+      canvas.drawRect(Skia.XYWHRect(100, 100 * i + 200, 1400, width), paint);
+    }
+    return decode(surface.makeImageSnapshot().encodeToBytes(ImageFormat.JPEG, 95));
+  }
+
+  // The share of points along the grid's lines, away from their ends, with a pixel of 220 or darker within 2 px across.
+  function keptAlong(out: SkImage, angle: number): number {
+    const px = readPixels(out);
+    const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+    const turned = (x: number, y: number) => [800 + (x - 800) * cos - (y - 1000) * sin, 1000 + (x - 800) * sin + (y - 1000) * cos];
+    const darkNear = ([x, y]: number[]) => {
+      let min = 255;
+      for (let dy = -2; dy <= 3; dy++) for (let dx = -2; dx <= 3; dx++) min = Math.min(min, px[(Math.round(y + dy) * 1600 + Math.round(x + dx)) * 4]);
+      return min <= 220;
+    };
+    let kept = 0;
+    let total = 0;
+    for (let i = 1; i < 15; i++) {
+      for (let t = 120; t < 1880; t += 3) {
+        total += 2;
+        if (darkNear(turned(100 * i, t))) kept++;
+        if (t < 1480 && darkNear(turned(t, 100 * i + 200))) kept++;
+        else if (t >= 1480) total--;
+      }
+    }
+    return kept / total;
+  }
+
+  it.each([
+    [1, 1], [2, 0], [2, 1],
+  ] as const)('keeps a pale form grid turned %i degrees at Clean strength %i', (angle, strength) => {
+    const photo = crookedForm(angle);
+    const out = filterImage(photo, { kind: 'clean', strength });
+    const share = keptAlong(out, angle);
+    out.dispose();
+    photo.dispose();
+    expect(share).toBeGreaterThan(0.95);
+  }, 60000);
+
+  it('whitens a 3 px pale crease turned 2 degrees at Clean Normal', () => {
+    const w = 1600;
+    const h = 1200;
+    const surface = Skia.Surface.Make(w, h)!;
+    const canvas = surface.getCanvas();
+    canvas.drawColor(Skia.Color('rgb(235,228,210)'));
+    const faint = Skia.Paint();
+    faint.setAntiAlias(true);
+    faint.setColor(Skia.Color('rgb(180,180,180)'));
+    canvas.save();
+    canvas.translate(200, 500);
+    canvas.rotate(2, 0, 0);
+    canvas.drawRect(Skia.XYWHRect(0, 0, 600, 3), faint);
+    canvas.restore();
+    const photo = surface.makeImageSnapshot();
+    const out = filterImage(photo, { kind: 'clean', strength: 1 });
+    const px = readPixels(out);
+    let min = 255;
+    for (let y = 480; y < 560; y++) for (let x = 190; x < 820; x++) min = Math.min(min, px[(y * w + x) * 4]);
+    // Measured: 250.
+    expect(min).toBeGreaterThan(245);
+    out.dispose();
+    photo.dispose();
+    faint.dispose();
+    surface.dispose();
+  }, 60000);
+
   // FNV-1a over an image's pixels.
   const hash = (image: SkImage) => readPixels(image).reduce((h, v) => Math.imul(h ^ v, 16777619) >>> 0, 2166136261);
 
@@ -1260,7 +1340,7 @@ describe('table lines', () => {
     });
     photo.dispose();
     // Skia's own changes, or a change to the filter, can move them: re-measure then.
-    expect(got).toEqual([3552159371, 3128944410, 1287771065]);
+    expect(got).toEqual([3868043827, 3128944410, 2458207184]);
   }, 120000);
 });
 
