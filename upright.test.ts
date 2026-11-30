@@ -257,12 +257,31 @@ function largeLetter(turns: number, fontSize = 28, lines = LARGE_LINES, fontFile
   return bytes;
 }
 
-// Capitals all stand on the baseline and reach the same height, so only stray marks such as commas
-// stick out, and they don't show reliably which way is up.
+// Capitals all stand on the baseline and reach the same height, so strokes alone can't tell which
+// way is up; strong baseline commas still orient a list, while unpunctuated capitals stay as they are.
 const LIST = Array.from({ length: 30 }, (_, i) => `ITEM ${i}: SALT, RICE, OATS, MILK, TEA, SOAP, CORN, OIL, NUTS, EGGS, HAM,`).join('\n');
+const PLAIN_LIST = Array.from({ length: 30 }, (_, i) => `ITEM ${i}: SALT RICE OATS MILK TEA SOAP CORN OIL NUTS EGGS HAM`).join('\n');
 
-it.each([0, 1, 2, 3])('leaves a list in capitals as it is, however it is turned (%i)', async (turns) => {
+it.each([0, 1, 2, 3])('never turns a punctuated list in capitals the wrong way, nor when upright (%i)', async (turns) => {
   const page = letter(turns, LIST);
+  mockFiles.set(PAGE, page);
+
+  await keepWholePhoto();
+
+  if (turns === 0) expect(untouched(page)).toBe(true);
+  else expect(untouched(page) || difference(mockFiles.get(PAGE)!, letter(0, LIST)) < 3).toBe(true);
+}, 30000);
+
+it.each([1, 2])('turns a punctuated list in capitals turned %i quarter turns upright by its baseline commas', async (turns) => {
+  mockFiles.set(PAGE, letter(turns, LIST));
+
+  await keepWholePhoto();
+
+  expect(difference(mockFiles.get(PAGE)!, letter(0, LIST))).toBeLessThan(3);
+}, 30000);
+
+it.each([0, 1, 2, 3])('leaves an unpunctuated list in capitals as it is, however it is turned (%i)', async (turns) => {
+  const page = letter(turns, PLAIN_LIST);
   mockFiles.set(PAGE, page);
 
   await keepWholePhoto();

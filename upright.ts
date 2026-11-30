@@ -315,9 +315,16 @@ const MIN_SCRIPT_MARKS = 4;
 // bottom. The top third of the letters must hold at least this share of the bottom third's ink.
 const MIN_BALANCE = 0.95;
 
+// Full stops and commas alone can orient a page whose script has no ascender lean (Chinese,
+// Cyrillic, capitals with punctuation) when they favour one side this strongly.
+const SURE_STOPS_ALONE = 3;
+
 function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<typeof strokes>) {
   const [stops, hanging] = up >= down ? [low, high] : [high, low];
   const scriptMarks = stops.inWord + stops.alone + hanging.rtl;
+  const stopsUp = low.ltr >= high.ltr;
+  const [sStops, sHanging] = stopsUp ? [low, high] : [high, low];
+  const stopScriptMarks = sStops.inWord + sStops.alone + sHanging.rtl;
   return {
     lean: (up - down) / (up + down || 1),
     deviations: (up - down) / Math.sqrt(up + down || 1),
@@ -325,6 +332,9 @@ function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<type
     balance: up >= down ? inkTop / (inkBottom || 1) : inkBottom / (inkTop || 1),
     stops: (stops.ltr - hanging.ltr) / Math.sqrt(stops.ltr + hanging.ltr || 1),
     script: scriptMarks >= MIN_SCRIPT_MARKS && scriptMarks >= MAX_SCRIPT_MARKS * stops.ltr,
+    stopZ: (low.ltr - high.ltr) / Math.sqrt(low.ltr + high.ltr || 1),
+    stopBalance: stopsUp ? inkTop / (inkBottom || 1) : inkBottom / (inkTop || 1),
+    stopScript: stopScriptMarks >= MIN_SCRIPT_MARKS && stopScriptMarks >= MAX_SCRIPT_MARKS * sStops.ltr,
   };
 }
 
@@ -346,12 +356,25 @@ function failedGates(a: Reading, b: Reading): string[] {
   return gates.filter(([, holds]) => !holds).map(([name]) => name);
 }
 
+function failedStopGates(a: Reading, b: Reading): string[] {
+  const gates: [string, boolean][] = [
+    ['stops', Math.abs(a.stopZ) >= SURE_STOPS_ALONE],
+    ['maxLean', Math.abs(a.lean) <= MAX_LEAN],
+    ['balance', a.stopBalance >= MIN_BALANCE],
+    ['script', !a.stopScript],
+    ['other', Math.abs(b.stopZ) <= Math.abs(a.stopZ) / 2],
+  ];
+  return gates.filter(([, holds]) => !holds).map(([name]) => name);
+}
+
 /** `turns` (clockwise quarter turns to stand the text upright) is 0 also when unsure: no clear text, or no clear up. */
 export function readUpright(image: SkImage) {
   const whole = readInk(findInk(image, SMALL_LONG_SIDE));
-  const sure = whole.turns || !whole.failedAsIs.length;
+  const sure = whole.turns || !whole.failedAsIs.length || !whole.failedStopAsIs.length;
   // Held back by another script's marks alone, the page is not looked at again: its middle may hold too few of them.
-  const heldByScriptOnly = [whole.failedAsIs, whole.failedTurned].some((failed) => failed.length === 1 && failed[0] === 'script');
+  const heldByScriptOnly = [whole.failedAsIs, whole.failedTurned, whole.failedStopAsIs, whole.failedStopTurned].some(
+    (failed) => failed.length === 1 && failed[0] === 'script',
+  );
   // A page this small is read at full size already, so a closer look sees nothing new.
   const fullSize = Math.max(image.width(), image.height()) <= SMALL_LONG_SIDE;
   return sure || heldByScriptOnly || fullSize ? whole : readInk(findInk(image, CLOSE_LONG_SIDE, CLOSE_PART));
@@ -362,8 +385,26 @@ function readInk({ ink, w, h }: { ink: Uint8Array; w: number; h: number }) {
   const turned = lean(strokes(turnClockwise(ink, w, h), h, w));
   const failedAsIs = failedGates(asIs, turned);
   const failedTurned = failedGates(turned, asIs);
-  const turns = !failedAsIs.length ? (asIs.lean > 0 ? 0 : 2) : !failedTurned.length ? (turned.lean > 0 ? 1 : 3) : 0;
-  return { turns: turns as 0 | 1 | 2 | 3, asIs, turned, failedAsIs, failedTurned };
+  const failedStopAsIs = failedStopGates(asIs, turned);
+  const failedStopTurned = failedStopGates(turned, asIs);
+  const turns = !failedAsIs.length
+    ? asIs.lean > 0
+      ? 0
+      : 2
+    : !failedTurned.length
+      ? turned.lean > 0
+        ? 1
+        : 3
+      : !failedStopAsIs.length
+        ? asIs.stopZ > 0
+          ? 0
+          : 2
+        : !failedStopTurned.length
+          ? turned.stopZ > 0
+            ? 1
+            : 3
+          : 0;
+  return { turns: turns as 0 | 1 | 2 | 3, asIs, turned, failedAsIs, failedTurned, failedStopAsIs, failedStopTurned };
 }
 
 /** `image` turned clockwise by 1-3 quarter turns. */
