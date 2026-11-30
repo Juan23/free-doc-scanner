@@ -860,6 +860,10 @@ const JUST_PAST = [1, 2, 3];
 const FARTHER_PAST = [8, 9, 10, 11, 12];
 // Share of a side's points where they are alike.
 const MIN_ALIKE_PAST = 0.7;
+// After a turned-away line frame: 0.8 keeps 19_1's footer out of a frame, while folded 54_1, 56_2 and 60_1 pass.
+const MIN_ALIKE_AFTER_REJECTION = 0.8;
+// Search-copy px round that frame for the paper's soft edge.
+const PAPER_EDGE_MARGIN = 1;
 
 /** The convex hull of the brightest paper joined to the photo's middle third, as a patch, or an empty one when that paper reaches the photo's edge. */
 function paperPatch(rgba: Uint8Array, w: number, h: number): Patch {
@@ -942,15 +946,15 @@ function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: In
   return [0, 1, 2, 3].some((s) => cutsPaper(q, s, rgba, w, h)) ? null : q;
 }
 
-/** The quad with each side moved out, kept parallel, to the farthest hull point past it, or null when that makes no page. */
-function enclosing(q: Quad, hull: Point[]): Quad | null {
+/** The quad with each side moved out in parallel to cover the hull and margin, or null when that makes no page. */
+function enclosing(q: Quad, hull: Point[], margin = 0): Quad | null {
   const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
   const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
   const lines = [0, 1, 2, 3].map((s) => {
     const l = lineThrough(q[s], q[(s + 1) % 4]);
     const outward = cx * Math.cos(l.theta) + cy * Math.sin(l.theta) < l.rho ? 1 : -1;
     const reach = Math.max(...hull.map((p) => outward * (p.x * Math.cos(l.theta) + p.y * Math.sin(l.theta))));
-    return { theta: l.theta, rho: Math.max(outward * l.rho, reach) * outward };
+    return { theta: l.theta, rho: (Math.max(outward * l.rho, reach) + margin) * outward };
   });
   const corners = [intersect(lines[3], lines[0]), intersect(lines[0], lines[1]), intersect(lines[1], lines[2]), intersect(lines[2], lines[3])];
   return corners.some((p) => !p) ? null : orderCorners(corners as Quad);
@@ -1065,7 +1069,7 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
     }
   }
 
-  // A frame that fails one of these is turned away, never swapped for another: a cut page is worse than the whole photo.
+  // A fold gives the line search an inner edge, so a turned-away frame may still have a page round it.
   if (
     endsAtBand(bestQuad, rgba, w, h) ||
     liesAcrossPage(bestQuad, rgba, w, h) ||
@@ -1073,12 +1077,20 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
     endsAtBandEdge(bestQuad, gx, gy, rgba, w, h, true) ||
     crossesPage(bestQuad, rgba, w, h)
   )
-    return null;
+    return paperCorners(unreached.surface, gx, gy, rgba, w, h, true);
   return refineFrame(bestQuad, gx, gy, w, h);
 }
 
-/** The frame round the brightest paper joined to the photo's middle, for when the line search finds none; null when a looser paper spills past it, or the surface round the page does not reach past every side or changes colour just past one (a coloured part of the page). It is not fitted to the edges, which would pull a side moved out round a curl back in. */
-function paperCorners(surface: Uint8Array, gx: Int16Array, gy: Int16Array, rgba: Uint8Array, w: number, h: number): Quad | null {
+/** The frame round the brightest paper joined to the photo's middle, or null when paper spills past it or the surface beyond it is uneven; stricter, and with a margin, after `lineFrameRejected`. It is not fitted to the edges, which would pull a side moved out round a curl back in. */
+function paperCorners(
+  surface: Uint8Array,
+  gx: Int16Array,
+  gy: Int16Array,
+  rgba: Uint8Array,
+  w: number,
+  h: number,
+  lineFrameRejected = false,
+): Quad | null {
   const q = patchCorners(paperPatch(rgba, w, h), gx, gy, rgba, w, h, true);
   if (!q) return null;
   const spill = paperPast(q, rgba, w, h, LOOSE_KEPT);
@@ -1098,7 +1110,9 @@ function paperCorners(surface: Uint8Array, gx: Int16Array, gy: Int16Array, rgba:
     const [near, far] = [JUST_PAST, FARTHER_PAST].map((ds) => medianColour(ds.map((d) => at(x + nx * d, y + ny * d))));
     return !near || !far || !unlikeSurface(near, far);
   });
-  return reached.every((v) => v >= RING_SHARE) && alike.every((v) => v >= MIN_ALIKE_PAST) ? q : null;
+  const minAlikePast = lineFrameRejected ? MIN_ALIKE_AFTER_REJECTION : MIN_ALIKE_PAST;
+  if (!reached.every((v) => v >= RING_SHARE) || !alike.every((v) => v >= minAlikePast)) return null;
+  return lineFrameRejected ? enclosing(q, q, PAPER_EDGE_MARGIN) : q;
 }
 
 /** When no page stands out, the corners are the whole photo's. */
