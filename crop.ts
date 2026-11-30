@@ -860,7 +860,9 @@ const JUST_PAST = [1, 2, 3];
 const FARTHER_PAST = [8, 9, 10, 11, 12];
 // Share of a side's points where they are alike.
 const MIN_ALIKE_PAST = 0.7;
+// After a turned-away line frame: 0.8 keeps 19_1's footer out of a frame, while folded 54_1, 56_2 and 60_1 pass.
 const MIN_ALIKE_AFTER_REJECTION = 0.8;
+// Search-copy px round that frame for the paper's soft edge.
 const PAPER_EDGE_MARGIN = 1;
 
 /** The convex hull of the brightest paper joined to the photo's middle third, as a patch, or an empty one when that paper reaches the photo's edge. */
@@ -1067,7 +1069,7 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
     }
   }
 
-  // A rejected line frame leaves the paper hull as the last try, with a stricter check on the surface beyond it.
+  // A fold gives the line search an inner edge, so a turned-away frame may still have a page round it.
   if (
     endsAtBand(bestQuad, rgba, w, h) ||
     liesAcrossPage(bestQuad, rgba, w, h) ||
@@ -1079,7 +1081,7 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
   return refineFrame(bestQuad, gx, gy, w, h);
 }
 
-/** The frame round the brightest paper joined to the photo's middle, or null when paper spills past it or the surface beyond it is uneven. */
+/** The frame round the brightest paper joined to the photo's middle, or null when paper spills past it or the surface beyond it is uneven; stricter, and with a margin, after `lineFrameRejected`. It is not fitted to the edges, which would pull a side moved out round a curl back in. */
 function paperCorners(
   surface: Uint8Array,
   gx: Int16Array,
