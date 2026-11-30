@@ -1,5 +1,15 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Focus: core scanning (owner, 2026-11-30)
+
+This is a scanner app. Its user wants a scan: they put a page, a receipt, a form or a book page in front of the camera on purpose, fill most of the frame with it, and take the photo. All work and all tests are for that user. The core is scan quality (the page found, straightened and turned upright) and filter quality (Clean and Grayscale make the page clean, sharp and readable; Clean keeps the page's colour, and both keep its pictures and pale print).
+
+- Do not build or test for photos that a user who wants a scan does not take: a small page in a corner of the frame, a page partly outside the photo, a striped or checked tablecloth, objects in odd places next to the page. Leave such photos as the code handles them today.
+- Do not add grids of synthetic test cases (sizes times angles times backgrounds) for one rule. One test for each behaviour a real user needs.
+- Judge a change on real scans of normal pages: DocUNet and SmartDoc photos, and photos taken with the app. A change that helps only synthetic or odd photos is not worth its code.
+- When an edge-case rule costs scan or filter quality, speed or clear code, remove it rather than add another rule around it.
+- A review finding that only an odd or synthetic photo shows does not block: list it under "Not filed" in the pull request and move on.
+
 ## Expo has changed — check the docs for this SDK
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo or React Native API:
