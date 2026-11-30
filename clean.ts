@@ -186,10 +186,10 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const;
 // or wider (all three pixels dark) and shadow edges fail. A 2 px crease at alpha A has the pixels of
 // an (A * 2.3) px line: it stays at Normal from 0.3 alpha, and at Strong from 0.4.
 // A pale printed line (a table's grey rules) holds too little ink for that, so on a page at least
-// PALE_LINE_WIDTH wide a pixel also stays, as dark as Light shows it, when it is at least
-// `paleFloor` dark at Light, no pixel two away and not both beside it are much dark, and the line
-// runs on 4 and 8 px both ways. A crease 3 px or wider fails; at Strong the floor sits between a
-// 0.35 alpha crease and grey 130.
+// PALE_LINE_WIDTH wide a pixel also stays when its ink plus its darker neighbour's, capped at the
+// line's darkest pixel, is at least `paleFloor` dark at Light, and is drawn with that ink; no pixel
+// two away and not both beside it may be much dark, and the line must run on 4 and 8 px both ways.
+// A crease 3 px or wider fails; at Strong the floor sits between a 0.35 alpha crease and grey 130.
 // Normal's white point turns the pale flanks of thin print white, breaking blurred small text and
 // dotted leaders apart. So where a pixel is kept, from Light down to Normal, and fading out from
 // Normal to Strong, it is drawn as Light draws it when it lies on a thin stroke across a row or a
@@ -241,30 +241,46 @@ half2 inkAcross(float2 xy, half3 p, float2 across) {
 // splits its ink between two pixels, so the darker of the two takes both, up to the most ink one
 // pixel holds along the line (16 px covers a 2 degree line's half-pixel shift), which keeps a 2 px line as it is.
 half2 paleLine(float2 xy, half3 p, float2 across, half ink) {
-  float2 along = across.yx;
+  half f = half(paleFloor);
+  half inkFloor = 0.6 * f + 0.05;
   half a1 = inkAt(xy - across, p);
   half c1 = inkAt(xy + across, p);
+  half side = max(a1, c1);
+  // Early exits skip the far reads when the pixel is too pale, too wide, or the line ends.
+  half drawnMax = ink >= side ? ink + side : ink;
+  half inkLimit = 0.05 + 0.24 * max(paleOf(ink), 0.01);
+  half minSide = min(a1, c1);
+  if (drawnMax <= inkFloor || minSide >= inkLimit) return half2(0);
+  half besideInk = max(minSide, max(inkAt(xy - 2 * across, p), inkAt(xy + 2 * across, p)));
+  if (besideInk >= inkLimit) return half2(0);
+  float2 along = across.yx;
   half2 n4 = inkAcross(xy - 4 * along, p, across);
   half2 p4 = inkAcross(xy + 4 * along, p, across);
+  if (min(n4.y, p4.y) <= inkFloor) return half2(0);
   half2 n8 = inkAcross(xy - 8 * along, p, across);
   half2 p8 = inkAcross(xy + 8 * along, p, across);
-  half far = max(inkAcross(xy - 16 * along, p, across).x, inkAcross(xy + 16 * along, p, across).x);
-  half peak = max(max(max(ink, max(a1, c1)), far), max(max(n4.x, p4.x), max(n8.x, p8.x)));
-  half runs = paleOf(min(min(n4.y, p4.y), min(n8.y, p8.y)));
-  half side = max(a1, c1);
-  half drawn = ink >= side ? min(ink + side, peak) : ink;
+  half runsInk = min(min(n4.y, p4.y), min(n8.y, p8.y));
+  if (runsInk <= inkFloor) return half2(0);
+  half drawn = ink;
+  if (ink >= side) {
+    half peak = max(ink, max(max(n4.x, p4.x), max(n8.x, p8.x)));
+    if (peak < ink + side) {
+      half far = max(inkAcross(xy - 16 * along, p, across).x, inkAcross(xy + 16 * along, p, across).x);
+      peak = max(peak, far);
+    }
+    drawn = min(ink + side, peak);
+  }
   half b = paleOf(drawn);
-  half beside = max(min(paleOf(a1), paleOf(c1)), max(paleAt(xy - 2 * across, p), paleAt(xy + 2 * across, p)));
-  half f = half(paleFloor);
+  half beside = paleOf(besideInk);
+  half runs = paleOf(runsInk);
   return half2(smoothstep(f, f + 0.05, b) * smoothstep(f, f + 0.05, runs) * (1 - smoothstep(0.25, 0.4, beside / max(b, 0.01))), drawn);
 }
 half sumAcross(float2 xy, half3 p, float2 across) {
   return darkAt(xy - across, p) + darkAt(xy, p) + darkAt(xy + across, p);
 }
-half ridge(float2 xy, half3 p, float2 across) {
+half ridge(float2 xy, half3 p, float2 across, half b) {
   float2 along = across.yx;
   half a = darkAt(xy - across, p);
-  half b = darkAt(xy, p);
   half c = darkAt(xy + across, p);
   half here = a + b + c;
   half beside = darkAt(xy - 2 * across, p) + darkAt(xy + 2 * across, p);
@@ -284,30 +300,37 @@ half strokeAt(float2 xy, half3 p, float2 across, half b) {
   return (1 - smoothstep(0.55, 0.85, side / b)) * smoothstep(0.3, 0.6, runs / b);
 }
 half4 main(float2 xy) {
+  half beyondA = beyond.eval(xy).a;
+  if (beyondA >= 1) return half4(1);
   half3 p = max(paper.eval(xy).rgb, half3(0.05));
-  half3 c = levels(xy, p);
+  half3 ratio = page.eval(xy).rgb / p;
+  half3 c = saturate((ratio - (half(whitePoint) - 0.6)) / 0.6);
   half dark = darkOf(c);
   half keep = max(smoothstep(0.45, 0.65, dark), smoothstep(0.02, 0.05, ink.eval(xy).a));
   half text = smoothstep(0.01, 0.04, letterInk.eval(xy).a);
   keep = max(keep, text);
-  if (keep < 1 && dark > 0.1) keep = max(keep, max(ridge(xy, p, float2(1, 0)), ridge(xy, p, float2(0, 1))));
-  half ink = inkAt(xy, p);
+  if (keep < 1 && dark > 0.1) keep = max(keep, max(ridge(xy, p, float2(1, 0), dark), ridge(xy, p, float2(0, 1), dark)));
+  half ink = max(0.0, 1 - min(min(ratio.r, ratio.g), ratio.b));
   half b = paleOf(ink);
   // Half the floor lets in a crooked line's pixels, each holding part of its ink, which paleLine sums.
   if (keep < 1 && b > 0.5 * half(paleFloor)) {
-    half2 h = paleLine(xy, p, float2(1, 0), ink);
-    half2 v = paleLine(xy, p, float2(0, 1), ink);
-    half2 pale = h.x >= v.x ? h : v;
-    half3 r = 1 - (1 - page.eval(xy).rgb / p) * (pale.y / max(ink, 0.01));
-    c = mix(c, saturate((r - 0.35) / 0.6), pale.x);
-    keep = max(keep, pale.x);
+    half2 pale = paleLine(xy, p, float2(1, 0), ink);
+    if (pale.x < 1) {
+      half2 v = paleLine(xy, p, float2(0, 1), ink);
+      if (v.x > pale.x) pale = v;
+    }
+    if (pale.x > 0) {
+      half3 r = 1 - (1 - ratio) * (pale.y / max(ink, 0.01));
+      c = mix(c, saturate((r - 0.35) / 0.6), pale.x);
+      keep = max(keep, pale.x);
+    }
   }
   half lightStrokes = saturate((half(whitePoint) - 0.8) / 0.05);
   if (keep > 0 && lightStrokes > 0 && half(whitePoint) < 0.945 && b > 0.08) {
     half s = max(strokeAt(xy, p, float2(1, 0), b), strokeAt(xy, p, float2(0, 1), b));
-    c = mix(c, levelsAt(xy, p, 0.95), s * lightStrokes * smoothstep(0.08, 0.16, b));
+    c = mix(c, saturate((ratio - (0.95 - 0.6)) / 0.6), s * lightStrokes * smoothstep(0.08, 0.16, b));
   }
-  half3 cleaned = mix(half3(1), c, keep * (1 - beyond.eval(xy).a));
+  half3 cleaned = mix(half3(1), c, keep * (1 - beyondA));
   half greyed = dot(cleaned, half3(${LUMA}));
   return half4(mix(cleaned, half3(greyed), half(grey)), 1);
 }`)!;

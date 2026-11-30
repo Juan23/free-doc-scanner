@@ -454,7 +454,7 @@ function Detail(props: {
   // Runs when the images are replaced, and when the editor or filter panel closes or unmounts.
   useEffect(() => () => disposeNextFrame(Object.values(previews.images ?? {})), [previews]);
   const livePreview = useStrengthPreview(previewPage, width * PixelRatio.get(), subjectKey, strengthsOpen ? recorded : null);
-  // A tapped filter's thumbnail stands in on the Select panel until its full-size preview is drawn.
+  // A tapped filter's thumbnail stands in on the Select panel while the picked pages are stored.
   const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
   const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
   // Until a lift's store starts, another action would take its turn in Root's queue and drop it.
@@ -832,8 +832,6 @@ function Detail(props: {
                 onFilter={async (filter) => {
                   // The grid behind shows the pages as they were until every picked page is stored, so the first is shown filtered meanwhile.
                   setTapped(filter.kind);
-                  // strengthPreview only runs the clean/gray pass; Original uses its thumbnail until the fast copy finishes.
-                  if (filter.kind !== 'original') livePreview.preview(filter);
                   try {
                     await livePreview.session.store(filter, (f) => props.onFilterPages(pickedPages, f), { keep: 'untilNextChange' });
                   } finally {
