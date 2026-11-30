@@ -34,6 +34,7 @@ import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
 import { useStrengthPreview } from './useStrengthPreview';
 
+const NAV_HEIGHT = 44;
 const C = {
   text: '#15171C',
   muted: '#5F6673',
@@ -407,7 +408,9 @@ function Detail(props: {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [panel, setPanel] = useState<'actions' | 'filter'>('actions');
   const [panelHeight, setPanelHeight] = useState(0);
-  const panelPreviewBox = { width: width - 32, height: Math.max(0, height - insets.top - panelHeight - 24) };
+  // Below the top bar, which shows through the panel's backdrop.
+  const panelPreviewTop = insets.top + NAV_HEIGHT + 8;
+  const panelPreviewBox = { width: width - 32, height: Math.max(0, height - panelPreviewTop - panelHeight - 12) };
   const pendingSave = useRef<'pdf' | 'jpeg' | null>(null);
   // Thumbnails and the page they were made for; another page shows empty boxes until its own arrive.
   const [previews, setPreviews] = useState<{ page: string; images: Record<Filter['kind'], SkImage> | null }>({
@@ -808,7 +811,7 @@ function Detail(props: {
         />
         {panel === 'filter' ? (
           <>
-            {panelImage && <LivePage image={panelImage} style={[styles.panelPreview, { top: insets.top + 12 }]} {...panelPreviewBox} />}
+            {panelImage && <LivePage image={panelImage} style={[styles.panelPreview, { top: panelPreviewTop }]} {...panelPreviewBox} />}
             <View
               style={[styles.sheet, styles.sheetDark, { paddingBottom: bottomPad(insets.bottom) }]}
               onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}>
@@ -1546,7 +1549,7 @@ const styles = StyleSheet.create({
   },
   artLine: { height: 4, borderRadius: 2, backgroundColor: '#D5D9DF' },
   nav: {
-    minHeight: 44,
+    minHeight: NAV_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
