@@ -262,14 +262,13 @@ function largeLetter(turns: number, fontSize = 28, lines = LARGE_LINES, fontFile
 const LIST = Array.from({ length: 30 }, (_, i) => `ITEM ${i}: SALT, RICE, OATS, MILK, TEA, SOAP, CORN, OIL, NUTS, EGGS, HAM,`).join('\n');
 const PLAIN_LIST = Array.from({ length: 30 }, (_, i) => `ITEM ${i}: SALT RICE OATS MILK TEA SOAP CORN OIL NUTS EGGS HAM`).join('\n');
 
-it.each([0, 1, 2, 3])('never turns a punctuated list in capitals the wrong way, nor when upright (%i)', async (turns) => {
-  const page = letter(turns, LIST);
+it('leaves an upright punctuated list in capitals untouched', async () => {
+  const page = letter(0, LIST);
   mockFiles.set(PAGE, page);
 
   await keepWholePhoto();
 
-  if (turns === 0) expect(untouched(page)).toBe(true);
-  else expect(untouched(page) || difference(mockFiles.get(PAGE)!, letter(0, LIST)) < 3).toBe(true);
+  expect(untouched(page)).toBe(true);
 }, 30000);
 
 it.each([1, 2])('turns a punctuated list in capitals turned %i quarter turns upright by its baseline commas', async (turns) => {
@@ -278,6 +277,15 @@ it.each([1, 2])('turns a punctuated list in capitals turned %i quarter turns upr
   await keepWholePhoto();
 
   expect(difference(mockFiles.get(PAGE)!, letter(0, LIST))).toBeLessThan(3);
+}, 30000);
+
+it('never turns a punctuated list in capitals turned 3 quarter turns the wrong way', async () => {
+  const page = letter(3, LIST);
+  mockFiles.set(PAGE, page);
+
+  await keepWholePhoto();
+
+  expect(untouched(page) || difference(mockFiles.get(PAGE)!, letter(0, LIST)) < 3).toBe(true);
 }, 30000);
 
 it.each([0, 1, 2, 3])('leaves an unpunctuated list in capitals as it is, however it is turned (%i)', async (turns) => {
@@ -499,11 +507,8 @@ it.each([18, 22, ...Array.from({ length: 14 }, (_, i) => 26 + 2 * i)])('turns a 
   }
 }, 120000);
 
-// Real typefaces draw differently from CanvasKit's default. Not committed: skipped without macOS's fonts.
-// Only Latin must turn; Cyrillic and Hebrew stay as they are. Courier New's Latin turns at every quarter
-// turn only at 20, 40 and 44 px, so 44 is tested. The Hebrew rows only check that real Hebrew stays. Real Cyrillic
-// and Hebrew stay at 12 to 56 px (steps of 4) even with the marks and heavy-bottom rules off, so the made-up
-// script above guards those two rules.
+// Real typefaces draw differently from CanvasKit's default; skipped without macOS's fonts.
+// Courier New's Latin turns at every quarter turn at 44 px; Russian turns by its baseline stops, and Hebrew stays.
 const FONTS = '/System/Library/Fonts/Supplemental/';
 const REAL_RUSSIAN = RUSSIAN.split('\n').slice(0, 5);
 const REAL_HEBREW = [
@@ -518,7 +523,7 @@ const REAL: [string, number, boolean, string[], boolean][] = [
   ['Times New Roman.ttf', 36, true, LARGE_LINES, false],
   ['Arial.ttf', 36, true, LARGE_LINES, false],
   ['Courier New.ttf', 44, true, LARGE_LINES, false],
-  ['Times New Roman.ttf', 36, false, REAL_RUSSIAN, false],
+  ['Times New Roman.ttf', 36, true, REAL_RUSSIAN, false],
   ['Times New Roman.ttf', 36, false, REAL_HEBREW, true],
   ['Arial.ttf', 36, false, REAL_HEBREW, true],
   ['Courier New.ttf', 36, false, REAL_HEBREW, true],

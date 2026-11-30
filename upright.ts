@@ -315,16 +315,15 @@ const MIN_SCRIPT_MARKS = 4;
 // bottom. The top third of the letters must hold at least this share of the bottom third's ink.
 const MIN_BALANCE = 0.95;
 
-// Full stops and commas alone can orient a page whose script has no ascender lean (Chinese,
-// Cyrillic, capitals with punctuation) when they favour one side this strongly.
+// Without stroke agreement, stops alone need twice SURE_STOPS (at least 9 net marks) to rule out chance.
 const SURE_STOPS_ALONE = 3;
 
 function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<typeof strokes>) {
   const [stops, hanging] = up >= down ? [low, high] : [high, low];
   const scriptMarks = stops.inWord + stops.alone + hanging.rtl;
-  const stopsUp = low.ltr >= high.ltr;
-  const [sStops, sHanging] = stopsUp ? [low, high] : [high, low];
-  const stopScriptMarks = sStops.inWord + sStops.alone + sHanging.rtl;
+  const moreStopsOnBaseline = low.ltr >= high.ltr;
+  const [baselineStops, hangingStops] = moreStopsOnBaseline ? [low, high] : [high, low];
+  const stopScriptMarks = baselineStops.inWord + baselineStops.alone + hangingStops.rtl;
   return {
     lean: (up - down) / (up + down || 1),
     deviations: (up - down) / Math.sqrt(up + down || 1),
@@ -332,9 +331,9 @@ function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<type
     balance: up >= down ? inkTop / (inkBottom || 1) : inkBottom / (inkTop || 1),
     stops: (stops.ltr - hanging.ltr) / Math.sqrt(stops.ltr + hanging.ltr || 1),
     script: scriptMarks >= MIN_SCRIPT_MARKS && scriptMarks >= MAX_SCRIPT_MARKS * stops.ltr,
-    stopZ: (low.ltr - high.ltr) / Math.sqrt(low.ltr + high.ltr || 1),
-    stopBalance: stopsUp ? inkTop / (inkBottom || 1) : inkBottom / (inkTop || 1),
-    stopScript: stopScriptMarks >= MIN_SCRIPT_MARKS && stopScriptMarks >= MAX_SCRIPT_MARKS * sStops.ltr,
+    stopDeviations: (low.ltr - high.ltr) / Math.sqrt(low.ltr + high.ltr || 1),
+    stopBalance: moreStopsOnBaseline ? inkTop / (inkBottom || 1) : inkBottom / (inkTop || 1),
+    stopScript: stopScriptMarks >= MIN_SCRIPT_MARKS && stopScriptMarks >= MAX_SCRIPT_MARKS * baselineStops.ltr,
   };
 }
 
@@ -358,11 +357,11 @@ function failedGates(a: Reading, b: Reading): string[] {
 
 function failedStopGates(a: Reading, b: Reading): string[] {
   const gates: [string, boolean][] = [
-    ['stops', Math.abs(a.stopZ) >= SURE_STOPS_ALONE],
+    ['stops', Math.abs(a.stopDeviations) >= SURE_STOPS_ALONE],
     ['maxLean', Math.abs(a.lean) <= MAX_LEAN],
     ['balance', a.stopBalance >= MIN_BALANCE],
     ['script', !a.stopScript],
-    ['other', Math.abs(b.stopZ) <= Math.abs(a.stopZ) / 2],
+    ['other', Math.abs(b.stopDeviations) <= Math.abs(a.stopDeviations) / 2],
   ];
   return gates.filter(([, holds]) => !holds).map(([name]) => name);
 }
@@ -387,23 +386,14 @@ function readInk({ ink, w, h }: { ink: Uint8Array; w: number; h: number }) {
   const failedTurned = failedGates(turned, asIs);
   const failedStopAsIs = failedStopGates(asIs, turned);
   const failedStopTurned = failedStopGates(turned, asIs);
-  const turns = !failedAsIs.length
-    ? asIs.lean > 0
-      ? 0
-      : 2
-    : !failedTurned.length
-      ? turned.lean > 0
-        ? 1
-        : 3
-      : !failedStopAsIs.length
-        ? asIs.stopZ > 0
-          ? 0
-          : 2
-        : !failedStopTurned.length
-          ? turned.stopZ > 0
-            ? 1
-            : 3
-          : 0;
+  const candidates: [string[], number, 0 | 1][] = [
+    [failedAsIs, asIs.lean, 0],
+    [failedTurned, turned.lean, 1],
+    [failedStopAsIs, asIs.stopDeviations, 0],
+    [failedStopTurned, turned.stopDeviations, 1],
+  ];
+  const decided = candidates.find(([failed]) => !failed.length);
+  const turns = decided ? (decided[1] > 0 ? decided[2] : decided[2] + 2) : 0;
   return { turns: turns as 0 | 1 | 2 | 3, asIs, turned, failedAsIs, failedTurned, failedStopAsIs, failedStopTurned };
 }
 
