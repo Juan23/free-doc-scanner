@@ -302,10 +302,10 @@ const SURE_PER_LINE = 0.8;
 // deviations, (stops - hanging) / √(stops + hanging).
 const SURE_STOPS = 1.5;
 // Some scripts' letters leave stop-sized marks too: Hebrew's yod hangs from the top of the line, so
-// upside down one ending a word sits like a full stop. Such marks also come inside words, or alone
-// between wide gaps in a typewriter font, and right-to-left text turned the other way up has its
-// own full stops on the other edge, with the space on the other side. Latin has few such marks, so
-// they must stay below this share of the full stops.
+// upside down one ending a word sits like a full stop. Such marks also come alone between wide gaps
+// in a typewriter font, and right-to-left text turned the other way up has its own full stops on the
+// other edge, with the space on the other side. Latin has few such marks, so they must stay below
+// this share of the full stops.
 const MAX_SCRIPT_MARKS = 2 / 3;
 // A few such marks tell nothing: on a short page, two broken letters reach two thirds of its three full stops.
 const MIN_SCRIPT_MARKS = 4;
@@ -320,16 +320,18 @@ const SURE_STOPS_ALONE = 3;
 
 function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<typeof strokes>) {
   const [stops, hanging] = up >= down ? [low, high] : [high, low];
-  const scriptMarks = stops.inWord + stops.alone + hanging.rtl;
+  // A mark with letters close on both sides is a full stop on the baseline (1.234, J. Smith), not another script's letter.
+  const scriptMarks = stops.alone + hanging.rtl;
   const moreStopsOnBaseline = low.ltr >= high.ltr;
   const [baselineStops, hangingStops] = moreStopsOnBaseline ? [low, high] : [high, low];
-  const stopScriptMarks = baselineStops.inWord + baselineStops.alone + hangingStops.rtl;
+  const stopScriptMarks = baselineStops.alone + hangingStops.rtl;
   return {
     lean: (up - down) / (up + down || 1),
     deviations: (up - down) / Math.sqrt(up + down || 1),
     perLine: Math.max(up, down) / (lines || 1),
     balance: up >= down ? inkTop / (inkBottom || 1) : inkBottom / (inkTop || 1),
-    stops: (stops.ltr - hanging.ltr) / Math.sqrt(stops.ltr + hanging.ltr || 1),
+    // A full stop comes tight against digits and initials (1.234), with no space after to count.
+    stops: (stops.ltr + stops.inWord - hanging.ltr) / Math.sqrt(stops.ltr + stops.inWord + hanging.ltr || 1),
     script: scriptMarks >= MIN_SCRIPT_MARKS && scriptMarks >= MAX_SCRIPT_MARKS * stops.ltr,
     stopDeviations: (low.ltr - high.ltr) / Math.sqrt(low.ltr + high.ltr || 1),
     stopBalance: moreStopsOnBaseline ? inkTop / (inkBottom || 1) : inkBottom / (inkTop || 1),

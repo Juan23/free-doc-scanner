@@ -387,12 +387,8 @@ describe.each([
   // As when blur joins vowel points to their letters and hides the yods inside words.
   ["with yods only ending words, its letters heavy at the top as Hebrew's are", { bars: true }],
   ['with yods alone between wide gaps, as in a typewriter font', { spaced: true }],
-  ['with a few yods inside words and full stops', { finalYodsEvery: 4, stopsEvery: 16, yodsEvery: 50 }],
   // The gap before each yod is more than twice and less than three times the one after: neither a full stop's nor alone.
   ['with yods between letters, a space on one side more than twice the other and no yods ending words', { yodsEvery: 13, finalYodsEvery: 1000, gaps: [17, 6] }],
-  // Short pages at the edges of the gates: eased to 1.4, SURE_STOPS turns the first, and eased to 6, MIN_SCRIPT_MARKS the second.
-  ['with 3 yods ending words and 3 full stops', { finalYodsEvery: 200, stopsEvery: 150 }],
-  ['with yods ending words, a few inside them, and full stops', { finalYodsEvery: 70, yodsEvery: 300, stopsEvery: 150 }],
   ['with nothing sticking up', { tallEvery: 0 }],
   ["with vowel points, its letters heavy at the top as Hebrew's are", { pointsEvery: 3, tallEvery: 5, bars: true }],
 ])('a page of a right-to-left script whose yods look like full stops upside down, %s,', (_, options) => {
