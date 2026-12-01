@@ -1081,6 +1081,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
   const [pages, setPages] = useState<string[]>([]);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [working, setWorking] = useState(false);
+  const [ready, setReady] = useState(false);
   const [torch, setTorch] = useState(false);
   const [viewfinder, setViewfinder] = useState({ width: 0, height: 0 });
   // State updates are async, so a second tap in the same frame would still see working=false.
@@ -1106,6 +1107,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
       if (!picture) return;
       try {
         setPhoto({ uri: picture.uri, ...(await findPage(picture.uri)) });
+        setReady(false);
       } catch (e) {
         deleteQuietly(picture.uri);
         throw e;
@@ -1212,6 +1214,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
             ratio="4:3"
             enableTorch={torch}
             exposureCompensation={EXPOSURE_BIAS_EV}
+            onCameraReady={() => setReady(true)}
           />
         )}
         <View style={[styles.captureTop, { top: insets.top + 8 }]} pointerEvents="none">
@@ -1255,10 +1258,10 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Take photo"
-          accessibilityState={{ disabled: working }}
-          disabled={working}
+          accessibilityState={{ disabled: working || !ready }}
+          disabled={working || !ready}
           onPress={shoot}
-          style={styles.shutter}>
+          style={[styles.shutter, !ready && styles.disabled]}>
           {working ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
         </Pressable>
         <View style={[styles.captureSlot, styles.captureSlotEnd]}>
