@@ -178,8 +178,7 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const;
 // most creases) go white too; dark marks always stay, so full stops and lines survive.
 // Whatever shows past the paper's edges goes white too, and so does a dark table or carpet that
 // fills much of the frame (`markDarkBackground`), at every strength.
-// Inside a fill (`fillPaper`) the page is only divided by the paper round it, near-white turned
-// white: the levels stretch would turn a coloured band neon and a dark card black.
+// Inside a fill (`fillPaper`), only divide by nearby paper: the levels stretch would turn colour neon and dark cards black.
 // A hairline between two pixels is faint in each, and fainter still on the small copy. So a pixel
 // also stays on a thin ridge: summed across the line it holds at least `least` and at most a
 // hairline's ink, the pixels beside hold little, and the ink runs on 4 px both ways (summed across,
@@ -1338,15 +1337,12 @@ function meanColours(rgba: Uint8Array, counted: Uint8Array, w: number, h: number
   return { tint, bright };
 }
 
-// A place of another hue than the page's paper by this much (in r / (r + g + b)), or under this
-// share of its brightness, is a fill: a coloured band, a photo, a dark card. Its paper is taken from
-// the paper round it, so the fill keeps its colour instead of turning white.
+// Hue shift (in r / (r + g + b)) or brightness share that marks a fill so its paper comes from around it.
 const FILL_HUE = [0.03, 0.05] as const;
 const FILL_DARK = [0.3, 0.42] as const;
 // A fill counts only across at least 2 * FILL_CORE + 1 px: a bold stroke or a small coloured label keeps the levels.
 const FILL_CORE = 7;
-// Light print on a dark card: strokes up to 2 * FILL_STROKE px wide on the small copy, this far
-// (FILL_PRINT px) from the card's dark, standing this far (a share of the paper's luma) above it.
+// Light print on a dark card: strokes up to 2 * FILL_STROKE px wide within FILL_PRINT px, FILL_INK of paper luma brighter.
 const FILL_STROKE = 2;
 const FILL_PRINT = 2 * FILL_CORE;
 const FILL_INK = 0.15;
@@ -1366,14 +1362,12 @@ function boxBlur(src: Float32Array, w: number, h: number, r: number): Float32Arr
   return a;
 }
 
-// Separable max filter of `src` with radius `r`.
-function grow(src: Float32Array, w: number, h: number, r: number): Float32Array {
+function maxFilter(src: Float32Array, w: number, h: number, r: number): Float32Array {
   return eachLine(eachLine(src, w, h, r, maxLine, true), w, h, r, maxLine, false);
 }
 
-// Separable min filter of `src` with radius `r`.
-function shrink(src: Float32Array, w: number, h: number, r: number): Float32Array {
-  return Float32Array.from(grow(Float32Array.from(src, (v) => -v), w, h, r), (v) => -v);
+function minFilter(src: Float32Array, w: number, h: number, r: number): Float32Array {
+  return Float32Array.from(maxFilter(Float32Array.from(src, (v) => -v), w, h, r), (v) => -v);
 }
 
 type LineOp = (line: Float32Array, out: Float32Array, r: number) => void;
@@ -1427,10 +1421,9 @@ const smooth = (lo: number, hi: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 
-// Channel `c` of `rgba`, times `by` where given.
-function channel(rgba: Uint8Array, c: number, by?: Float32Array): Float32Array {
+function extractChannel(rgba: Uint8Array, channel: number, weight?: Float32Array): Float32Array {
   const out = new Float32Array(rgba.length / 4);
-  for (let i = 0; i < out.length; i++) out[i] = by ? by[i] * rgba[i * 4 + c] : rgba[i * 4 + c];
+  for (let i = 0; i < out.length; i++) out[i] = weight ? weight[i] * rgba[i * 4 + channel] : rgba[i * 4 + channel];
   return out;
 }
 
@@ -1528,14 +1521,10 @@ function markShadedBoxes(fill: Float32Array, fine: Uint8Array, beyond: Uint8Arra
   }
 }
 
-/**
- * Where the small copy `page` (RGBA) is a fill, as alpha bytes, measured against the paper of its
- * `coarse` estimate, and `paper` (RGBA) with each fill's paper taken from the paper round it, or the
- * page's paper where none is near.
- */
+/** Fill alpha mask on the small copy and `paper` with each fill's paper taken from nearby paper (or page paper). */
 function fillPaper(page: Uint8Array, coarse: Uint8Array, paper: Uint8Array, fine: Uint8Array, beyond: Uint8Array, w: number, h: number): { fill: Uint8Array; paper: Uint8Array } {
   const n = w * h;
-  const mean = [0, 1, 2].map((c) => boxBlur(channel(page, c), w, h, FILL_MEAN));
+  const mean = [0, 1, 2].map((c) => boxBlur(extractChannel(page, c), w, h, FILL_MEAN));
   const luma = new Uint8Array(n);
   const neutral = new Uint8Array(n);
   const hist = new Int32Array(256);
@@ -1592,24 +1581,22 @@ function fillPaper(page: Uint8Array, coarse: Uint8Array, paper: Uint8Array, fine
     const dr = r / sum - tr;
     const dg = g / sum - tg;
     const db = b / sum - tb;
-    let hue = dr > -dr ? dr : -dr;
-    if (dg > hue || -dg > hue) hue = dg > -dg ? dg : -dg;
-    if (db > hue || -db > hue) hue = db > -db ? db : -db;
+    const hue = Math.max(Math.abs(dr), Math.abs(dg), Math.abs(db));
     light[i] = smooth(FILL_DARK[0], FILL_DARK[1], (LUMA[0] * r + LUMA[1] * g + LUMA[2] * b) / refLuma);
     raw[i] = smooth(FILL_HUE[0], FILL_HUE[1], hue);
     tint[3 * i] = dr;
     tint[3 * i + 1] = dg;
     tint[3 * i + 2] = db;
   }
-  const plainNear = grow(Float32Array.from(raw, (v) => 1 - v), w, h, FILL_CORE);
+  const plainNear = maxFilter(Float32Array.from(raw, (v) => 1 - v), w, h, FILL_CORE);
   for (let i = 0; i < n; i++) raw[i] = 1 - plainNear[i];
-  const lightNear = grow(light, w, h, FILL_CORE);
+  const lightNear = maxFilter(light, w, h, FILL_CORE);
   // A dark place is a card where light print lies on it; a shadow has dark print on it instead.
   const lum = Float32Array.from({ length: n }, (_, i) => LUMA[0] * page[i * 4] + LUMA[1] * page[i * 4 + 1] + LUMA[2] * page[i * 4 + 2]);
-  const opened = grow(shrink(lum, w, h, FILL_STROKE), w, h, FILL_STROKE);
-  const closed = shrink(grow(lum, w, h, FILL_STROKE), w, h, FILL_STROKE);
-  const lightPrint = grow(Float32Array.from(lum, (v, i) => v - opened[i]), w, h, FILL_PRINT);
-  const darkPrint = grow(Float32Array.from(closed, (v, i) => v - lum[i]), w, h, FILL_PRINT);
+  const opened = maxFilter(minFilter(lum, w, h, FILL_STROKE), w, h, FILL_STROKE);
+  const closed = minFilter(maxFilter(lum, w, h, FILL_STROKE), w, h, FILL_STROKE);
+  const lightPrint = maxFilter(Float32Array.from(lum, (v, i) => v - opened[i]), w, h, FILL_PRINT);
+  const darkPrint = maxFilter(Float32Array.from(closed, (v, i) => v - lum[i]), w, h, FILL_PRINT);
   const stack: number[] = [];
   let darkArea = 0;
   for (let i = 0; i < n; i++) {
@@ -1657,14 +1644,14 @@ function fillPaper(page: Uint8Array, coarse: Uint8Array, paper: Uint8Array, fine
   if (!darkCard) clearSurroundingTint(raw, toward, beyond, w, h);
   markShadedBoxes(raw, fine, beyond, w, h, refLuma);
   if (!raw.some((value) => value > 0)) return { fill: new Uint8Array(n), paper };
-  const darkRim = grow(raw, w, h, FILL_CORE);
+  const darkRim = maxFilter(raw, w, h, FILL_CORE);
   for (let i = 0; i < n; i++) if (beyond[i] === 0 && light[i] < 0.5) raw[i] = Math.max(raw[i], darkRim[i]);
-  const fill = boxBlur(grow(raw, w, h, FILL_GROW), w, h, 1);
+  const fill = boxBlur(maxFilter(raw, w, h, FILL_GROW), w, h, 1);
   const weight = new Float32Array(n);
   for (let i = 0; i < n; i++) weight[i] = beyond[i] > 0 || fill[i] > 0.05 ? 0 : 1;
   const spread = FILL_REACH.map((r) => ({
     total: boxBlur(weight, w, h, r),
-    channels: [0, 1, 2].map((c) => boxBlur(channel(paper, c, weight), w, h, r)),
+    channels: [0, 1, 2].map((c) => boxBlur(extractChannel(paper, c, weight), w, h, r)),
   }));
   const [near, far] = spread;
   const fillBytes = new Uint8Array(n);
