@@ -724,14 +724,14 @@ it('stores the page on the CPU when its GPU pass fails', async () => {
 
 it('measures the paper and ink once for the Clean and Grayscale previews of a page', async () => {
   mockFiles.set(PAGE1, photographedPage());
-  // The analysis ends by making the past-edge mask; nothing else here makes one.
+  // The analysis makes three images from bytes (the paper, its fills and the past-edge mask); nothing else here makes one.
   const analyses = jest.spyOn(Skia.Image, 'MakeImage');
 
   try {
     const previews = (await filterPreviews(PAGE1, 150))!;
     for (const p of Object.values(previews)) p.dispose();
 
-    expect(analyses).toHaveBeenCalledTimes(1);
+    expect(analyses).toHaveBeenCalledTimes(3);
   } finally {
     analyses.mockRestore();
   }
@@ -2365,4 +2365,107 @@ describe('dark background', () => {
     if (scene.object) expect(object).toBeGreaterThan(0.95);
     expect(table).toBeGreaterThan(0.95);
   });
+});
+
+describe('coloured and dark parts of a document', () => {
+  const PAPER = [235, 228, 210];
+  type Canvas = ReturnType<NonNullable<ReturnType<typeof Skia.Surface.Make>>['getCanvas']>;
+  // A page of warm paper with rows of text below `draw`'s part, cleaned at Normal.
+  function cleaned(draw: (canvas: Canvas, paint: ReturnType<typeof Skia.Paint>) => void): Uint8Array {
+    const surface = Skia.Surface.Make(W, H)!;
+    const canvas = surface.getCanvas();
+    canvas.drawColor(Skia.Color(`rgb(${PAPER})`));
+    const paint = Skia.Paint();
+    paint.setColor(Skia.Color('rgb(35,35,40)'));
+    for (let y = 400; y < 760; y += 30) canvas.drawRect(Skia.XYWHRect(60, y, 480, 8), paint);
+    draw(canvas, paint);
+    const snapshot = surface.makeImageSnapshot();
+    const photo = decode(snapshot.encodeToBytes(ImageFormat.JPEG, 95));
+    snapshot.dispose();
+    paint.dispose();
+    surface.dispose();
+    const out = filterImage(photo, { kind: 'clean', strength: 1 });
+    const px = readPixels(out);
+    out.dispose();
+    photo.dispose();
+    return px;
+  }
+  const rgbAt = (px: Uint8Array, x: number, y: number) => [0, 1, 2].map((c) => px[(y * W + x) * 4 + c]);
+  // The colour a part of the page shows once the paper's tint is divided out.
+  const onWhite = (rgb: readonly number[]) => rgb.map((v, c) => Math.min(255, (v / PAPER[c]) * 255));
+
+  it('keeps a coloured header band its colour and its title white, with white paper right below it', () => {
+    const px = cleaned((canvas, paint) => {
+      paint.setColor(Skia.Color('rgb(190,40,50)'));
+      canvas.drawRect(Skia.XYWHRect(40, 40, 520, 120), paint);
+      paint.setColor(Skia.Color(`rgb(${PAPER})`));
+      canvas.drawRect(Skia.XYWHRect(80, 90, 300, 20), paint);
+    });
+    // A band taken for paper turns white; the levels stretch turns it neon.
+    const band = rgbAt(px, 450, 60);
+    onWhite([190, 40, 50]).forEach((v, c) => expect(Math.abs(band[c] - v)).toBeLessThan(25));
+    expect(channelMean(px, 200, 100)).toBeGreaterThan(220);
+    // Paper divided by the band's blurred edge turns dark there.
+    expect(channelMean(px, 300, 168)).toBeGreaterThan(245);
+  }, 30000);
+
+  it('keeps a photo block\'s shading', () => {
+    const px = cleaned((canvas) => {
+      const shade = Skia.Paint();
+      for (let x = 100; x < 500; x += 4) {
+        const mix = (a: number, b: number) => Math.round(a + ((b - a) * (x - 100)) / 400);
+        shade.setColor(Skia.Color(`rgb(${mix(60, 170)},${mix(90, 180)},${mix(120, 190)})`));
+        canvas.drawRect(Skia.XYWHRect(x, 60, 4, 260), shade);
+      }
+    });
+    // A photo taken for paper is flattened to white; a stretched one loses its light end to white.
+    for (const [x, rgb] of [[120, [66, 94, 124]], [300, [115, 135, 155]], [480, [164, 175, 186]]] as const) {
+      const got = rgbAt(px, x, 190);
+      onWhite(rgb).forEach((v, c) => expect(Math.abs(got[c] - v)).toBeLessThan(25));
+    }
+  }, 30000);
+
+  it('keeps a grey callout box and its text with white paper beside it', () => {
+    const px = cleaned((canvas, paint) => {
+      paint.setColor(Skia.Color('rgb(165,163,158)'));
+      canvas.drawRect(Skia.XYWHRect(100, 80, 400, 240), paint);
+      paint.setColor(Skia.Color('rgb(35,35,40)'));
+      for (let y = 120; y < 300; y += 30) canvas.drawRect(Skia.XYWHRect(130, y, 340, 8), paint);
+    });
+    expect(channelMean(px, 300, 124)).toBeLessThan(90);
+    expect(channelMean(px, 300, 140)).toBeGreaterThan(165);
+    expect(channelMean(px, 300, 140)).toBeLessThan(215);
+    expect(channelMean(px, 300, 86)).toBeLessThan(215);
+    for (const [x, y] of [[300, 74], [94, 200]]) expect(channelMean(px, x, y)).toBeGreaterThan(245);
+  }, 30000);
+
+  // Like a page half in the shade of a window frame (DocUNet 15_2).
+  it('whitens paper in a deep shadow with its text kept, as no dark card', () => {
+    const px = cleaned((canvas) => {
+      const shade = Skia.Paint();
+      shade.setColor(Skia.Color('rgba(0,0,0,0.68)'));
+      canvas.drawRect(Skia.XYWHRect(300, 0, 300, H), shade);
+    });
+    expect(channelMean(px, 450, 419)).toBeGreaterThan(235);
+    expect(channelMean(px, 450, 404)).toBeLessThan(90);
+  }, 30000);
+
+  // Like a book's dark inside cover with light print (DocUNet 8).
+  it('keeps a dark card dark and its light text light, with no black boxes round the lines', () => {
+    const px = cleaned((canvas, paint) => {
+      paint.setColor(Skia.Color('rgb(55,48,55)'));
+      canvas.drawRect(Skia.XYWHRect(0, 0, W, H), paint);
+      // Letters like 口, 14 px with 2 px strokes.
+      paint.setColor(Skia.Color('rgb(215,205,195)'));
+      paint.setStyle(1);
+      paint.setStrokeWidth(2);
+      for (let y = 100; y < 700; y += 80) for (let x = 60; x < 520; x += 24) canvas.drawRect(Skia.XYWHRect(x, y, 14, 14), paint);
+    });
+    for (let y = 100; y < 620; y += 80) {
+      expect(channelMean(px, 60, y + 7)).toBeGreaterThan(170);
+      // Inside a letter and midway between lines, the card is the same dark.
+      expect(Math.abs(channelMean(px, 67, y + 7) - channelMean(px, 300, y + 45))).toBeLessThan(20);
+      expect(channelMean(px, 300, y + 45)).toBeLessThan(90);
+    }
+  }, 30000);
 });
