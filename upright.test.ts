@@ -514,13 +514,23 @@ const REAL_HEBREW = [
   'אנא הודע לנו אילו ימים נוחים לך, ואנו נשתדל למצוא את הזמן המתאים לפגישה.',
   'המפתחות יהיו מוכנים באיסוף במשרד שלנו ביום שישי בבוקר, או שנשלח אותם בדואר.',
 ];
+// Its only full stops sit tight between digits or letters, as on most receipts.
+const REAL_RECEIPT = [
+  'milk 2.49 eggs 3.19 bread 2.75 butter 4.29 cheese 6.80 apples 3.45',
+  'rice 5.99 beans 1.89 coffee 8.49 tea 3.25 sugar 2.15 flour 2.69',
+  'paid by card 47.43 change 0.00 thank you for shopping with us today',
+  'store 1124 till 3 clerk j.r. smith receipt 88.231.507 keep for returns',
+  'items 12 subtotal 43.12 tax 4.31 total 47.43 points earned 47 balance 215',
+];
 // [typeface, size, whether it turns upright, lines, right to left]
 const REAL: [string, number, boolean, string[], boolean][] = [
   ['Times New Roman.ttf', 36, true, LARGE_LINES, false],
   ['Arial.ttf', 36, true, LARGE_LINES, false],
   ['Courier New.ttf', 44, true, LARGE_LINES, false],
   ['Times New Roman.ttf', 36, true, REAL_RUSSIAN, false],
+  ['Times New Roman.ttf', 36, true, REAL_RECEIPT, false],
   ['Times New Roman.ttf', 36, false, REAL_HEBREW, true],
+  ['Times New Roman.ttf', 44, false, REAL_HEBREW, true],
   ['Arial.ttf', 36, false, REAL_HEBREW, true],
   ['Courier New.ttf', 36, false, REAL_HEBREW, true],
 ];

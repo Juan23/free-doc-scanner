@@ -324,7 +324,7 @@ function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<type
   const scriptMarks = stops.alone + hanging.rtl;
   const moreStopsOnBaseline = low.ltr >= high.ltr;
   const [baselineStops, hangingStops] = moreStopsOnBaseline ? [low, high] : [high, low];
-  const stopScriptMarks = baselineStops.alone + hangingStops.rtl;
+  const stopScriptMarks = baselineStops.inWord + baselineStops.alone + hangingStops.rtl;
   return {
     lean: (up - down) / (up + down || 1),
     deviations: (up - down) / Math.sqrt(up + down || 1),
