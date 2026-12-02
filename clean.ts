@@ -1698,10 +1698,11 @@ export function shrunkCopy(
   outW: number,
   outH: number,
   makeSurface: MakeSurface = cpuSurface,
+  mipmap: MipmapMode = MipmapMode.Linear,
 ): SkImage {
   const surface = makeSurface(outW, outH);
   const scale = Skia.Matrix().scale(outW / image.width(), outH / image.height());
-  const shader = clamp(image, FilterMode.Linear, scale, MipmapMode.Linear);
+  const shader = clamp(image, FilterMode.Linear, scale, mipmap);
   const paint = Skia.Paint();
   paint.setShader(shader);
   surface.getCanvas().drawPaint(paint);
@@ -1750,14 +1751,49 @@ function filterWith(image: SkImage, filter: Filter, width: number, shared?: Anal
 
   const analysis = shared ?? analysePage(image);
   try {
-    return filterAnalysed(analysis, filter, outW, outH, cpuSurface);
+    return filterAnalysed(image, analysis, filter, outW, outH, cpuSurface);
   } finally {
     if (!shared) analysis.dispose();
   }
 }
 
-// Its `dispose` frees what it made; the caller owns `image`.
-type Analysis = { image: SkImage; sw: number; sh: number; smallPage: SkImage; letters: SkImage; coarse: SkImage; paper: SkImage; fill: SkImage; beyond: SkImage; dispose: () => void };
+type Analysis = { sw: number; sh: number; smallPage: SkImage; letters: SkImage; coarse: SkImage; paper: SkImage; fill: SkImage; beyond: SkImage; dispose: () => void };
+
+const ANALYSIS_CACHE_SIZE = 3;
+// Ordered oldest to newest; the cache owns its entries and disposes one only on eviction.
+const analysisCache = new Map<string, Analysis>();
+
+function analysisKey(uri: string): string | null {
+  try {
+    const { exists, modificationTime, size } = new File(uri).info();
+    return exists && modificationTime != null && size != null ? `${uri}|${modificationTime}|${size}` : null;
+  } catch {
+    return null;
+  }
+}
+
+function getAnalysis(photoUri: string, image: SkImage): { analysis: Analysis; cached: boolean } {
+  const key = analysisKey(photoUri);
+  if (key !== null) {
+    const hit = analysisCache.get(key);
+    if (hit) {
+      analysisCache.delete(key);
+      analysisCache.set(key, hit);
+      return { analysis: hit, cached: true };
+    }
+  }
+  const analysis = analysePage(image);
+  if (key === null) return { analysis, cached: false };
+  if (analysisCache.size >= ANALYSIS_CACHE_SIZE) {
+    const oldest = analysisCache.keys().next().value!;
+    analysisCache.get(oldest)!.dispose();
+    analysisCache.delete(oldest);
+  }
+  analysisCache.set(key, analysis);
+  return { analysis, cached: true };
+}
+
+const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0));
 
 function analysePage(image: SkImage): Analysis {
   const w = image.width();
@@ -1825,7 +1861,7 @@ function analysePage(image: SkImage): Analysis {
       canvas.drawImage(beyondMask, 0, 0, feather);
       const beyond = result(surface.makeImageSnapshot());
       return {
-        image, sw, sh, smallPage, letters, coarse, paper, fill, beyond,
+        sw, sh, smallPage, letters, coarse, paper, fill, beyond,
         dispose: () => [smallPage, letters, coarse, paper, fill, beyond].forEach((o) => o.dispose()),
       };
     });
@@ -1837,13 +1873,14 @@ function analysePage(image: SkImage): Analysis {
 
 // The ink masks are SMALL_WIDTH wide, so they stay on the CPU even when the final pass runs on the GPU.
 function filterAnalysed(
+  image: SkImage,
   analysis: Analysis,
   filter: Filter,
   outW: number,
   outH: number,
   makeSurface: MakeSurface,
 ): SkImage {
-  const { image, sw, sh } = analysis;
+  const { sw, sh } = analysis;
   const w = image.width();
   const h = image.height();
   const keep = keepAt(filter.strength);
@@ -1929,39 +1966,44 @@ export async function filterPreviews(
   cancelled: () => boolean = () => false,
 ): Promise<Record<Filter['kind'], SkImage> | null> {
   if (cancelled()) return null;
-  const photo = await readPage(heldPhoto(uri));
+  const photoUri = heldPhoto(uri);
+  const photo = await readPage(photoUri);
   const previews: Partial<Record<Filter['kind'], SkImage>> = {};
-  // Clean and Grayscale measure the same paper and ink, so it is done once.
-  let analysis: Analysis | undefined;
   try {
     for (const filter of PREVIEW_FILTERS) {
       // Lets taps and slides through between the heavy steps.
-      await new Promise((r) => setTimeout(r, 0));
+      await yieldToLoop();
       if (cancelled()) {
         for (const p of Object.values(previews)) p.dispose();
         return null;
       }
-      if (filter.kind !== 'original') analysis ??= analysePage(photo);
-      previews[filter.kind] = filterWith(photo, filter, width, analysis);
+      if (filter.kind === 'original') {
+        previews[filter.kind] = filterWith(photo, filter, width);
+      } else {
+        const { analysis, cached } = getAnalysis(photoUri, photo);
+        try {
+          previews[filter.kind] = filterWith(photo, filter, width, analysis);
+        } finally {
+          if (!cached) analysis.dispose();
+        }
+      }
     }
   } catch (e) {
     for (const p of Object.values(previews)) p.dispose();
     throw e;
   } finally {
-    analysis?.dispose();
     photo.dispose();
   }
   return previews as Record<Filter['kind'], SkImage>;
 }
 
 export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void) {
-  const photo = readPage(heldPhoto(uri));
+  const photoUri = heldPhoto(uri);
+  const photo = readPage(photoUri);
   let next: Filter | null = null;
   let silent = false;
   let running: Promise<void> | null = null;
   let stopped = false;
-  // Measured once: only the ink mask and the final pass depend on the strength.
-  let analysis: Analysis | null = null;
   const run = async () => {
     try {
       const image = await photo;
@@ -1972,12 +2014,17 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
         const quiet = silent;
         next = null;
         // Lets the slider move between the heavy steps.
-        await new Promise((r) => setTimeout(r, 0));
+        await yieldToLoop();
         if (stopped) break;
-        analysis ??= analysePage(image);
+        const { analysis, cached } = getAnalysis(photoUri, image);
         // Full size on the GPU: a narrower pass drops thin strokes the stored page keeps.
         // The screen draws on another thread, so it gets a CPU copy.
-        const full = filterAnalysed(analysis, filter, image.width(), image.height(), gpuSurface);
+        let full: SkImage;
+        try {
+          full = filterAnalysed(image, analysis, filter, image.width(), image.height(), gpuSurface);
+        } finally {
+          if (!cached) analysis.dispose();
+        }
         let drawn: SkImage;
         try {
           drawn = shrunkCopy(full, outW, outH, gpuSurface);
@@ -2014,10 +2061,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
     if (stopped) return;
     stopped = true;
     photo.then(
-      (image) => {
-        image.dispose();
-        analysis?.dispose();
-      },
+      (image) => image.dispose(),
       () => {},
     );
   };
@@ -2043,32 +2087,37 @@ AppState.addEventListener('change', (state) => {
 async function cleanPage(uri: string, filter: Filter): Promise<void> {
   // Every filter starts from the photo as it was before any cleaning, so changes never stack.
   await keepOriginal(uri);
+  const photoUri = originalOf(uri);
   if (filter.kind === 'original') {
-    await copyPage(originalOf(uri), uri);
+    await copyPage(photoUri, uri);
     return;
   }
-  const image = await readPage(originalOf(uri));
+  const image = await readPage(photoUri);
   try {
+    const { analysis, cached } = getAnalysis(photoUri, image);
+    if (!cached) analysis.dispose();
+    await yieldToLoop();
     // iOS's Metal refuses GPU work from an app in the background, as when the user leaves mid-store.
     const backgroundsBefore = timesBackgrounded;
     const storedOnGpu = AppState.currentState !== 'background'
-      && await storeFiltered(uri, image, filter, gpuSurface).then(() => timesBackgrounded === backgroundsBefore, () => false);
-    if (!storedOnGpu) await storeFiltered(uri, image, filter, cpuSurface);
+      && await storeFiltered(uri, photoUri, image, filter, gpuSurface).then(() => timesBackgrounded === backgroundsBefore, () => false);
+    if (!storedOnGpu) await storeFiltered(uri, photoUri, image, filter, cpuSurface);
   } finally {
     image.dispose();
   }
 }
 
 /** On `gpuSurface` this is the pass strengthPreview draws, so the stored page is the one previewed. */
-async function storeFiltered(uri: string, image: SkImage, filter: Filter, surface: MakeSurface): Promise<void> {
-  const analysis = analysePage(image);
+async function storeFiltered(uri: string, photoUri: string, image: SkImage, filter: Filter, surface: MakeSurface): Promise<void> {
+  const { analysis, cached } = getAnalysis(photoUri, image);
   let filtered: SkImage;
   try {
-    filtered = filterAnalysed(analysis, filter, image.width(), image.height(), surface);
+    filtered = filterAnalysed(image, analysis, filter, image.width(), image.height(), surface);
   } finally {
-    analysis.dispose();
+    if (!cached) analysis.dispose();
   }
   try {
+    await yieldToLoop();
     await replacePage(uri, filtered);
   } finally {
     filtered.dispose();
@@ -2085,6 +2134,7 @@ export async function cleanPages(pageUris: string[], filter: Filter = NORMAL): P
   // One page at a time: each holds full-size bitmaps in memory.
   for (const uri of pageUris) {
     try {
+      await yieldToLoop();
       // Before cleaning, so a page whose filter can't be recorded is left as it was.
       const record = filterRecord(uri);
       await cleanPage(uri, filter);

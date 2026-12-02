@@ -29,7 +29,7 @@ export function useStrengthPreview(page: string | undefined, width: number, subj
   );
   // Runs synchronously on commit so an immediate page `onLoadEnd` does not beat `subjectChanged`.
   useLayoutEffect(() => () => session.subjectChanged(), [subjectKey, session]);
-  // Re-warm after a store, turn or hide ends a run while the slider stays open.
+  // Re-warm after a store or turn ends a run while the slider stays open.
   useEffect(() => {
     if (warmAt && page) session.warm(warmAt, start);
   });

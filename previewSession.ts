@@ -41,6 +41,7 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
     run = null;
   };
   const hide = () => {
+    noWarm = true;
     stopAll();
     events.clear();
   };
@@ -58,10 +59,7 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
       run.warm(filter);
     },
     hide,
-    swipe() {
-      noWarm = true;
-      hide();
-    },
+    swipe: hide,
     // Only the first lift stores while catching up; `apply` returns false when turned away or failed.
     async store(filter: Filter, apply: (filter: Filter) => unknown, options?: { keep: Keep }) {
       if (storing) return;
@@ -91,7 +89,8 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
     subjectChanged() {
       noWarm = false;
       if (awaiting !== 'subject') {
-        hide();
+        stopAll();
+        events.clear();
         failed = false;
         return;
       }

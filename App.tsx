@@ -326,7 +326,7 @@ function Home(props: {
             <View style={styles.tile}>
               <View style={styles.tilePages}>
                 {item.pages.length > 1 && <View style={[styles.tilePage, styles.tileBehind]} />}
-                <Image source={{ uri: props.shown(item.pages[0]) }} style={styles.tilePage} resizeMode="cover" />
+                <Image source={{ uri: props.shown(item.pages[0]) }} style={styles.tilePage} resizeMode="cover" resizeMethod="resize" />
               </View>
             </View>
             <View>
@@ -412,9 +412,9 @@ function Detail(props: {
   const panelPreviewTop = insets.top + NAV_HEIGHT + 8;
   const panelPreviewBox = { width: width - 32, height: Math.max(0, height - panelPreviewTop - panelHeight - 12) };
   const pendingSave = useRef<'pdf' | 'jpeg' | null>(null);
-  // Thumbnails and the page they were made for; another page shows empty boxes until its own arrive.
-  const [previews, setPreviews] = useState<{ page: string; images: Record<Filter['kind'], SkImage> | null }>({
-    page: '',
+  // Thumbnails and the page + turn count they were made for; kept across editor/panel close so reopening is instant.
+  const [previews, setPreviews] = useState<{ key: string; images: Record<Filter['kind'], SkImage> | null }>({
+    key: '',
     images: null,
   });
   const cell = (width - 40 - 16) / 2;
@@ -433,25 +433,26 @@ function Detail(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- re-reads on each edit (subjectKey), which the callback does not read
     [subjectKey],
   );
-  const thumbs = previews.page === previewPage ? previews.images : null;
-  const turned = previewPage ? props.turns[previewPage] : 0;
+  const turned = previewPage ? (props.turns[previewPage] ?? 0) : 0;
+  const previewKey = previewPage ? `${previewPage}#${turned}` : '';
+  const thumbs = previewKey && previews.key === previewKey ? previews.images : null;
   useEffect(() => {
-    if (!previewPage) return;
+    if (!previewPage || previews.key === previewKey) return;
     let stale = false;
     // After the slide has settled, and dropped if the page changes meanwhile.
     const timer = setTimeout(async () => {
       try {
         const images = await filterPreviews(previewPage, THUMB_W * 2, () => stale);
         if (images && stale) Object.values(images).forEach((m) => m.dispose());
-        else if (images) setPreviews({ page: previewPage, images });
+        else if (images) setPreviews({ key: previewKey, images });
       } catch {}
     }, 100);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [previewPage, turned]);
-  // Runs when the images are replaced, and when the editor or filter panel closes or unmounts.
+  }, [previewPage, previewKey, previews.key]);
+  // Runs when the images are replaced and when Detail unmounts.
   useEffect(() => () => disposeNextFrame(Object.values(previews.images ?? {})), [previews]);
   const livePreview = useStrengthPreview(previewPage, width * PixelRatio.get(), subjectKey, strengthsOpen ? recorded : null);
   // A tapped filter's thumbnail stands in on the Select panel while the picked pages are stored.
@@ -483,7 +484,6 @@ function Detail(props: {
   const releasePreviews = () => {
     setTapped(null);
     showStrengths(false);
-    setPreviews({ page: '', images: null });
   };
   const closeSheet = () => {
     setSheetOpen(false);
@@ -601,7 +601,7 @@ function Detail(props: {
                   setEditorIndex(i);
                 }}
                 style={[styles.pageTile, size, on && styles.pageTilePicked, disabled]}>
-                <Image source={{ uri: props.shown(uri) }} style={styles.pageImage} resizeMode="contain" />
+                <Image source={{ uri: props.shown(uri) }} style={styles.pageImage} resizeMode="contain" resizeMethod="resize" />
                 <View style={styles.numChip}>
                   <Text style={styles.numText} importantForAccessibility="no" accessible={false} maxFontSizeMultiplier={1.5}>
                     {item.n}
