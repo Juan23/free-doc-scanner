@@ -798,6 +798,31 @@ it('re-analyses a page after rotatePage so the rotated photo gets its swapped sh
   }
 }, 60000);
 
+it('does not cache an analysis under the key of a photo rewritten while it was read', async () => {
+  const photo = photographedPage();
+  mockFiles.set(PAGE1, photo);
+  const analyses = jest.spyOn(Skia.Image, 'MakeImage');
+  let checks = 0;
+
+  try {
+    // The first check after the read: a Rotate's write lands between the read and the analysis.
+    const rewriteAfterRead = () => {
+      if (++checks === 2) mockFiles.set(PAGE1, photo);
+      return false;
+    };
+    const first = (await filterPreviews(PAGE1, 150, rewriteAfterRead))!;
+    for (const p of Object.values(first)) p.dispose();
+    analyses.mockClear();
+
+    const second = (await filterPreviews(PAGE1, 150))!;
+    for (const p of Object.values(second)) p.dispose();
+
+    expect(analyses).toHaveBeenCalledTimes(3);
+  } finally {
+    analyses.mockRestore();
+  }
+}, 60000);
+
 it('reuses one analysis across filterPreviews, strengthPreview and cleanPages including CPU fallback', async () => {
   const photo = photographedPage();
   mockFiles.set(PAGE1, photo);

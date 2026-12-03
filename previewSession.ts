@@ -80,7 +80,11 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
         finishingRun = null;
         keep = options?.keep ?? null;
         awaiting = keep && stillShown ? 'subject' : null;
-        if ((await apply(filter)) === false) hide();
+        // Not hide(): the slider stays open, so a warm-up must still follow.
+        if ((await apply(filter)) === false) {
+          stopAll();
+          events.clear();
+        }
       } finally {
         if (finishNeeded) events.finishing(false);
         storing = false;

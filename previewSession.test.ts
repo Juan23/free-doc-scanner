@@ -290,3 +290,15 @@ it('hiding (such as a slider release at an unchanged strength) does not start a 
   session.warm(filter(1), start);
   expect(runs.length).toBe(1);
 });
+
+it('warms a fresh run after a store that was turned away, as the slider stays open', async () => {
+  const { session, runs, start } = setup();
+  session.preview(filter(1), start);
+  const stored = session.store(filter(1), async () => false);
+  runs[0].endFinish();
+  await stored;
+
+  session.warm(filter(1), start);
+
+  expect(runs.length).toBe(2);
+});

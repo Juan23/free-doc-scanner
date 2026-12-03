@@ -2668,8 +2668,14 @@ function analysisKey(uri: string): string | null {
   }
 }
 
-function getAnalysis(photoUri: string, image: SkImage): { analysis: Analysis; cached: boolean } {
+/** The photo with its cache key, read before the bytes so a later write cannot claim this decode. */
+async function readKeyed(photoUri: string): Promise<{ image: SkImage; key: string | null }> {
   const key = analysisKey(photoUri);
+  const image = await readPage(photoUri);
+  return { image, key: key === analysisKey(photoUri) ? key : null };
+}
+
+function getAnalysis(key: string | null, image: SkImage): { analysis: Analysis; cached: boolean } {
   if (key !== null) {
     const hit = analysisCache.get(key);
     if (hit) {
@@ -2862,8 +2868,7 @@ export async function filterPreviews(
   cancelled: () => boolean = () => false,
 ): Promise<Record<Filter['kind'], SkImage> | null> {
   if (cancelled()) return null;
-  const photoUri = heldPhoto(uri);
-  const photo = await readPage(photoUri);
+  const { image: photo, key } = await readKeyed(heldPhoto(uri));
   const previews: Partial<Record<Filter['kind'], SkImage>> = {};
   try {
     for (const filter of PREVIEW_FILTERS) {
@@ -2876,7 +2881,7 @@ export async function filterPreviews(
       if (filter.kind === 'original') {
         previews[filter.kind] = filterWith(photo, filter, width);
       } else {
-        const { analysis, cached } = getAnalysis(photoUri, photo);
+        const { analysis, cached } = getAnalysis(key, photo);
         try {
           previews[filter.kind] = filterWith(photo, filter, width, analysis);
         } finally {
@@ -2894,15 +2899,14 @@ export async function filterPreviews(
 }
 
 export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void) {
-  const photoUri = heldPhoto(uri);
-  const photo = readPage(photoUri);
+  const photo = readKeyed(heldPhoto(uri));
   let next: Filter | null = null;
   let silent = false;
   let running: Promise<void> | null = null;
   let stopped = false;
   const run = async () => {
     try {
-      const image = await photo;
+      const { image, key } = await photo;
       const outW = Math.round(Math.min(image.width(), width));
       const outH = Math.max(1, Math.round((outW * image.height()) / image.width()));
       while (next && !stopped) {
@@ -2912,7 +2916,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
         // Lets the slider move between the heavy steps.
         await yieldToLoop();
         if (stopped) break;
-        const { analysis, cached } = getAnalysis(photoUri, image);
+        const { analysis, cached } = getAnalysis(key, image);
         // Full size on the GPU: a narrower pass drops thin strokes the stored page keeps.
         // The screen draws on another thread, so it gets a CPU copy.
         let full: SkImage;
@@ -2957,7 +2961,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
     if (stopped) return;
     stopped = true;
     photo.then(
-      (image) => image.dispose(),
+      ({ image }) => image.dispose(),
       () => {},
     );
   };
@@ -2988,24 +2992,24 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
     await copyPage(photoUri, uri);
     return;
   }
-  const image = await readPage(photoUri);
+  const { image, key } = await readKeyed(photoUri);
   try {
-    const { analysis, cached } = getAnalysis(photoUri, image);
+    const { analysis, cached } = getAnalysis(key, image);
     if (!cached) analysis.dispose();
     await yieldToLoop();
     // iOS's Metal refuses GPU work from an app in the background, as when the user leaves mid-store.
     const backgroundsBefore = timesBackgrounded;
     const storedOnGpu = AppState.currentState !== 'background'
-      && await storeFiltered(uri, photoUri, image, filter, gpuSurface).then(() => timesBackgrounded === backgroundsBefore, () => false);
-    if (!storedOnGpu) await storeFiltered(uri, photoUri, image, filter, cpuSurface);
+      && await storeFiltered(uri, key, image, filter, gpuSurface).then(() => timesBackgrounded === backgroundsBefore, () => false);
+    if (!storedOnGpu) await storeFiltered(uri, key, image, filter, cpuSurface);
   } finally {
     image.dispose();
   }
 }
 
 /** On `gpuSurface` this is the pass strengthPreview draws, so the stored page is the one previewed. */
-async function storeFiltered(uri: string, photoUri: string, image: SkImage, filter: Filter, surface: MakeSurface): Promise<void> {
-  const { analysis, cached } = getAnalysis(photoUri, image);
+async function storeFiltered(uri: string, key: string | null, image: SkImage, filter: Filter, surface: MakeSurface): Promise<void> {
+  const { analysis, cached } = getAnalysis(key, image);
   let filtered: SkImage;
   try {
     filtered = filterAnalysed(image, analysis, filter, image.width(), image.height(), surface);
@@ -3013,7 +3017,7 @@ async function storeFiltered(uri: string, photoUri: string, image: SkImage, filt
     if (!cached) analysis.dispose();
   }
   try {
-    await yieldToLoop();
+    // No yield before the encode: iOS may refuse a GPU readback once the app has left.
     await replacePage(uri, filtered);
   } finally {
     filtered.dispose();
