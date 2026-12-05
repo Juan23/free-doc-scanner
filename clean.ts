@@ -2,7 +2,7 @@ import { FilterMode, MipmapMode, Skia, TileMode, type SkImage } from '@shopify/r
 import { File, Paths } from 'expo-file-system';
 import { AppState } from 'react-native';
 
-import { cleanCore, prepareClean, type PreparedClean } from './cleancore';
+import { prepareClean, type PreparedClean } from './cleancore';
 import { copyPage, heldPhoto, keepOriginal, originalOf, readPage, replacePage } from './scans';
 
 // Strength runs from 0 (Light) through 1 (Normal) to 2 (Strong).
@@ -69,17 +69,9 @@ export function shrunkCopy(
   return copy;
 }
 
-export function filterImage(image: SkImage, filter: Filter, width: number = image.width()): SkImage {
+function copyAtWidth(image: SkImage, width: number): SkImage {
   const outW = Math.max(1, Math.round(width));
-  const outH = Math.max(1, Math.round((outW * image.height()) / image.width()));
-  if (filter.kind === 'original') return shrunkCopy(image, outW, outH);
-
-  const source = outW === image.width() ? image : shrunkCopy(image, outW, outH);
-  try {
-    return cleanCore(source, filter.strength, filter.kind === 'gray', { gpu: false });
-  } finally {
-    if (source !== image) source.dispose();
-  }
+  return shrunkCopy(image, outW, Math.max(1, Math.round((outW * image.height()) / image.width())));
 }
 
 const ANALYSIS_CACHE_SIZE = 3;
@@ -120,6 +112,15 @@ function getPrepared(key: string | null, image: SkImage): { prepared: PreparedCl
   }
   analysisCache.set(key, prepared);
   return { prepared, cached: true };
+}
+
+function withPrepared<T>(key: string | null, photo: SkImage, draw: (prepared: PreparedClean) => T): T {
+  const { prepared, cached } = getPrepared(key, photo);
+  try {
+    return draw(prepared);
+  } finally {
+    if (!cached) prepared.dispose();
+  }
 }
 
 const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -167,24 +168,17 @@ export async function filterPreviews(
         return null;
       }
       if (filter.kind === 'original') {
-        previews.original = filterImage(photo, filter, width);
+        previews.original = copyAtWidth(photo, width);
       } else {
         const thumb = previews.original!;
         if (source === photo) {
           // Extra samples keep fine strokes dark before the final downsample.
           const drawWidth = 4 * thumb.width();
-          if (drawWidth < photo.width()) {
-            const drawHeight = Math.max(1, Math.round(photo.height() * drawWidth / photo.width()));
-            source = shrunkCopy(photo, drawWidth, drawHeight);
-          }
+          if (drawWidth < photo.width()) source = copyAtWidth(photo, drawWidth);
         }
-        const { prepared, cached } = getPrepared(key, photo);
-        let filtered: SkImage;
-        try {
-          filtered = prepared.draw(source, filter.strength, filter.kind === 'gray', { gpu: false });
-        } finally {
-          if (!cached) prepared.dispose();
-        }
+        const filtered = withPrepared(key, photo, (prepared) =>
+          prepared.draw(source, filter.strength, filter.kind === 'gray', { gpu: false }),
+        );
         try {
           previews[filter.kind] = shrunkCopy(filtered, thumb.width(), thumb.height());
         } finally {
@@ -205,11 +199,12 @@ export async function filterPreviews(
 export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void) {
   const photo = readKeyed(heldPhoto(uri)).then(({ image, key }) => {
     const outW = Math.min(image.width(), Math.max(1, Math.round(width)));
-    if (outW === image.width()) return { image, key };
+    if (outW === image.width()) return { image, source: image, key };
     try {
-      return { image: filterImage(image, ORIGINAL, outW), key };
-    } finally {
+      return { image, source: copyAtWidth(image, outW), key };
+    } catch (e) {
       image.dispose();
+      throw e;
     }
   });
   let next: Filter | null = null;
@@ -218,22 +213,19 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   let stopped = false;
   const run = async () => {
     try {
-      const { image, key } = await photo;
+      const { image, source, key } = await photo;
       while (next && !stopped) {
         await yieldToLoop();
         if (stopped) break;
         const filter = next;
         next = null;
         if (filter.kind === 'original') {
-          if (!quiet) show(filterImage(image, filter));
+          if (!quiet) show(shrunkCopy(source, source.width(), source.height()));
           continue;
         }
-        const { prepared, cached } = getPrepared(key, image);
-        try {
-          if (!quiet) show(drawPreview(prepared, image, filter));
-        } finally {
-          if (!cached) prepared.dispose();
-        }
+        withPrepared(key, image, (prepared) => {
+          if (!quiet) show(drawPreview(prepared, source, filter));
+        });
       }
     } catch {
       if (!stopped) {
@@ -256,7 +248,10 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
     if (stopped) return;
     stopped = true;
     photo.then(
-      ({ image }) => image.dispose(),
+      ({ image, source }) => {
+        if (source !== image) source.dispose();
+        image.dispose();
+      },
       () => {},
     );
   };
@@ -279,7 +274,9 @@ function drawPreview(prepared: PreparedClean, source: SkImage, filter: Filter): 
     try {
       // The preview is drawn by Skia on a different thread.
       return prepared.draw(source, filter.strength, gray, { readback: true });
-    } catch {}
+    } catch {
+      // GPU draw or readback can fail if the app backgrounds or loses its context.
+    }
   }
   return prepared.draw(source, filter.strength, gray, { gpu: false });
 }
@@ -300,13 +297,9 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
   const { image, key } = await readKeyed(photoUri);
   try {
     const store = async (gpu: boolean) => {
-      const { prepared, cached } = getPrepared(key, image);
-      let filtered: SkImage;
-      try {
-        filtered = prepared.draw(image, filter.strength, filter.kind === 'gray', { gpu });
-      } finally {
-        if (!cached) prepared.dispose();
-      }
+      const filtered = withPrepared(key, image, (prepared) =>
+        prepared.draw(image, filter.strength, filter.kind === 'gray', { gpu }),
+      );
       try {
         await replacePage(uri, filtered);
       } finally {

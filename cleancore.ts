@@ -261,7 +261,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   const inkImage = maskImage(ink, w, h);
   let art: Uint8Array;
   try {
-    // Consecutive dilations of radii 3 and 10 are equivalent to radius 13.
+    // Opening removes thin text strokes; closing joins artwork tones into a solid mask (dilations 3 + 10 = 13).
     art = morphChain(inkImage, [[2, false], [13, true], [8, false]]);
   } finally {
     inkImage.dispose();
@@ -366,13 +366,4 @@ export function prepareClean(image: SkImage): PreparedClean {
       maskMap.dispose();
     },
   };
-}
-
-export function cleanCore(image: SkImage, strength: number, gray: boolean, options?: DrawOptions): SkImage {
-  const prepared = prepareClean(image);
-  try {
-    return prepared.draw(image, strength, gray, options);
-  } finally {
-    prepared.dispose();
-  }
 }

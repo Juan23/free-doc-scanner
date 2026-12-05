@@ -7,9 +7,9 @@ import {
 import { File } from 'expo-file-system';
 import { AppState } from 'react-native';
 
-import { cleanPages, defaultFilter, filterImage, filterPreviews, pageFilter, setDefaultFilter, sharedFilter, shrunkCopy, strengthPreview, type Filter } from './clean';
+import { cleanPages, defaultFilter, filterPreviews, pageFilter, setDefaultFilter, sharedFilter, shrunkCopy, strengthPreview, type Filter } from './clean';
 import * as cleancore from './cleancore';
-import { cleanCore } from './cleancore';
+import { prepareClean } from './cleancore';
 import { rotatePage } from './upright';
 
 let mockClock = 1;
@@ -219,9 +219,10 @@ function faintPage(): Uint8Array {
 
 it('lightens faded marks progressively through a fractional strength', () => {
   const photo = decode(faintPage());
+  const prepared = prepareClean(photo);
   try {
     const [light, half, normal] = [0, 0.5, 1].map((strength) => {
-      const image = filterImage(photo, { kind: 'clean', strength });
+      const image = prepared.draw(photo, strength, false, { gpu: false });
       try {
         return readPixels(image)[(415 * W + 154) * 4];
       } finally {
@@ -231,6 +232,7 @@ it('lightens faded marks progressively through a fractional strength', () => {
     expect(light).toBeLessThan(half);
     expect(half).toBeLessThan(normal);
   } finally {
+    prepared.dispose();
     photo.dispose();
   }
 });
@@ -343,28 +345,6 @@ const FILTERS: Filter[] = [
   { kind: 'clean', strength: 0.5 },
   { kind: 'gray', strength: 2 },
 ];
-
-it('copies Original and applies Clean and Grayscale at the requested width', () => {
-  const photo = decode(photographedPage());
-  const small = shrunkCopy(photo, 150, 200);
-  try {
-    for (const filter of FILTERS) {
-      const actual = filterImage(photo, filter, 150);
-      const expected = filter.kind === 'original' ? small : cleanCore(small, filter.strength, filter.kind === 'gray');
-      try {
-        expect([actual.width(), actual.height()]).toEqual([150, 200]);
-        expect(meanDifference(actual, expected)).toBe(0);
-      } finally {
-        actual.dispose();
-        if (expected !== small) expected.dispose();
-      }
-    }
-    expect(mockFiles.size).toBe(0);
-  } finally {
-    small.dispose();
-    photo.dispose();
-  }
-});
 
 const PAGE1 = 'file:///doc/scans/1/p1.jpg';
 const SIDECAR1 = 'file:///doc/scans/1/f1.json';
@@ -495,6 +475,7 @@ it('previews Original, Clean and Grayscale Normal from the untouched photo, writ
   const source = decode(photo);
 
   const previews = (await filterPreviews(PAGE1, 150))!;
+  const prepared = prepareClean(source);
 
   try {
     expect(Object.values(previews).map((p) => [p.width(), p.height()])).toEqual([[150, 200], [150, 200], [150, 200]]);
@@ -504,17 +485,20 @@ it('previews Original, Clean and Grayscale Normal from the untouched photo, writ
       { kind: 'gray', strength: 1 },
     ] as const;
     for (const filter of expected) {
-      const filtered = filterImage(source, filter);
+      const filtered = filter.kind === 'original'
+        ? source
+        : prepared.draw(source, filter.strength, filter.kind === 'gray', { gpu: false });
       const direct = shrunkCopy(filtered, 150, 200);
       try {
         expect(meanDifference(previews[filter.kind], direct)).toBeLessThan(0.5);
       } finally {
         direct.dispose();
-        filtered.dispose();
+        if (filtered !== source) filtered.dispose();
       }
     }
     expect(mockFiles).toEqual(files);
   } finally {
+    prepared.dispose();
     source.dispose();
     for (const p of Object.values(previews)) p.dispose();
   }
@@ -616,7 +600,9 @@ describe('the strength slider\'s live preview', () => {
     await settle();
 
     const source = decode(photo);
-    const onScreen = filterImage(source, { kind: 'gray', strength: 2 }, 300);
+    const small = shrunkCopy(source, 300, 400);
+    const prepared = prepareClean(source);
+    const onScreen = prepared.draw(small, 2, true, { gpu: false });
     try {
       expect(shown.length).toBe(1);
       expect(shown[0].width()).toBe(300);
@@ -624,7 +610,8 @@ describe('the strength slider\'s live preview', () => {
       expect(mockFiles).toEqual(files);
     } finally {
       live.stop();
-      for (const image of [source, onScreen, ...shown]) image.dispose();
+      prepared.dispose();
+      for (const image of [source, small, onScreen, ...shown]) image.dispose();
     }
   }, 30000);
 
@@ -684,12 +671,14 @@ describe('the strength slider\'s live preview', () => {
     await settle();
 
     const source = decode(photo);
-    const direct = filterImage(source, { kind: 'clean', strength: 1.2 }, W);
+    const prepared = prepareClean(source);
+    const direct = prepared.draw(source, 1.2, false, { gpu: false });
     try {
       expect(shown.length).toBe(1);
       expect(meanDifference(shown[0], direct)).toBeLessThan(0.05);
       expect(live.isStopped()).toBe(true);
     } finally {
+      prepared.dispose();
       for (const image of [source, direct, ...shown]) image.dispose();
     }
   }, 30000);
@@ -720,11 +709,13 @@ describe('the strength slider\'s live preview', () => {
     await settle();
 
     const source = decode(photo);
-    const direct = filterImage(source, { kind: 'gray', strength: 2 }, W);
+    const prepared = prepareClean(source);
+    const direct = prepared.draw(source, 2, true, { gpu: false });
     try {
       expect(shown.length).toBe(1);
       expect(meanDifference(shown[0], direct)).toBeLessThan(0.05);
     } finally {
+      prepared.dispose();
       for (const image of [source, direct, ...shown]) image.dispose();
     }
   }, 30000);
@@ -756,6 +747,26 @@ it('runs a fresh analysis after a page is rotated', async () => {
     expect(spy).toHaveBeenCalledTimes(2);
   } finally {
     spy.mockRestore();
+  }
+}, 30000);
+
+it('stores the same page after a strength preview as with a fresh cache', async () => {
+  const PAGE2 = 'file:///doc/scans/1/p2.jpg';
+  const photo = photographedPage();
+  mockFiles.set(PAGE1, photo);
+  mockFiles.set('file:///doc/scans/1/o1.jpg', photo);
+  mockFiles.set(PAGE2, photo);
+  mockFiles.set('file:///doc/scans/1/o2.jpg', photo);
+  const shown: SkImage[] = [];
+  try {
+    const live = strengthPreview(PAGE1, 200, (image) => image && shown.push(image));
+    await live.finish({ kind: 'clean', strength: 1 });
+
+    expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(0);
+    expect(await cleanPages([PAGE2], { kind: 'clean', strength: 1 })).toBe(0);
+    expect(mockFiles.get(PAGE1)).toEqual(mockFiles.get(PAGE2));
+  } finally {
+    for (const image of shown) image.dispose();
   }
 }, 30000);
 

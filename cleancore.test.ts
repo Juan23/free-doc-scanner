@@ -1,13 +1,9 @@
 /** @jest-environment @shopify/react-native-skia/jestEnv.js */
 /// <reference types="jest" />
-/// <reference types="node" />
 import type { CanvasKit } from 'canvaskit-wasm';
-import { readFileSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
 
-import { cleanCore, prepareClean } from './cleancore';
+import { prepareClean } from './cleancore';
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as { CanvasKit?: unknown }).CanvasKit),
@@ -56,15 +52,13 @@ it('whitens tinted paper across a diagonal shadow and keeps the text dark', () =
   const width = 3024;
   const height = 4032;
   const photo = shadowedPage(width, height);
-  const output = cleanCore(photo, 1, false);
+  const prepared = prepareClean(photo);
+  const output = prepared.draw(photo, 1, false);
   try {
     expect([output.width(), output.height()]).toEqual([width, height]);
 
     for (const x of [0.1, 0.7]) {
-      const [paperR, paperG, paperB] = pixel(photo, width * x, height * 0.25);
-      const paper = pixel(output, width * x, height * 0.25);
-      expect([...paper]).toEqual([255, 255, 255, 255]);
-      expect(luma(paper[0], paper[1], paper[2]) - luma(paperR, paperG, paperB)).toBeGreaterThan(15);
+      expect([...pixel(output, width * x, height * 0.25)]).toEqual([255, 255, 255, 255]);
       const [inkR, inkG, inkB] = pixel(output, width * (x + 1 / 600), height * 0.35 + width / 150);
       expect(luma(inkR, inkG, inkB)).toBeLessThan(90);
     }
@@ -74,6 +68,7 @@ it('whitens tinted paper across a diagonal shadow and keeps the text dark', () =
     expect(pixel(output, width / 2, height * 0.64)).toEqual(patch);
   } finally {
     output.dispose();
+    prepared.dispose();
     photo.dispose();
   }
 });
@@ -90,7 +85,8 @@ it('whitens the desk even where it touches a printed band', () => {
   paint.setColor(Skia.Color('rgb(170,62,39)'));
   canvas.drawRect(Skia.XYWHRect(40, 685, 520, 70), paint);
   const photo = surface.makeImageSnapshot();
-  const output = cleanCore(photo, 1, false);
+  const prepared = prepareClean(photo);
+  const output = prepared.draw(photo, 1, false);
   try {
     expect([...pixel(output, 28, 250)]).toEqual([255, 255, 255, 255]);
     expect([...pixel(output, 300, 765)]).toEqual([255, 255, 255, 255]);
@@ -99,6 +95,7 @@ it('whitens the desk even where it touches a printed band', () => {
     expect(pixel(output, 210, 241)[0]).toBeLessThan(70);
   } finally {
     output.dispose();
+    prepared.dispose();
     photo.dispose();
     paint.dispose();
     surface.dispose();
@@ -127,7 +124,8 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
   typeface?.delete();
   paint.delete();
   surface.delete();
-  const output = cleanCore(photo, 1, false);
+  const prepared = prepareClean(photo);
+  const output = prepared.draw(photo, 1, false);
   try {
     const area = { width: 480, height: 80, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
     const original = photo.readPixels(60, 210, area) as Uint8Array;
@@ -146,37 +144,7 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
     expect(paper - lightestDarkInk).toBeGreaterThan(40);
   } finally {
     output.dispose();
+    prepared.dispose();
     photo.dispose();
   }
 });
-
-const bench = process.env.BENCH;
-(bench ? it : it.skip)('times Clean Normal on the 18 normal bench photos', () => {
-  const directory = bench === '1' ? join(homedir(), 'Datasets/free-doc-scanner/normal-bench') : bench!;
-  const times: number[] = [];
-  const prepareTimes: number[] = [];
-  for (const name of readdirSync(directory).filter(name => name.endsWith('.jpg')).sort()) {
-    const data = Skia.Data.fromBytes(readFileSync(join(directory, name)));
-    const photo = Skia.Image.MakeImageFromEncoded(data)!;
-    try {
-      const start = performance.now();
-      const prepared = prepareClean(photo);
-      const afterPrepare = performance.now();
-      const output = prepared.draw(photo, 1, false);
-      const end = performance.now();
-      prepareTimes.push(afterPrepare - start);
-      times.push(end - start);
-      output.dispose();
-      prepared.dispose();
-    } finally {
-      photo.dispose();
-      data.dispose();
-    }
-  }
-  expect(times).toHaveLength(18);
-  times.sort((a, b) => a - b);
-  prepareTimes.sort((a, b) => a - b);
-  const median = (times[8] + times[9]) / 2;
-  const prepareMedian = (prepareTimes[8] + prepareTimes[9]) / 2;
-  console.info(`Clean core normal bench (18 photos): ${median.toFixed(1)} ms median (prepareClean: ${prepareMedian.toFixed(1)} ms median)`);
-}, 180_000);
