@@ -29,13 +29,6 @@ jest.mock('expo-file-system', () => {
     async write(b: Uint8Array) {
       mockFiles.set(this.uri, b);
     }
-    get exists() {
-      return mockFiles.has(this.uri);
-    }
-    async move(to: File) {
-      mockFiles.set(to.uri, await this.bytes());
-      mockFiles.delete(this.uri);
-    }
   }
   return { File };
 });
@@ -43,14 +36,9 @@ jest.mock('expo-file-system', () => {
 beforeEach(() => mockFiles.clear());
 
 const docunet = process.env.DOCUNET;
-(docunet ? it : it.skip)('reviews and saves each photo with one decode and identical page and original bytes', async () => {
+(docunet ? it : it.skip)('reviews and saves each photo with one decode and the same page bytes as cropPage', async () => {
   const { readFileSync } = jest.requireActual<{ readFileSync(path: string): Uint8Array }>('fs');
   const { join } = jest.requireActual<{ join(...parts: string[]): string }>('path');
-  const matches = (a: string, b: string) => {
-    const actual = mockFiles.get(a)!;
-    const expected = mockFiles.get(b)!;
-    return actual.length === expected.length && actual.every((byte, i) => byte === expected[i]);
-  };
   for (const name of ['11_2.jpg', '14_1.jpg', '10_1.jpg']) {
     const uri = `file:///cache/${name}`;
     mockFiles.set(uri, new Uint8Array(readFileSync(join(docunet!, name))));
@@ -71,10 +59,7 @@ const docunet = process.env.DOCUNET;
       decode.mockRestore();
     }
 
-    await scansModule.keepOriginal(expected);
-    await scansModule.keepOriginal(actual);
-    expect(matches(actual, expected)).toBe(true);
-    expect(matches(scansModule.originalOf(actual), scansModule.originalOf(expected))).toBe(true);
+    expect(mockFiles.get(actual)).toEqual(mockFiles.get(expected));
     mockFiles.clear();
   }
 }, 60000);

@@ -1216,7 +1216,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
   const last = pages[pages.length - 1];
   const photoWidth = Math.min(viewfinder.width, (viewfinder.height * 3) / 4);
   const live = (
-    <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'} aria-hidden={!!photo}>
+    <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
         {/* Sized to the photo's 4:3 so the preview shows exactly what the shutter takes. */}
         {photoWidth > 0 && (
