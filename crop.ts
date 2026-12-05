@@ -1,4 +1,4 @@
-import { AlphaType, ColorType, ImageFormat, Skia, TileMode, type SkImage } from '@shopify/react-native-skia';
+import { AlphaType, ColorType, ImageFormat, Skia, TileMode, type SkCanvas, type SkImage, type SkSurface } from '@shopify/react-native-skia';
 import { File } from 'expo-file-system';
 
 import { shrunkCopy } from './clean';
@@ -1243,22 +1243,36 @@ const isWhole = (corners: Quad, width: number, height: number) =>
 export async function cropPage(uri: string, corners: Quad, dest: string): Promise<void> {
   const photo = await new File(uri).bytes();
   let image: SkImage | undefined = decodePage(photo);
+  let surface: SkSurface | undefined;
   let page: SkImage | undefined;
   let upright: SkImage | undefined;
   try {
     const wholePhoto = isWhole(corners, image.width(), image.height());
-    page = wholePhoto ? image : straightened(image, corners);
-    if (!wholePhoto) {
-      // Freed before the turn, so no more than two full-size images are held at once.
+    if (wholePhoto) {
+      page = image;
+    } else {
+      surface = straightened(image, corners);
       image.dispose();
       image = undefined;
+      page = surface.makeImageSnapshot();
     }
     const turns = uprightTurns(page);
+    if (surface) {
+      // The orientation reader's small copies depend on the size of the full perspective draw.
+      const crop = edgeCrop(surface);
+      if (crop) {
+        page.dispose();
+        page = undefined;
+        page = surface.makeImageSnapshot(crop);
+      }
+      surface.dispose();
+      surface = undefined;
+    }
     if (!turns && wholePhoto && isPlainJpeg(photo)) return await new File(dest).write(photo);
     upright = turns ? turnedImage(page, turns) : page;
     await writeJpeg(dest, upright.encodeToBytes(ImageFormat.JPEG, 90));
   } finally {
-    for (const o of new Set([image, page, upright])) o?.dispose();
+    for (const o of new Set([image, surface, page, upright])) o?.dispose();
   }
 }
 
@@ -1271,7 +1285,7 @@ function uprightTurns(page: SkImage): number {
   }
 }
 
-function straightened(image: SkImage, corners: Quad): SkImage {
+function straightened(image: SkImage, corners: Quad): SkSurface {
   const [tl, tr, br, bl] = corners;
   const length = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
   const across = Math.max(length(tl, tr), length(bl, br));
@@ -1288,10 +1302,69 @@ function straightened(image: SkImage, corners: Quad): SkImage {
   const paint = Skia.Paint();
   paint.setShader(shader);
   const surface = Skia.Surface.Make(w, h)!;
-  surface.getCanvas().drawPaint(paint);
-  const page = surface.makeImageSnapshot();
-  for (const o of [matrix, shader, paint, surface]) o.dispose();
-  return page;
+  try {
+    surface.getCanvas().drawPaint(paint);
+    return surface;
+  } catch (error) {
+    surface.dispose();
+    throw error;
+  } finally {
+    for (const o of [matrix, shader, paint]) o.dispose();
+  }
+}
+
+function edgeCrop(surface: SkSurface) {
+  const canvas = surface.getCanvas();
+  const w = surface.width();
+  const h = surface.height();
+  const top = edgeTrim(canvas, w, h, false, false);
+  const right = edgeTrim(canvas, w, h, true, true);
+  const bottom = edgeTrim(canvas, w, h, false, true);
+  const left = edgeTrim(canvas, w, h, true, false);
+  if (top || right || bottom || left) return Skia.XYWHRect(left, top, w - left - right, h - top - bottom);
+}
+
+function edgeTrim(canvas: SkCanvas, w: number, h: number, vertical: boolean, far: boolean): number {
+  const along = vertical ? h : w;
+  const across = vertical ? w : h;
+  const start = Math.ceil(along * 0.05);
+  const end = Math.floor(along * 0.95);
+  const limit = Math.min(24, Math.floor(across / 4) - 4);
+  if (limit < 8 || end <= start) return 0;
+  const depth = limit + 4;
+  const width = vertical ? depth : along;
+  const height = vertical ? along : depth;
+  const pixels = canvas.readPixels(vertical && far ? w - depth : 0, !vertical && far ? h - depth : 0, {
+    width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul,
+  });
+  if (!pixels) return 0;
+
+  const samples = Math.ceil((end - start) / 2);
+  const dark = new Uint32Array(limit + 3);
+  for (let a = start; a < end; a += 2) {
+    const light = (d: number) => {
+      const offset = far ? depth - 1 - d : d;
+      const i = 4 * (vertical ? a * width + offset : offset * width + a);
+      return (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+    };
+    const paper = (light(limit) + light(limit + 1) + light(limit + 2) + light(limit + 3)) / 4;
+    for (let d = 0; d < dark.length; d++) {
+      if (light(d) < paper - 20) dark[d]++;
+    }
+  }
+
+  const darkAt = (d: number) => (dark[d] + dark[d + 1] + dark[d + 2]) / (3 * samples);
+  const outside = darkAt(0);
+  // A wider cut needs evidence of a strip of desk nearly the full length of the side.
+  if (outside >= 0.85) {
+    for (let d = 4; d <= limit; d++) {
+      if (darkAt(d) < 0.04) return d;
+    }
+  }
+  const shallow = darkAt(4);
+  const deep = darkAt(8);
+  if (outside - Math.min(shallow, deep) < 0.10) return 0;
+  return shallow <= deep + 0.04 ? 4 : 8;
 }
 
 async function writeJpeg(dest: string, bytes: Uint8Array | null) {
