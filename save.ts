@@ -1,4 +1,4 @@
-import { ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
+import { ImageFormat, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
 import { JpegEmbedder, PDFDocument } from 'pdf-lib';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Album, Asset, requestPermissionsAsync } from 'expo-media-library';
@@ -31,6 +31,7 @@ export async function buildPdf(pages: string[]): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   // shortcut: holds every embedded page in memory until save, fine for typical scans; stream pages if 50+ page scans crash
   for (const uri of pages) {
+    await new Promise((r) => setTimeout(r, 0));
     let bytes: Uint8Array = await new File(uri).bytes();
     const { width: w, height: h } = await JpegEmbedder.for(bytes);
     const size: [number, number] =
@@ -54,7 +55,8 @@ function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
   let small: SkImage | undefined;
   let bytes: Uint8Array | undefined;
   try {
-    small = shrunkCopy(image, w, h);
+    // At 250 dpi linear without mipmaps avoids building a mipmap chain while staying within 3 grey levels.
+    small = shrunkCopy(image, w, h, undefined, MipmapMode.None);
     bytes = small.encodeToBytes(ImageFormat.JPEG, 90);
   } finally {
     image.dispose();

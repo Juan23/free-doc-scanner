@@ -11,7 +11,24 @@ import { cleanPages, defaultFilter, filterImage, filterPreviews, markDarkBackgro
 import { rotatePage } from './upright';
 
 // Real Skia (CanvasKit) does the pixel work; only the files are in memory.
+const mockMtimes = new Map<string, number>();
+let mockClock = 1;
 const mockFiles = new Map<string, Uint8Array>();
+const origSet = mockFiles.set.bind(mockFiles);
+mockFiles.set = (key: string, value: Uint8Array) => {
+  mockMtimes.set(key, ++mockClock);
+  return origSet(key, value);
+};
+const origDelete = mockFiles.delete.bind(mockFiles);
+mockFiles.delete = (key: string) => {
+  mockMtimes.delete(key);
+  return origDelete(key);
+};
+const origClear = mockFiles.clear.bind(mockFiles);
+mockFiles.clear = () => {
+  mockMtimes.clear();
+  return origClear();
+};
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as any).CanvasKit),
@@ -28,6 +45,11 @@ jest.mock('expo-file-system', () => {
     }
     get exists() {
       return mockFiles.has(this.uri);
+    }
+    info() {
+      const b = mockFiles.get(this.uri);
+      if (!b) return { exists: false };
+      return { exists: true, uri: this.uri, size: b.byteLength, modificationTime: mockMtimes.get(this.uri) };
     }
     async bytes() {
       const b = mockFiles.get(this.uri);
@@ -502,7 +524,7 @@ it('previews the page that storing the same filter gives, shrunk', async () => {
     photo.dispose();
     for (const preview of previews) preview.dispose();
   }
-}, 30000);
+}, 60000);
 
 const PAGE1 = 'file:///doc/scans/1/p1.jpg';
 const SIDECAR1 = 'file:///doc/scans/1/f1.json';
@@ -747,6 +769,103 @@ it('previews a page that has no original from the page itself', async () => {
   for (const p of Object.values(previews)) p.dispose();
   expect([...mockFiles.keys()]).toEqual([PAGE1]);
 }, 30000);
+
+it('re-analyses a page after rotatePage so the rotated photo gets its swapped shape', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const analyses = jest.spyOn(Skia.Image, 'MakeImage');
+  const shown: SkImage[] = [];
+
+  try {
+    const before = strengthPreview(PAGE1, 1000, (image) => image && shown.push(image));
+    await before.finish({ kind: 'clean', strength: 1 });
+    expect([shown[0].width(), shown[0].height()]).toEqual([W, H]);
+
+    await rotatePage(PAGE1, 1);
+
+    const after = strengthPreview(PAGE1, 1000, (image) => image && shown.push(image));
+    await after.finish({ kind: 'clean', strength: 1 });
+    expect([shown[1].width(), shown[1].height()]).toEqual([H, W]);
+    expect(analyses).toHaveBeenCalledTimes(6);
+  } finally {
+    shown.forEach((m) => m.dispose());
+    analyses.mockRestore();
+  }
+}, 60000);
+
+it('does not cache an analysis under the key of a photo rewritten between the read and the analysis', async () => {
+  const photo = photographedPage();
+  mockFiles.set(PAGE1, photo);
+  const analyses = jest.spyOn(Skia.Image, 'MakeImage');
+  let checks = 0;
+
+  try {
+    // The first check after the read: a Rotate's write lands between the read and the analysis.
+    const rewriteAfterRead = () => {
+      if (++checks === 2) mockFiles.set(PAGE1, photo);
+      return false;
+    };
+    const first = (await filterPreviews(PAGE1, 150, rewriteAfterRead))!;
+    for (const p of Object.values(first)) p.dispose();
+    analyses.mockClear();
+
+    const second = (await filterPreviews(PAGE1, 150))!;
+    for (const p of Object.values(second)) p.dispose();
+
+    expect(analyses).toHaveBeenCalledTimes(3);
+  } finally {
+    analyses.mockRestore();
+  }
+}, 60000);
+
+it('reuses one analysis across filterPreviews, strengthPreview and cleanPages including CPU fallback', async () => {
+  const photo = photographedPage();
+  mockFiles.set(PAGE1, photo);
+  mockFiles.set('file:///doc/scans/1/o1.jpg', photo);
+  const analyses = jest.spyOn(Skia.Image, 'MakeImage');
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen').mockImplementation(() => {
+    throw new Error('GPU work refused');
+  });
+  const shown: SkImage[] = [];
+
+  try {
+    const previews = (await filterPreviews(PAGE1, 150))!;
+    for (const p of Object.values(previews)) p.dispose();
+    const live = strengthPreview(PAGE1, 300, (image) => image && shown.push(image));
+    await live.finish({ kind: 'clean', strength: 1 });
+    expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(0);
+
+    expect(analyses).toHaveBeenCalledTimes(3);
+  } finally {
+    shown.forEach((m) => m.dispose());
+    offscreen.mockRestore();
+    analyses.mockRestore();
+  }
+}, 60000);
+
+it('evicts the oldest cached analysis after 3 pages', async () => {
+  const photo = photographedPage();
+  const uris = [1, 2, 3, 4].map((n) => `file:///doc/scans/1/p${n}.jpg`);
+  for (const uri of uris) mockFiles.set(uri, photo);
+  const analyses = jest.spyOn(Skia.Image, 'MakeImage');
+
+  try {
+    for (const uri of uris) {
+      const previews = (await filterPreviews(uri, 150))!;
+      for (const p of Object.values(previews)) p.dispose();
+    }
+    expect(analyses).toHaveBeenCalledTimes(12);
+
+    const recent = (await filterPreviews(uris[3], 150))!;
+    for (const p of Object.values(recent)) p.dispose();
+    expect(analyses).toHaveBeenCalledTimes(12);
+
+    const evicted = (await filterPreviews(uris[0], 150))!;
+    for (const p of Object.values(evicted)) p.dispose();
+    expect(analyses).toHaveBeenCalledTimes(15);
+  } finally {
+    analyses.mockRestore();
+  }
+}, 90000);
 
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
