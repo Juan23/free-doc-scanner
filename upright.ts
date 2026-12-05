@@ -11,11 +11,12 @@ const CLOSE_LONG_SIDE = 2000;
 const CLOSE_PART = 0.5;
 const BILINEAR_MIN_SCALE = 0.4;
 // The paper's brightness is the brightest pixel in the 3 x 3 blocks of this size around a pixel.
-const BLOCK = 8;
+const BLOCK_SHIFT = 3;
+const BLOCK = 1 << BLOCK_SHIFT;
 
-// Exact integer luma (77R + 150G + 29B) >> 8 in Skia so JS skips per-pixel RGB math without changing any threshold.
+// The integer luma (77R + 150G + 29B) >> 8 the thresholds expect, computed in Skia so JS skips per-pixel RGB math.
 const lumaEffect = Skia.RuntimeEffect.Make(
-  'uniform shader img; half4 main(float2 p) { half4 c = img.eval(p); ' +
+  'uniform shader img; half4 main(float2 p) { half4 c = unpremul(img.eval(p)); ' +
   'float v = floor((floor(c.r*255.0+0.5)*77.0 + floor(c.g*255.0+0.5)*150.0 + floor(c.b*255.0+0.5)*29.0) / 256.0) / 255.0; ' +
   'return half4(v, 0.0, 0.0, 1.0); }',
 )!;
@@ -50,8 +51,8 @@ function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY 
   const bh = Math.ceil(h / BLOCK);
   const brightest = new Uint8Array(bw * bh);
   for (let y = 0, p = 0; y < h; y++) {
-    const row = (y >> 3) * bw;
-    for (let x = 0; x < w; x++, p += 4) if (rgba[p] > brightest[row + (x >> 3)]) brightest[row + (x >> 3)] = rgba[p];
+    const row = (y >> BLOCK_SHIFT) * bw;
+    for (let x = 0; x < w; x++, p += 4) if (rgba[p] > brightest[row + (x >> BLOCK_SHIFT)]) brightest[row + (x >> BLOCK_SHIFT)] = rgba[p];
   }
   // Ink is clearly darker than the paper p: below both 0.75 p and p - 25.
   const below = new Uint8Array(bw * bh);
@@ -69,8 +70,8 @@ function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY 
   }
   const ink = new Uint8Array(w * h);
   for (let y = 0, i = 0, p = 0; y < h; y++) {
-    const row = (y >> 3) * bw;
-    for (let x = 0; x < w; x++, i++, p += 4) ink[i] = rgba[p] < below[row + (x >> 3)] ? 1 : 0;
+    const row = (y >> BLOCK_SHIFT) * bw;
+    for (let x = 0; x < w; x++, i++, p += 4) ink[i] = rgba[p] < below[row + (x >> BLOCK_SHIFT)] ? 1 : 0;
   }
   return { ink, w, h };
 }
@@ -130,7 +131,7 @@ function median(values: Int32Array, n: number): number {
   return midSorted(values, 0, n);
 }
 
-/** A line's top or bottom edge at each column of a strip: straight through the medians of the strip's halves, so it follows a sloping line. */
+/** A line's top or bottom edge as [row at the strip's middle column, slope per column]: straight through the medians of the strip's halves, so it follows a sloping line. */
 function edge(columns: Int32Array, count: number, at: Int32Array, buf: Int32Array): [number, number] {
   let split = 0;
   for (let i = 0; i < count; i++) {
@@ -200,7 +201,7 @@ function strokes(ink: Uint8Array, w: number, h: number) {
           if (smooth[k] > most && (most = smooth[k]) > limit) break;
         }
       }
-      lowercase[y] = sy > 1.5 && most > 3 && most <= limit ? 1 : 0;
+      lowercase[y] = most > 3 && most <= limit ? 1 : 0;
     }
     // Each band of lowercase rows is a line, reaching out to the emptiest rows between it and its neighbours.
     const bands: [number, number][] = [];
@@ -242,8 +243,7 @@ function strokes(ink: Uint8Array, w: number, h: number) {
       if (Math.min(onXLine, onBaseline) < 0.4 * colCount) return;
       lines++;
 
-      for (let c = 0; c < colCount; c++) {
-        const x = columns[c];
+      for (let x = 0; x < STRIP; x++) {
         const dx = x - STRIP / 2;
         const upper = xMid + xSlope * dx;
         const lower = bMid + bSlope * dx;
