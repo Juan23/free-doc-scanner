@@ -12,6 +12,7 @@ const mockFs = {
   written: new Map<string, Uint8Array>(),
   created: [] as { name: string; mime: string; file: unknown }[],
   deleted: [] as string[],
+  failRead: false,
   failWrite: false,
   failDelete: false,
 };
@@ -22,6 +23,7 @@ function resetFs() {
   mockFs.written.clear();
   mockFs.created.length = 0;
   mockFs.deleted.length = 0;
+  mockFs.failRead = false;
   mockFs.failWrite = false;
   mockFs.failDelete = false;
 }
@@ -44,6 +46,7 @@ jest.mock('expo-file-system', () => {
     }
     async bytes() {
       await mockTick();
+      if (mockFs.failRead) throw new Error('read failed');
       return new Uint8Array([1, 2]);
     }
     async write(data: Uint8Array) {
@@ -130,6 +133,13 @@ it('deletes the half-written PDF and rejects when the write fails', async () => 
   mockFs.failWrite = true;
   await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).rejects.toThrow('disk full');
   expect(mockFs.deleted).toEqual(['file:///picked/Scan X.pdf']);
+});
+
+it('does not create the PDF file when building the PDF fails', async () => {
+  pickFolder();
+  mockFs.failRead = true;
+  await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).rejects.toThrow('read failed');
+  expect(mockFs.created).toEqual([]);
 });
 
 it('rethrows a picker error that is not a cancel', async () => {
