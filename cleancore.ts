@@ -1,24 +1,87 @@
-import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
+import {
+  AlphaType, ColorType, FilterMode, MipmapMode, Skia, TileMode, type SkImage, type SkMatrix,
+} from '@shopify/react-native-skia';
 
 const minPaperLevel = 24;
 
-function reduce(pixels: Uint8Array, width: number, height: number, w: number, h: number) {
-  const { floor } = Math;
-  const small = new Uint8Array(w * h * 3);
-  for (let y = 0; y < h; y++) {
-    const top = floor((y + 0.25) * height / h) * width;
-    const bottom = floor((y + 0.75) * height / h) * width;
-    for (let x = 0; x < w; x++) {
-      const left = floor((x + 0.25) * width / w);
-      const right = floor((x + 0.75) * width / w);
-      const i = (y * w + x) * 3;
-      for (let c = 0; c < 3; c++) {
-        small[i + c] = (pixels[4 * (top + left) + c] + pixels[4 * (top + right) + c]
-          + pixels[4 * (bottom + left) + c] + pixels[4 * (bottom + right) + c] + 2) >> 2;
-      }
-    }
+const reduceEffect = Skia.RuntimeEffect.Make(`
+  uniform shader photo;
+  uniform float2 size;
+  uniform float2 smallSize;
+
+  float3 straight(float4 color) {
+    return color.rgb / (color.a > 0.0 ? color.a : 1.0);
   }
-  return small;
+
+  half4 main(float2 p) {
+    float2 lo = floor((p - 0.25) * size / smallSize + 0.0005) + 0.5;
+    float2 hi = floor((p + 0.25) * size / smallSize + 0.0005) + 0.5;
+    float3 sum = straight(photo.eval(lo)) + straight(photo.eval(float2(lo.x, hi.y)))
+      + straight(photo.eval(float2(hi.x, lo.y))) + straight(photo.eval(hi));
+    return half4(sum * 0.25, 1.0);
+  }
+`)!;
+
+const cleanEffect = (gray: boolean) => Skia.RuntimeEffect.Make(`
+  uniform shader photo;
+  uniform shader paperScale;
+  uniform shader masks;
+  uniform float black;
+  uniform float inverseRange;
+
+  half4 main(float2 p) {
+    float4 source = photo.eval(p);
+    float2 mask = masks.eval(p).rg;
+    float3 rgb = source.rgb / max(source.a, 0.00001);
+    float3 v = rgb * paperScale.eval(p).rgb * ${255 / minPaperLevel};
+    float3 level = clamp((v - black) * inverseRange, 0.0, 1.0);
+    float3 tone = level * (0.68 + 0.32 * level);
+    rgb = mix(tone, rgb, mask.r);
+    ${gray ? 'rgb = float3(dot(rgb, float3(0.2126, 0.7152, 0.0722)));' : ''}
+    return half4(mix(rgb, float3(1.0), step(0.5, mask.g)) * source.a, source.a);
+  }
+`)!;
+
+const colorEffect = cleanEffect(false);
+const grayEffect = cleanEffect(true);
+
+function withDisposables<T>(draw: (own: <D extends { dispose(): void }>(value: D) => D) => T): T {
+  const held: { dispose(): void }[] = [];
+  try {
+    return draw(value => (held.push(value), value));
+  } finally {
+    for (const value of held.reverse()) value.dispose();
+  }
+}
+
+const sample = (image: SkImage, mode: FilterMode, matrix?: SkMatrix) =>
+  image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, mode, MipmapMode.None, matrix);
+
+function reduce(image: SkImage, width: number, height: number) {
+  return withDisposables(own => {
+    const surface = Skia.Surface.Make(width, height);
+    if (!surface) throw new Error('Could not create Clean analysis surface');
+    own(surface);
+    const photo = own(sample(image, FilterMode.Nearest));
+    const paint = own(Skia.Paint());
+    // Keep the four quarter-pixel samples the paper estimator was tuned on.
+    paint.setShader(own(reduceEffect.makeShaderWithChildren(
+      [image.width(), image.height(), width, height], [photo],
+    )));
+    const canvas = surface.getCanvas();
+    canvas.drawPaint(paint);
+    const rgba = canvas.readPixels(0, 0, {
+      width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul,
+    });
+    if (!(rgba instanceof Uint8Array)) throw new Error('Could not read Clean analysis pixels');
+    const small = new Uint8Array(width * height * 3);
+    for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) {
+      small[j] = rgba[i];
+      small[j + 1] = rgba[i + 1];
+      small[j + 2] = rgba[i + 2];
+    }
+    return small;
+  });
 }
 
 function morph(
@@ -161,93 +224,97 @@ function estimatePaper(small: Uint8Array, w: number, h: number) {
   const open = morph(morph(ink, w, h, 1, 2, false), w, h, 1, 3, true);
   const art = morph(morph(open, w, h, 1, 10, true), w, h, 1, 8, false);
 
-  const map = new Float32Array(w * h * 5);
-  for (let i = 0; i < outside.length; i++) {
-    for (let c = 0; c < 3; c++) map[5 * i + c] = 255 / max(minPaperLevel, paper[3 * i + c]);
-    map[5 * i + 3] = art[i];
-    map[5 * i + 4] = outside[i];
-  }
-  return map;
+  return { paper, art, outside };
 }
 
-function applyLevels(
-  pixels: Uint8Array, width: number, height: number, map: Float32Array,
-  w: number, h: number, strength: number, gray: boolean,
-) {
-  const amount = Math.max(0, Math.min(2, strength));
-  const black = 0.13 + 0.09 * amount;
-  const white = 0.96 - 0.08 * amount;
-  const tones = new Uint8Array(Math.ceil(255 ** 2 / minPaperLevel) + 1);
-  for (let i = 0; i < tones.length; i++) {
-    const level = Math.max(0, Math.min(1, (i / 255 - black) / (white - black)));
-    tones[i] = Math.round(255 * level * (0.68 + 0.32 * level));
-  }
-  const left = new Int32Array(width);
-  const mix = new Float32Array(width);
-  for (let x = 0; x < width; x++) {
-    const px = Math.max(0, Math.min(w - 1, (x + 0.5) * w / width - 0.5));
-    left[x] = Math.min(w - 2, Math.floor(px)) * 5;
-    mix[x] = px - left[x] / 5;
-  }
-
-  const row = new Float32Array(w * 5);
-  for (let y = 0, i = 0; y < height; y++) {
-    const py = Math.max(0, Math.min(h - 1, (y + 0.5) * h / height - 0.5));
-    const top = Math.floor(py) * row.length;
-    const bottom = Math.min(h - 1, Math.floor(py) + 1) * row.length;
-    const t = py % 1;
-    for (let j = 0; j < row.length; j++) row[j] = map[top + j] + t * (map[bottom + j] - map[top + j]);
-
-    for (let x = 0; x < width; x++, i += 4) {
-      const j = left[x];
-      const a = mix[x];
-      const outside = row[j + 4] + a * (row[j + 9] - row[j + 4]);
-      if (outside >= 0.5) {
-        pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
-        continue;
-      }
-      const art = row[j + 3] + a * (row[j + 8] - row[j + 3]);
-      let r = pixels[i];
-      let g = pixels[i + 1];
-      let b = pixels[i + 2];
-      if (art < 1) {
-        const nr = r * (row[j] + a * (row[j + 5] - row[j]));
-        const ng = g * (row[j + 1] + a * (row[j + 6] - row[j + 1]));
-        const nb = b * (row[j + 2] + a * (row[j + 7] - row[j + 2]));
-        const tr = tones[(nr + 0.5) | 0];
-        const tg = tones[(ng + 0.5) | 0];
-        const tb = tones[(nb + 0.5) | 0];
-        r = tr + art * (r - tr) + 0.5;
-        g = tg + art * (g - tg) + 0.5;
-        b = tb + art * (b - tb) + 0.5;
-      }
-      if (gray) r = g = b = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      pixels[i] = r;
-      pixels[i + 1] = g;
-      pixels[i + 2] = b;
-    }
-  }
-}
-
-export function cleanCore(image: SkImage, strength: number, gray: boolean): SkImage {
-  const width = image.width();
-  const height = image.height();
-  const info = { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
-  const pixels = image.readPixels(0, 0, info);
-  if (!(pixels instanceof Uint8Array)) throw new Error('Could not read Clean pixels');
-
-  const scale = Math.min(1, 360 / Math.max(width, height));
-  const w = Math.max(2, Math.round(width * scale));
-  const h = Math.max(1, Math.round(height * scale));
-  const small = reduce(pixels, width, height, w, h);
-  const map = estimatePaper(small, w, h);
-  applyLevels(pixels, width, height, map, w, h, strength, gray);
-  const data = Skia.Data.fromBytes(pixels);
+function mapImage(pixels: Uint16Array, width: number, height: number) {
+  const data = Skia.Data.fromBytes(new Uint8Array(pixels.buffer));
   try {
-    const result = Skia.Image.MakeImage(info, data, width * 4);
-    if (!result) throw new Error('Could not create Clean image');
-    return result;
+    const image = Skia.Image.MakeImage(
+      { width, height, colorType: ColorType.RGBA_F16, alphaType: AlphaType.Opaque }, data, width * 8,
+    );
+    if (!image) throw new Error('Could not create Clean map');
+    return image;
   } finally {
     data.dispose();
+  }
+}
+
+// Half-float texels retain enough scale precision for 8-bit output after interpolation.
+const halfOne = 0x3c00;
+const halfPaperScales = Uint16Array.from({ length: 256 }, (_, paper) => {
+  const scale = minPaperLevel / Math.max(minPaperLevel, paper);
+  const exponent = Math.floor(Math.log2(scale));
+  return ((exponent + 15) << 10) + Math.round((scale / 2 ** exponent - 1) * 1024);
+});
+
+type DrawOptions = { gpu?: boolean; readback?: boolean };
+
+export function prepareClean(image: SkImage) {
+  const width = image.width();
+  const height = image.height();
+  const scale = Math.min(1, 360 / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const { paper, art, outside } = estimatePaper(reduce(image, w, h), w, h);
+  const scales = new Uint16Array(w * h * 4);
+  const masks = new Uint16Array(w * h * 4);
+  for (let i = 0; i < outside.length; i++) {
+    for (let c = 0; c < 3; c++) scales[4 * i + c] = halfPaperScales[paper[3 * i + c]];
+    scales[4 * i + 3] = halfOne;
+    masks[4 * i] = art[i] * halfOne;
+    masks[4 * i + 1] = outside[i] * halfOne;
+    masks[4 * i + 3] = halfOne;
+  }
+  const paperMap = mapImage(scales, w, h);
+  let maskMap: SkImage;
+  try {
+    maskMap = mapImage(masks, w, h);
+  } catch (error) {
+    paperMap.dispose();
+    throw error;
+  }
+
+  return {
+    draw(strength: number, gray: boolean, { gpu = true, readback = false }: DrawOptions = {}): SkImage {
+      const amount = Math.max(0, Math.min(2, strength));
+      const black = 0.13 + 0.09 * amount;
+      const white = 0.96 - 0.08 * amount;
+      return withDisposables(own => {
+        const offscreen = gpu ? Skia.Surface.MakeOffscreen(width, height) : null;
+        const surface = offscreen ?? Skia.Surface.Make(width, height);
+        if (!surface) throw new Error('Could not create Clean output surface');
+        own(surface);
+        const photo = own(sample(image, FilterMode.Nearest));
+        const scale = own(Skia.Matrix().scale(width / w, height / h));
+        const paper = own(sample(paperMap, FilterMode.Linear, scale));
+        const masks = own(sample(maskMap, FilterMode.Linear, scale));
+        const paint = own(Skia.Paint());
+        const effect = gray ? grayEffect : colorEffect;
+        paint.setShader(own(effect.makeShaderWithChildren(
+          [black, 1 / (white - black)], [photo, paper, masks],
+        )));
+        surface.getCanvas().drawPaint(paint);
+        const output = surface.makeImageSnapshot();
+        if (!readback || !offscreen) return output;
+        own(output);
+        const raster = output.makeNonTextureImage();
+        if (!raster) throw new Error('Could not read Clean preview');
+        return raster;
+      });
+    },
+    dispose() {
+      paperMap.dispose();
+      maskMap.dispose();
+    },
+  };
+}
+
+export function cleanCore(image: SkImage, strength: number, gray: boolean, options?: DrawOptions): SkImage {
+  const prepared = prepareClean(image);
+  try {
+    return prepared.draw(strength, gray, options);
+  } finally {
+    prepared.dispose();
   }
 }

@@ -1,7 +1,8 @@
 import { FilterMode, MipmapMode, Skia, TileMode, type SkImage, type SkSurface } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
+import { AppState } from 'react-native';
 
-import { cleanCore } from './cleancore';
+import { cleanCore, prepareClean } from './cleancore';
 import { copyPage, heldPhoto, keepOriginal, originalOf, readPage, replacePage } from './scans';
 
 // Strength runs from 0 (Light) through 1 (Normal) to 2 (Strong).
@@ -79,7 +80,7 @@ export function filterImage(image: SkImage, filter: Filter, width: number = imag
 
   const source = outW === image.width() ? image : shrunkCopy(image, outW, outH);
   try {
-    return cleanCore(source, filter.strength, filter.kind === 'gray');
+    return cleanCore(source, filter.strength, filter.kind === 'gray', { gpu: false });
   } finally {
     if (source !== image) source.dispose();
   }
@@ -121,6 +122,7 @@ export async function filterPreviews(
   if (cancelled()) return null;
   const photo = await readPage(heldPhoto(uri));
   const previews: Partial<Record<Filter['kind'], SkImage>> = {};
+  let prepared: ReturnType<typeof prepareClean> | undefined;
   try {
     for (const filter of PREVIEW_FILTERS) {
       await yieldToLoop();
@@ -128,12 +130,18 @@ export async function filterPreviews(
         for (const p of Object.values(previews)) p.dispose();
         return null;
       }
-      previews[filter.kind] = filterImage(previews.original ?? photo, filter, width);
+      if (filter.kind === 'original') {
+        previews.original = filterImage(photo, filter, width);
+      } else {
+        prepared ??= prepareClean(previews.original!);
+        previews[filter.kind] = prepared.draw(filter.strength, filter.kind === 'gray', { gpu: false });
+      }
     }
   } catch (e) {
     for (const p of Object.values(previews)) p.dispose();
     throw e;
   } finally {
+    prepared?.dispose();
     photo.dispose();
   }
   return previews as Record<Filter['kind'], SkImage>;
@@ -149,7 +157,9 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
       image.dispose();
     }
   });
+  let prepared: ReturnType<typeof prepareClean> | undefined;
   let next: Filter | null = null;
+  let quiet = false;
   let running: Promise<void> | null = null;
   let stopped = false;
   const run = async () => {
@@ -160,7 +170,12 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
         if (stopped) break;
         const filter = next;
         next = null;
-        show(filterImage(image, filter));
+        if (filter.kind === 'original') {
+          if (!quiet) show(filterImage(image, filter));
+          continue;
+        }
+        prepared ??= prepareClean(image);
+        if (!quiet) show(drawPreview(prepared, filter));
       }
     } catch {
       if (!stopped) {
@@ -172,15 +187,17 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
     }
   };
   let lastAsked: Filter | null = null;
-  const queue = (filter: Filter) => {
-    if (stopped) return;
-    lastAsked = filter;
+  const queue = (filter: Filter, warm = false) => {
+    if (stopped || (warm && next)) return;
+    if (!warm) lastAsked = filter;
     next = filter;
+    quiet = warm;
     running ??= run();
   };
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    prepared?.dispose();
     photo.then(
       (image) => image.dispose(),
       () => {},
@@ -188,9 +205,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   };
   return {
     preview: queue,
-    warm: (_filter: Filter) => {
-      if (!stopped) running ??= run();
-    },
+    warm: (filter: Filter) => queue(filter, true),
     stop,
     isStopped: () => stopped,
     async finish(filter: Filter) {
@@ -201,6 +216,22 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   };
 }
 
+function drawPreview(prepared: ReturnType<typeof prepareClean>, filter: Filter): SkImage {
+  const gray = filter.kind === 'gray';
+  if (AppState.currentState !== 'background') {
+    try {
+      // The preview is drawn by Skia on a different thread.
+      return prepared.draw(filter.strength, gray, { readback: true });
+    } catch {}
+  }
+  return prepared.draw(filter.strength, gray, { gpu: false });
+}
+
+let timesBackgrounded = 0;
+AppState.addEventListener('change', state => {
+  if (state === 'background') timesBackgrounded++;
+});
+
 async function cleanPage(uri: string, filter: Filter): Promise<void> {
   await keepOriginal(uri);
   const photoUri = originalOf(uri);
@@ -210,16 +241,28 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
   }
 
   const image = await readPage(photoUri);
-  let filtered: SkImage;
   try {
-    filtered = filterImage(image, filter);
+    const prepared = prepareClean(image);
+    const store = async (gpu: boolean) => {
+      const filtered = prepared.draw(filter.strength, filter.kind === 'gray', { gpu });
+      try {
+        await replacePage(uri, filtered);
+      } finally {
+        filtered.dispose();
+      }
+    };
+    try {
+      await yieldToLoop();
+      // Metal can reject GPU work when iOS backgrounds the app during a save.
+      const backgroundsBefore = timesBackgrounded;
+      const storedOnGpu = AppState.currentState !== 'background'
+        && await store(true).then(() => timesBackgrounded === backgroundsBefore, () => false);
+      if (!storedOnGpu) await store(false);
+    } finally {
+      prepared.dispose();
+    }
   } finally {
     image.dispose();
-  }
-  try {
-    await replacePage(uri, filtered);
-  } finally {
-    filtered.dispose();
   }
 }
 

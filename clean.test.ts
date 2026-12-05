@@ -3,6 +3,8 @@
 import {
   AlphaType, ColorType, ImageFormat, Skia, type SkImage,
 } from '@shopify/react-native-skia';
+import { File } from 'expo-file-system';
+import { AppState } from 'react-native';
 
 import { cleanPages, defaultFilter, filterImage, filterPreviews, pageFilter, setDefaultFilter, sharedFilter, shrunkCopy, strengthPreview, type Filter } from './clean';
 import { cleanCore } from './cleancore';
@@ -13,6 +15,11 @@ const mockFiles = new Map<string, Uint8Array>();
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as any).CanvasKit),
 );
+
+jest.mock('react-native/Libraries/AppState/AppState', () => ({
+  __esModule: true,
+  default: { currentState: 'active', addEventListener: jest.fn() },
+}));
 
 jest.mock('expo-file-system', () => {
   // Text files hold their bytes as characters, as the JSON filter file is ASCII.
@@ -118,6 +125,32 @@ it('writes Clean in place and keeps the untouched photo', async () => {
   expect(luma(page, 570, 400)).toBeGreaterThan(245); // paper in shadow
   expect(luma(page, 80, 208)).toBeLessThan(50); // ink in the light
   expect(luma(page, 520, 208)).toBeLessThan(50); // ink in the shadow
+}, 30000);
+
+it('stores the page again on raster when the app backgrounds during the write', async () => {
+  const photo = photographedPage();
+  mockFiles.set(PAGE1, photo);
+  mockFiles.set('file:///doc/scans/1/o1.jpg', photo);
+  const [[, onChange]] = jest.mocked(AppState.addEventListener).mock.calls;
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen');
+  const write = File.prototype.write;
+  const writes = jest.spyOn(File.prototype, 'write').mockImplementationOnce(function (this: File, bytes) {
+    AppState.currentState = 'background';
+    onChange('background');
+    return write.call(this, bytes);
+  });
+  try {
+    expect(await cleanPages([PAGE1])).toBe(0);
+
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(offscreen).toHaveBeenCalledTimes(1);
+    expect(pageFilter(PAGE1)).toEqual({ kind: 'clean', strength: 1 });
+    expect(luma(mockFiles.get(PAGE1)!, 570, 400)).toBeGreaterThan(245);
+  } finally {
+    writes.mockRestore();
+    offscreen.mockRestore();
+    AppState.currentState = 'active';
+  }
 }, 30000);
 
 it('defaults to Clean Normal and keeps a chosen filter across launches', () => {

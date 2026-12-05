@@ -1,5 +1,9 @@
 /** @jest-environment @shopify/react-native-skia/jestEnv.js */
 /// <reference types="jest" />
+/// <reference types="node" />
+import { readFileSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
 
 import { cleanCore } from './cleancore';
@@ -120,3 +124,26 @@ it('renders a blue patch in Gray with equal red, green and blue', () => {
     photo.dispose();
   }
 });
+
+const bench = process.env.BENCH;
+(bench ? it : it.skip)('times Clean Normal on the 18 normal bench photos', () => {
+  const directory = bench === '1' ? join(homedir(), 'Datasets/free-doc-scanner/normal-bench') : bench!;
+  const times: number[] = [];
+  for (const name of readdirSync(directory).filter(name => name.endsWith('.jpg')).sort()) {
+    const data = Skia.Data.fromBytes(readFileSync(join(directory, name)));
+    const photo = Skia.Image.MakeImageFromEncoded(data)!;
+    try {
+      const start = performance.now();
+      const output = cleanCore(photo, 1, false);
+      times.push(performance.now() - start);
+      output.dispose();
+    } finally {
+      photo.dispose();
+      data.dispose();
+    }
+  }
+  expect(times).toHaveLength(18);
+  times.sort((a, b) => a - b);
+  const median = (times[8] + times[9]) / 2;
+  console.info(`Clean core normal bench (18 photos): ${median.toFixed(1)} ms median`);
+}, 180_000);
