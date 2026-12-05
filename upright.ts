@@ -11,7 +11,15 @@ const CLOSE_LONG_SIDE = 2000;
 const CLOSE_PART = 0.5;
 const BILINEAR_MIN_SCALE = 0.4;
 // The paper's brightness is the brightest pixel in the 3 x 3 blocks of this size around a pixel.
-const BLOCK = 8;
+const BLOCK_SHIFT = 3;
+const BLOCK = 1 << BLOCK_SHIFT;
+
+// The integer luma (77R + 150G + 29B) >> 8 the thresholds expect, computed in Skia so JS skips per-pixel RGB math.
+const lumaEffect = Skia.RuntimeEffect.Make(
+  'uniform shader img; half4 main(float2 p) { half4 c = unpremul(img.eval(p)); ' +
+  'float v = floor((floor(c.r*255.0+0.5)*77.0 + floor(c.g*255.0+0.5)*150.0 + floor(c.b*255.0+0.5)*29.0) / 256.0) / 255.0; ' +
+  'return half4(v, 0.0, 0.0, 1.0); }',
+)!;
 
 /**
  * Which pixels of a small copy of the page, `long` px on its long side, are ink: clearly darker than
@@ -29,32 +37,25 @@ function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY 
   const paint = Skia.Paint();
   // Bilinear alone skips pixels when shrinking over 2.5 times; one mipmap level costs a fifth of blending two.
   const mip = scale < BILINEAR_MIN_SCALE ? MipmapMode.Nearest : MipmapMode.None;
-  const shader = image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, mip, matrix);
+  const imgShader = image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, mip, matrix);
+  const shader = lumaEffect.makeShaderWithChildren([], [imgShader]);
   paint.setShader(shader);
-  surface.getCanvas().drawPaint(paint);
-  const small = surface.makeImageSnapshot();
-  for (const o of [surface, paint, shader, matrix]) o.dispose();
-  const rgba = small.readPixels(0, 0, { width: w, height: h, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul }) as Uint8Array | null;
-  small.dispose();
+  const canvas = surface.getCanvas();
+  canvas.drawPaint(paint);
+  const rgba = canvas.readPixels(0, 0, { width: w, height: h, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul }) as Uint8Array | null;
+  for (const o of [surface, paint, shader, imgShader, matrix]) o.dispose();
   if (!rgba) throw new Error('unreadable page');
 
   // The per-pixel loops run on Hermes, which interprets them: index work and calls are kept out of them.
   const bw = Math.ceil(w / BLOCK);
   const bh = Math.ceil(h / BLOCK);
-  const column = new Int32Array(w);
-  for (let x = 0; x < w; x++) column[x] = (x / BLOCK) | 0;
-  const luma = new Uint8Array(w * h);
   const brightest = new Uint8Array(bw * bh);
-  for (let y = 0, i = 0; y < h; y++) {
-    const row = ((y / BLOCK) | 0) * bw;
-    for (let x = 0; x < w; x++, i++) {
-      const v = (rgba[i * 4] * 77 + rgba[i * 4 + 1] * 150 + rgba[i * 4 + 2] * 29) >> 8;
-      luma[i] = v;
-      if (v > brightest[row + column[x]]) brightest[row + column[x]] = v;
-    }
+  for (let y = 0, p = 0; y < h; y++) {
+    const row = (y >> BLOCK_SHIFT) * bw;
+    for (let x = 0; x < w; x++, p += 4) if (rgba[p] > brightest[row + (x >> BLOCK_SHIFT)]) brightest[row + (x >> BLOCK_SHIFT)] = rgba[p];
   }
   // Ink is clearly darker than the paper p: below both 0.75 p and p - 25.
-  const below = new Float32Array(bw * bh);
+  const below = new Uint8Array(bw * bh);
   for (let by = 0; by < bh; by++) {
     for (let bx = 0; bx < bw; bx++) {
       let p = 0;
@@ -63,13 +64,14 @@ function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY 
       for (let y = Math.max(0, by - 1); y <= lastY; y++) {
         for (let x = Math.max(0, bx - 1); x <= lastX; x++) if (brightest[y * bw + x] > p) p = brightest[y * bw + x];
       }
-      below[by * bw + bx] = Math.min(0.75 * p, p - 25);
+      const t = Math.min(0.75 * p, p - 25);
+      below[by * bw + bx] = t > 0 ? Math.ceil(t) : 0;
     }
   }
   const ink = new Uint8Array(w * h);
-  for (let y = 0, i = 0; y < h; y++) {
-    const row = ((y / BLOCK) | 0) * bw;
-    for (let x = 0; x < w; x++, i++) ink[i] = luma[i] < below[row + column[x]] ? 1 : 0;
+  for (let y = 0, i = 0, p = 0; y < h; y++) {
+    const row = (y >> BLOCK_SHIFT) * bw;
+    for (let x = 0; x < w; x++, i++, p += 4) ink[i] = rgba[p] < below[row + (x >> BLOCK_SHIFT)] ? 1 : 0;
   }
   return { ink, w, h };
 }
@@ -77,7 +79,10 @@ function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY 
 /** `ink` (w × h) turned a quarter turn clockwise, so h × w. */
 function turnClockwise(ink: Uint8Array, w: number, h: number): Uint8Array {
   const turned = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) turned[x * h + h - 1 - y] = ink[y * w + x];
+  for (let y = 0, src = 0; y < h; y++) {
+    const col = h - 1 - y;
+    for (let x = 0; x < w; x++, src++) if (ink[src]) turned[x * h + col] = 1;
+  }
   return turned;
 }
 
@@ -112,22 +117,35 @@ const WIDER = 3;
 // has a 4 px gap before it and 11 after, in 36 px type on a 3024 px photo, as another script's mark can.
 const NEUTRAL = 2;
 
-function median(values: number[]): number {
-  const sorted = values.sort((a, b) => a - b);
-  const m = sorted.length >> 1;
-  // Taking either middle value of an even count would lean every edge one way.
-  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+// Taking either middle value of an even count would lean every edge one way.
+const midSorted = (a: Int32Array, off: number, n: number) =>
+  n & 1 ? a[off + (n >> 1)] : (a[off + (n >> 1) - 1] + a[off + (n >> 1)]) / 2;
+
+function median(values: Int32Array, n: number): number {
+  for (let i = 1; i < n; i++) {
+    const v = values[i];
+    let j = i - 1;
+    while (j >= 0 && values[j] > v) values[j + 1] = values[j--];
+    values[j + 1] = v;
+  }
+  return midSorted(values, 0, n);
 }
 
-/** A line's top or bottom edge at each column of a strip: straight through the medians of the strip's halves, so it follows a sloping line. */
-function edge(columns: number[], at: Int32Array): (x: number) => number {
-  const middle = median(columns.map((x) => at[x]));
-  const left = columns.filter((x) => x < STRIP / 2);
-  const right = columns.filter((x) => x >= STRIP / 2);
-  if (left.length < STRIP / 8 || right.length < STRIP / 8) return () => middle;
-  const rise = median(right.map((x) => at[x])) - median(left.map((x) => at[x]));
-  const slope = rise / Math.max(1, median(right) - median(left));
-  return (x) => middle + slope * (x - STRIP / 2);
+/** A line's top or bottom edge as [row at the strip's middle column, slope per column]: straight through the medians of the strip's halves, so it follows a sloping line. */
+function edge(columns: Int32Array, count: number, at: Int32Array, buf: Int32Array): [number, number] {
+  let split = 0;
+  for (let i = 0; i < count; i++) {
+    buf[i] = at[columns[i]];
+    if (columns[i] < STRIP / 2) split = i + 1;
+  }
+  const middle = median(buf, count);
+  const rightCount = count - split;
+  if (split < STRIP / 8 || rightCount < STRIP / 8) return [middle, 0];
+  for (let i = 0; i < split; i++) buf[i] = at[columns[i]];
+  const leftY = median(buf, split);
+  for (let i = 0; i < rightCount; i++) buf[i] = at[columns[split + i]];
+  const slope = (median(buf, rightCount) - leftY) / Math.max(1, midSorted(columns, split, rightCount) - midSorted(columns, 0, split));
+  return [middle, slope];
 }
 
 /**
@@ -164,19 +182,26 @@ function strokes(ink: Uint8Array, w: number, h: number) {
   const lowercase = new Uint8Array(h);
   const tops = new Int32Array(STRIP);
   const bottoms = new Int32Array(STRIP);
+  const columns = new Int32Array(STRIP);
+  const sortBuf = new Int32Array(STRIP);
   for (let left = 0; left + STRIP <= w; left += STRIP) {
     for (let y = 0; y < h; y++) {
       let n = 0;
-      for (let x = left; x < left + STRIP; x++) n += ink[y * w + x];
+      for (let p = y * w + left, end = p + STRIP; p < end; p++) n += ink[p];
       rows[y] = n;
     }
-    for (let y = 1; y + 1 < h; y++) smooth[y] = (rows[y - 1] + 2 * rows[y] + rows[y + 1]) / 4;
+    for (let y = 1; y + 1 < h; y++) smooth[y] = (rows[y - 1] + 2 * rows[y] + rows[y + 1]) * 0.25;
     for (let y = 0; y < h; y++) {
-      let most = 0;
-      // The busiest loop: calls kept out of it, as in findInk.
-      const last = Math.min(h - 1, y + NEARBY);
-      for (let k = Math.max(0, y - NEARBY); k <= last; k++) if (smooth[k] > most) most = smooth[k];
-      lowercase[y] = most > 3 && smooth[y] >= most / 2 ? 1 : 0;
+      const sy = smooth[y];
+      let most = sy;
+      const limit = sy * 2;
+      if (sy > 1.5) {
+        const last = Math.min(h - 1, y + NEARBY);
+        for (let k = Math.max(0, y - NEARBY); k <= last; k++) {
+          if (smooth[k] > most && (most = smooth[k]) > limit) break;
+        }
+      }
+      lowercase[y] = most > 3 && most <= limit ? 1 : 0;
     }
     // Each band of lowercase rows is a line, reaching out to the emptiest rows between it and its neighbours.
     const bands: [number, number][] = [];
@@ -190,35 +215,42 @@ function strokes(ink: Uint8Array, w: number, h: number) {
       let to = i + 1 < bands.length ? bands[i + 1][0] - 1 : h - 1;
       for (let y = to; y >= bottom; y--) if (smooth[y] <= smooth[to]) to = y;
 
-      const columns: number[] = [];
+      let colCount = 0;
       for (let x = 0; x < STRIP; x++) {
         tops[x] = -1;
-        for (let y = from; y <= to; y++) {
-          if (ink[y * w + left + x]) {
+        for (let y = from, idx = from * w + left + x; y <= to; y++, idx += w) {
+          if (ink[idx]) {
             if (tops[x] < 0) tops[x] = y;
             bottoms[x] = y;
           }
         }
-        if (tops[x] >= 0) columns.push(x);
+        if (tops[x] >= 0) columns[colCount++] = x;
       }
-      if (columns.length < STRIP / 3) return;
-      const xLine = edge(columns, tops);
-      const baseline = edge(columns, bottoms);
-      const xHeight = baseline(STRIP / 2) - xLine(STRIP / 2);
+      if (colCount < STRIP / 3) return;
+      const [xMid, xSlope] = edge(columns, colCount, tops, sortBuf);
+      const [bMid, bSlope] = edge(columns, colCount, bottoms, sortBuf);
+      const xHeight = bMid - xMid;
       if (xHeight < MIN_X_HEIGHT || xHeight > 3 * (bottom - top)) return;
       const near = Math.max(1, ALIGNED * xHeight);
-      const onXLine = columns.filter((x) => Math.abs(tops[x] - xLine(x)) <= near).length;
-      const onBaseline = columns.filter((x) => Math.abs(bottoms[x] - baseline(x)) <= near).length;
-      if (Math.min(onXLine, onBaseline) < 0.4 * columns.length) return;
+      let onXLine = 0;
+      let onBaseline = 0;
+      for (let c = 0; c < colCount; c++) {
+        const x = columns[c];
+        const dx = x - STRIP / 2;
+        if (Math.abs(tops[x] - (xMid + xSlope * dx)) <= near) onXLine++;
+        if (Math.abs(bottoms[x] - (bMid + bSlope * dx)) <= near) onBaseline++;
+      }
+      if (Math.min(onXLine, onBaseline) < 0.4 * colCount) return;
       lines++;
 
       for (let x = 0; x < STRIP; x++) {
-        const upper = xLine(x);
-        const lower = baseline(x);
+        const dx = x - STRIP / 2;
+        const upper = xMid + xSlope * dx;
+        const lower = bMid + bSlope * dx;
         const third = (lower - upper) / 3;
         const last = Math.min(h - 1, Math.round(lower));
-        for (let y = Math.max(0, Math.round(upper)); y <= last; y++) {
-          if (!ink[y * w + left + x]) continue;
+        for (let y = Math.max(0, Math.round(upper)), idx = y * w + left + x; y <= last; y++, idx += w) {
+          if (!ink[idx]) continue;
           if (y < upper + third) inkTop++;
           if (y > lower - third) inkBottom++;
         }
@@ -229,8 +261,9 @@ function strokes(ink: Uint8Array, w: number, h: number) {
       let wasUp = false;
       let wasDown = false;
       for (let x = 0; x < STRIP; x++) {
-        const isUp = tops[x] >= 0 && tops[x] < xLine(x) - reach;
-        const isDown = tops[x] >= 0 && bottoms[x] > baseline(x) + reach;
+        const dx = x - STRIP / 2;
+        const isUp = tops[x] >= 0 && tops[x] < xMid + xSlope * dx - reach;
+        const isDown = tops[x] >= 0 && bottoms[x] > bMid + bSlope * dx + reach;
         if (isUp && !wasUp) up++;
         if (isDown && !wasDown) down++;
         wasUp = isUp;
@@ -250,12 +283,13 @@ function strokes(ink: Uint8Array, w: number, h: number) {
           markBottom = Math.max(markBottom, bottoms[b + 1]);
         }
         if (b === STRIP - 1 || b - a + 1 > mark || markBottom - markTop + 1 > mark) continue;
-        const middle = (a + b) / 2;
-        const at = ((markTop + markBottom) / 2 - xLine(middle)) / xHeight;
+        const dx = (a + b) / 2 - STRIP / 2;
+        const xAt = xMid + xSlope * dx;
+        const at = ((markTop + markBottom) / 2 - xAt) / xHeight;
         const isStop = at >= STOP_FROM && at <= STOP_TO;
         if (!isStop && (at < 1 - STOP_TO || at > 1 - STOP_FROM)) continue;
-        const xRow = Math.max(0, Math.round(xLine(middle)));
-        const baseRow = Math.min(h - 1, Math.round(baseline(middle)));
+        const xRow = Math.max(0, Math.round(xAt));
+        const baseRow = Math.min(h - 1, Math.round(bMid + bSlope * dx));
         // How many columns from x on, stepping by `step`, are blank between the x-line and the baseline,
         // up to FAR spaces.
         const blank = (x: number, step: number) => {
