@@ -173,6 +173,9 @@ half4 main(float2 xy) {
 // Rec. 709 weights of a colour's luma.
 const LUMA = [0.2126, 0.7152, 0.0722] as const;
 
+// Cap on a soft line's three-pixel ink sum: clears Normal's paleFloor ramp (0.17) without darkening darker lines.
+const SOFT_LINE_INK_CAP = 0.18;
+
 // Divides each pixel by the paper's brightness around it, so shadows and tint turn white, and
 // stretches the levels so grain goes white and ink dark. Faint marks far from any writing (dirt,
 // most creases) go white too; dark marks always stay, so full stops and lines survive.
@@ -187,17 +190,19 @@ const LUMA = [0.2126, 0.7152, 0.0722] as const;
 // or wider (all three pixels dark) and shadow edges fail. A 2 px crease at alpha A has the pixels of
 // an (A * 2.3) px line: it stays at Normal from 0.3 alpha, and at Strong from 0.4.
 // A pale printed line (a table's grey rules) holds too little ink for that, so on a page at least
-// PALE_LINE_WIDTH wide a pixel also stays when its ink plus its darker neighbour's, capped at the
-// line's darkest pixel, is at least `paleFloor` dark at Light, and is drawn with that ink; no pixel
-// two away and not both beside it may be much dark, and the line must run on 4 and 8 px both ways.
-// A crease 3 px or wider fails; at Strong the floor sits between a 0.35 alpha crease and grey 130.
+// PALE_LINE_WIDTH wide a pixel also stays when its ink plus its darker neighbour's (capped at the
+// line's darkest pixel, or at Light and Normal with both shoulders up to SOFT_LINE_INK_CAP when the
+// ink tapers across 5 px) is at least `paleFloor` dark at Light, and is drawn with that ink. The
+// line must run on 4 and 8 px both ways; at Strong and where the 5 px taper check fails, paper two
+// pixels out and the lighter neighbour must be clean. A crease 3 px or wider fails both the taper
+// check and that clean-beside check; at Strong the floor sits between a 0.35 alpha crease and grey 130.
 // Normal's white point turns the pale flanks of thin print white, breaking blurred small text and
 // dotted leaders apart. So where a pixel is kept, from Light down to Normal, and fading out from
 // Normal to Strong, it is drawn as Light draws it when it lies on a thin stroke across a row or a
-// column: paper 2 px away on both sides, and the stroke going on 1 px both ways along it. A lone
-// speck has no stroke beside it; a wide faint mark has no paper 2 px away. Strong keeps its own
-// levels. The diagonals too kept 2% more of 16 and 20 px pale print on a 680 px page and took the
-// page 20% longer.
+// column: paper 2 px away on both sides, and the stroke going on 1 px both ways along it. Where the
+// letter mask finds print at full size, one neighbour can keep a dot's edge or the end of a stroke.
+// Strong keeps its own levels. The diagonals too kept 2% more of 16 and 20 px pale print on a
+// 680 px page and took the page 20% longer.
 const cleanEffect = Skia.RuntimeEffect.Make(`
 uniform shader page;
 uniform shader paper;
@@ -208,6 +213,8 @@ uniform shader fill;
 uniform float whitePoint;
 uniform float grey;
 uniform float paleFloor;
+uniform float paleSoft;
+uniform float fullSize;
 half3 levelsAt(float2 xy, half3 p, half white) {
   return saturate((page.eval(xy).rgb / p - (white - 0.6)) / 0.6);
 }
@@ -241,7 +248,8 @@ half2 inkAcross(float2 xy, half3 p, float2 across) {
 }
 // How much a pixel stays as a pale line, and the ink it is drawn with. A line turned a little
 // splits its ink between two pixels, so the darker of the two takes both, up to the most ink one
-// pixel holds along the line (16 px covers a 2 degree line's half-pixel shift), which keeps a 2 px line as it is.
+// pixel holds along the line (16 px covers a 2 degree line's half-pixel shift), which keeps a 2 px
+// line as it is; a tapering soft line may also add its lighter shoulder up to SOFT_LINE_INK_CAP.
 half2 paleLine(float2 xy, half3 p, float2 across, half ink) {
   half f = half(paleFloor);
   half inkFloor = 0.6 * f + 0.05;
@@ -250,11 +258,15 @@ half2 paleLine(float2 xy, half3 p, float2 across, half ink) {
   half side = max(a1, c1);
   // Early exits skip the far reads when the pixel is too pale, too wide, or the line ends.
   half drawnMax = ink >= side ? ink + side : ink;
-  half inkLimit = 0.05 + 0.24 * max(paleOf(ink), 0.01);
   half minSide = min(a1, c1);
-  if (drawnMax <= inkFloor || minSide >= inkLimit) return half2(0);
-  half besideInk = max(minSide, max(inkAt(xy - 2 * across, p), inkAt(xy + 2 * across, p)));
-  if (besideInk >= inkLimit) return half2(0);
+  half soft = half(paleSoft);
+  half softInk = ink >= side ? soft * minSide : 0;
+  if (drawnMax + softInk <= inkFloor) return half2(0);
+  half farSide = max(inkAt(xy - 2 * across, p), inkAt(xy + 2 * across, p));
+  half besideInk = max(minSide, farSide);
+  half taper = (minSide + farSide) / max(ink, 0.01);
+  half softLine = soft * (1 - smoothstep(0.68, 0.88, taper));
+  if (softLine <= 0 && besideInk >= 0.05 + 0.24 * max(paleOf(ink), 0.01)) return half2(0);
   float2 along = across.yx;
   half2 n4 = inkAcross(xy - 4 * along, p, across);
   half2 p4 = inkAcross(xy + 4 * along, p, across);
@@ -272,10 +284,11 @@ half2 paleLine(float2 xy, half3 p, float2 across, half ink) {
     }
     drawn = min(ink + side, peak);
   }
+  drawn = mix(drawn, max(drawn, min(ink + side + minSide, ${SOFT_LINE_INK_CAP})), softLine * step(side, ink));
   half b = paleOf(drawn);
   half beside = paleOf(besideInk);
   half runs = paleOf(runsInk);
-  return half2(smoothstep(f, f + 0.05, b) * smoothstep(f, f + 0.05, runs) * (1 - smoothstep(0.25, 0.4, beside / max(b, 0.01))), drawn);
+  return half2(smoothstep(f, f + 0.05, b) * smoothstep(f, f + 0.05, runs) * max(softLine, 1 - smoothstep(0.25, 0.4, beside / max(b, 0.01))), drawn);
 }
 half sumAcross(float2 xy, half3 p, float2 across) {
   return darkAt(xy - across, p) + darkAt(xy, p) + darkAt(xy + across, p);
@@ -295,10 +308,12 @@ half ridge(float2 xy, half3 p, float2 across, half b) {
   half limit = hairline + 0.4 * narrow;
   return smoothstep(lower, lower + width, here - 1.5 * beside) * smoothstep(lower, lower + width, runs) * (1 - smoothstep(limit + 0.01, limit + 0.11, here));
 }
-half strokeAt(float2 xy, half3 p, float2 across, half b) {
+half strokeAt(float2 xy, half3 p, float2 across, half b, half oneSided) {
   float2 along = across.yx;
   half side = max(paleAt(xy - 2 * across, p), paleAt(xy + 2 * across, p));
-  half runs = min(paleAt(xy - along, p), paleAt(xy + along, p));
+  half before = paleAt(xy - along, p);
+  half after = paleAt(xy + along, p);
+  half runs = mix(min(before, after), max(before, after), oneSided);
   return (1 - smoothstep(0.55, 0.85, side / b)) * smoothstep(0.3, 0.6, runs / b);
 }
 half4 main(float2 xy) {
@@ -316,8 +331,8 @@ half4 main(float2 xy) {
   if (f < 1 && keep < 1 && dark > 0.1) keep = max(keep, max(ridge(xy, p, float2(1, 0), dark), ridge(xy, p, float2(0, 1), dark)));
   half ink = max(0.0, 1 - min(min(ratio.r, ratio.g), ratio.b));
   half b = paleOf(ink);
-  // Half the floor lets in a crooked line's pixels, each holding part of its ink, which paleLine sums.
-  if (f < 1 && keep < 1 && b > 0.5 * half(paleFloor)) {
+  // Blur and a slight turn spread a line's ink across several pixels.
+  if (f < 1 && keep < 1 && b > 0.3 * half(paleFloor)) {
     half2 pale = paleLine(xy, p, float2(1, 0), ink);
     if (pale.x < 1) {
       half2 v = paleLine(xy, p, float2(0, 1), ink);
@@ -331,7 +346,9 @@ half4 main(float2 xy) {
   }
   half lightStrokes = saturate((half(whitePoint) - 0.8) / 0.05);
   if (keep > 0 && lightStrokes > 0 && half(whitePoint) < 0.945 && b > 0.08) {
-    half s = max(strokeAt(xy, p, float2(1, 0), b), strokeAt(xy, p, float2(0, 1), b));
+    // Shrunk previews blur edges into dots, so one-sided stroke ends apply only at full size.
+    half oneSided = text * half(fullSize);
+    half s = max(strokeAt(xy, p, float2(1, 0), b, oneSided), strokeAt(xy, p, float2(0, 1), b, oneSided));
     c = mix(c, saturate((ratio - (0.95 - 0.6)) / 0.6), s * lightStrokes * smoothstep(0.08, 0.16, b));
   }
   c = mix(half3(1), c, keep);
@@ -2816,8 +2833,12 @@ function filterAnalysed(
     const beyondShader = own(clamp(analysis.beyond, FilterMode.Linear, toOut));
     const fillShader = own(clamp(analysis.fill, FilterMode.Linear, toOut));
     const letterInkShader = own(clamp(letterInk, FilterMode.Linear, toOut));
+    const paleFloor = outW >= PALE_LINE_WIDTH ? keep.paleLine : 1;
+    const softSpan = KEEP[2].paleLine - KEEP[1].paleLine;
+    const softT = softSpan > 0 ? Math.max(0, Math.min(1, (paleFloor - KEEP[1].paleLine) / softSpan)) : paleFloor >= KEEP[2].paleLine ? 1 : 0;
+    const paleSoft = 1 - softT * softT * (3 - 2 * softT);
     const cleanShader = own(cleanEffect.makeShaderWithChildren(
-      [keep.whitePoint, filter.kind === 'gray' ? 1 : 0, outW >= PALE_LINE_WIDTH ? keep.paleLine : 1],
+      [keep.whitePoint, filter.kind === 'gray' ? 1 : 0, paleFloor, paleSoft, shrinking ? 0 : 1],
       [pageShader, paperShader, textShader, beyondShader, letterInkShader, fillShader],
     ));
     const out = own(makeSurface(outW, outH));
