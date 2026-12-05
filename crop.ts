@@ -537,18 +537,24 @@ const SURFACE_FOLLOW = 0.1;
 // Share of the patch a frame may leave out, as a curled corner does, and share of the frame the patch must fill.
 const PATCH_LEFT_OUT = 0.03;
 const PATCH_FILL = 0.9;
+// Share of a bounded patch a line frame must cover; a centre crease frames only one half (DocUNet 14_1).
+const MIN_LINE_PATCH_COVERAGE = 2 / 3;
 // Share of the largest patch from which a second one, as a sheet beside the page, may be the page instead.
 const RUNNER_UP = 0.5;
 // Search-copy px inside and outside a frame side where the page's edge and the surface are read.
 const RING = [2, 3, 4, 5, 6];
 // Share of a side's points that must have the page's edge inside and the surface outside.
 const RING_SHARE = 0.7;
-// Share of the paper's brightness a page's edge keeps; a box or clipboard round the page is darker.
+// Share of the paper's brightness a page's edge keeps; a dark box or clipboard round the page fails it and goes to the line search, though a grey folder on a darker desk can pass the contrast fallback.
 const EDGE_BRIGHT = 0.5;
 // Sides that must keep that brightness inside; a printed footer darkens one (DocUNet 37_2).
 const PALE_INSIDE_SIDES = 3;
 // Share of the darkened side's points that still keep it: a header or footer inside thins or breaks somewhere (0.2 at least on DocUNet), a header the frame cuts across does not (0.04 on 26_1).
 const MIN_PALE_INSIDE = 0.1;
+// Factor by which a shaded page edge must be brighter than a dark surface opposite it (DocUNet 26_2).
+const SHADED_EDGE_CONTRAST = 1.3;
+// Share of the fourth side that must stay pale when the contrast fallback is used, so a dark cut edge does not slip through.
+const SHADED_PALE_SHARE = 0.5;
 // Share of the paper's brightness from which what lies outside a side counts as more paper.
 const PAPER_BRIGHT = 0.9;
 // Search-copy px past a side where the neighbouring sides' edges are looked for, within the thinnest band a page holds.
@@ -889,8 +895,8 @@ function paperPatch(rgba: Uint8Array, w: number, h: number): Patch {
 }
 
 // shortcut: a band flush with the page's end in exactly the surface's colour, with no edge where the page ends, is left outside the frame, and so is one 15 per channel darker than a brown desk on a tilted page in 5 of 16 tries (#116), upgrade when a real photo shows one.
-/** The page as the patch, framed by the largest quad on its hull (with `enclose`, that quad moved out round the whole hull), or null when that frame leaves part of the patch out, is not filled by it, or fails a frame check. */
-function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: Int16Array, rgba: Uint8Array, w: number, h: number, enclose = false): Quad | null {
+/** Returns `{ q, hasPaperEdge }` framing the patch by the largest quad on its hull (with `enclose`, moved out round the whole hull), or null when it leaves part of the patch out, is not filled by it, or fails a non-edge check (or with `enclose`, the inside-brightness check); `hasPaperEdge` is false only when a non-`enclose` frame passes every other check, so the line search can still gate coverage against it. */
+function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: Int16Array, rgba: Uint8Array, w: number, h: number, enclose = false): { q: Quad; hasPaperEdge: boolean } | null {
   const minArea = 0.04 * w * h;
   if (size < minArea || runnerUp > RUNNER_UP * size) return null;
   const hull = patchHull(inPatch, w, h);
@@ -931,10 +937,10 @@ function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: In
     }).length > RING.length / 2;
   const shareOf = (test: typeof pageEdge) => sides.map(({ nx, ny, points }) => points.filter(({ x, y }) => test(x, y, nx, ny)).length / points.length);
   const paleInside = shareOf(pageEdge);
-  const edged =
-    shareOf(surfacePast).every((v) => v >= RING_SHARE) &&
+  let hasPaperEdge =
     paleInside.filter((v) => v >= RING_SHARE).length >= PALE_INSIDE_SIDES &&
     paleInside.every((v) => v >= MIN_PALE_INSIDE);
+  if (enclose && !hasPaperEdge) return null;
   // A band the surface took in, in a colour near its own, carries both neighbouring sides' edges on past the side; past a page's end there is surface on both sides of their lines.
   const outlineCarriesOn = (s: number) =>
     [0, 1].every((j) => {
@@ -942,8 +948,23 @@ function patchCorners({ inPatch, size, runnerUp }: Patch, gx: Int16Array, gy: In
       const [inside, outside] = [beside(-1), beside(1)];
       return inside && outside && unlikeSurface(inside, outside);
     });
-  if (!edged || [0, 1, 2, 3].some(outlineCarriesOn) || endsAtBandEdge(q, gx, gy, rgba, w, h) || endsAtBand(q, rgba, w, h) || liesAcrossPage(q, rgba, w, h)) return null;
-  return [0, 1, 2, 3].some((s) => cutsPaper(q, s, rgba, w, h)) ? null : q;
+  if (!shareOf(surfacePast).every((v) => v >= RING_SHARE) || [0, 1, 2, 3].some(outlineCarriesOn) || endsAtBandEdge(q, gx, gy, rgba, w, h) || endsAtBand(q, rgba, w, h) || liesAcrossPage(q, rgba, w, h)) return null;
+  if ([0, 1, 2, 3].some((s) => cutsPaper(q, s, rgba, w, h))) return null;
+  if (!hasPaperEdge) {
+    // A shaded header can be dark all along and still stand out from the surface.
+    const litInside = shareOf((x, y, nx, ny) => {
+      if (pageEdge(x, y, nx, ny)) return true;
+      const inner = medianColour(RING.map((d) => at(x - nx * d, y - ny * d)));
+      const outer = medianColour(RING.map((d) => at(x + nx * d, y + ny * d)));
+      if (!inner || !outer) return false;
+      const outsideBrightness = brightness(outer);
+      return outsideBrightness < EDGE_BRIGHT * paperBrightness && brightness(inner) > SHADED_EDGE_CONTRAST * outsideBrightness;
+    });
+    hasPaperEdge =
+      litInside.filter((v) => v >= RING_SHARE).length >= PALE_INSIDE_SIDES &&
+      litInside.every((v, i) => v >= RING_SHARE || paleInside[i] > SHADED_PALE_SHARE);
+  }
+  return { q, hasPaperEdge };
 }
 
 /** The quad with each side moved out in parallel to cover the hull and margin, or null when that makes no page. */
@@ -977,7 +998,7 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
   // A page set apart from what is round it all the way along is found whatever its edges' shape; straight lines frame the rest.
   const unreached = unreachedPatch(rgba, w, h);
   const patchFrame = patchCorners(unreached, gx, gy, rgba, w, h);
-  if (patchFrame) return refineFrame(patchFrame, gx, gy, w, h);
+  if (patchFrame?.hasPaperEdge) return refineFrame(patchFrame.q, gx, gy, w, h);
   const { lines, peaks } = houghLines(gx, gy, nms, w, h);
   if (lines.length < 4) return paperCorners(unreached.surface, gx, gy, rgba, w, h);
 
@@ -1069,8 +1090,18 @@ function pageCorners(rgba: Uint8Array, w: number, h: number): Quad | null {
     }
   }
 
+  let cutsPatch = false;
+  if (patchFrame) {
+    let covered = 0;
+    forEachHullPixel(bestQuad, w, h, (x, y) => {
+      if (unreached.inPatch(y * w + x)) covered++;
+    });
+    cutsPatch = covered < MIN_LINE_PATCH_COVERAGE * unreached.size;
+  }
+
   // A fold gives the line search an inner edge, so a turned-away frame may still have a page round it.
   if (
+    cutsPatch ||
     endsAtBand(bestQuad, rgba, w, h) ||
     liesAcrossPage(bestQuad, rgba, w, h) ||
     runsOnPast(bestQuad, unreached.inPatch, rgba, w, h) ||
@@ -1091,8 +1122,9 @@ function paperCorners(
   h: number,
   lineFrameRejected = false,
 ): Quad | null {
-  const q = patchCorners(paperPatch(rgba, w, h), gx, gy, rgba, w, h, true);
-  if (!q) return null;
+  const patchFrame = patchCorners(paperPatch(rgba, w, h), gx, gy, rgba, w, h, true);
+  if (!patchFrame) return null;
+  const { q } = patchFrame;
   const spill = paperPast(q, rgba, w, h, LOOSE_KEPT);
   if (spill && spill.past.reduce((a, b) => a + b) >= MAX_LOOSE_PAST * spill.all) return null;
   const { at, medianColour, sides } = framePaper(q, rgba, w, h);
