@@ -136,7 +136,8 @@ function Root() {
     return guarded(async () => {
       const { granted, canAskAgain } = await Camera.requestCameraPermissionsAsync();
       if (granted) setOnCapturedPages(() => onPages);
-      else if (!canAskAgain) askForSettings('Camera access needed', 'Allow camera access in Settings to scan.');
+      else if (canAskAgain) Alert.alert('Camera access needed', 'Allow camera access to scan.');
+      else askForSettings('Camera access needed', 'Allow camera access in Settings to scan.');
     }, 'Scan failed');
   }
 
