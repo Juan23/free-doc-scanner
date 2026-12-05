@@ -67,6 +67,7 @@ function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingPage, setSavingPage] = useState('');
   const [message, setMessage] = useState('');
   const [onCapturedPages, setOnCapturedPages] = useState<((pages: string[]) => Promise<void>) | null>(null);
   // Pages picked in Select mode, or null outside it.
@@ -87,10 +88,10 @@ function Root() {
   }, []);
 
   useEffect(() => {
-    if (!open) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // Still consumes the event while busy, so Android back never falls through to closing the app.
       if (inFlight.current) return true;
+      if (!open) return false;
       if (picked) setPicked(null);
       else setOpen(null);
       return true;
@@ -118,6 +119,7 @@ function Root() {
       Alert.alert(errorTitle, errorText(e));
     } finally {
       inFlight.current = false;
+      setSavingPage('');
       setBusy(false);
     }
     return false;
@@ -155,9 +157,11 @@ function Root() {
     }
   }
 
+  const showSavingPage = (page: number, total: number) => setSavingPage(`Saving page ${page} of ${total}`);
+
   // Runs once the pages are stored, so a crash mid-way can't lose them. New pages are the scan's last.
   async function finishNewest(scan: Scan, count: number) {
-    await cleanPages(scan.pages.slice(-count), defaultFilter());
+    await cleanPages(scan.pages.slice(-count), defaultFilter(), showSavingPage);
   }
 
   const scanNew = () =>
@@ -209,7 +213,7 @@ function Root() {
     setMessage('');
     guarded(async () => {
       if (kind === 'pdf') {
-        if ((await savePdf(pages, scan.name)) === 'saved') showToast('PDF saved');
+        if ((await savePdf(pages, scan.name, showSavingPage)) === 'saved') showToast('PDF saved');
       } else if ((await saveJpegs(pages, scan.name)) === 'saved') {
         showToast('JPEGs saved to Photos');
       } else {
@@ -268,6 +272,14 @@ function Root() {
           onScan={scanNew}
           onOpen={(s) => { setMessage(''); setPicked(null); setOpen(s); }}
         />
+      )}
+      {savingPage !== '' && (
+        <View style={[StyleSheet.absoluteFill, styles.backdrop, styles.savingOverlay]}>
+          <View style={styles.savingCard}>
+            <ActivityIndicator color={C.accent} />
+            <Text style={styles.savingText}>{savingPage}</Text>
+          </View>
+        </View>
       )}
       <StatusBar style={onCapturedPages ? 'light' : 'dark'} />
     </View>
@@ -1471,6 +1483,9 @@ function Toast({ message, style }: { message: string; style?: StyleProp<ViewStyl
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: '#fff' },
+  savingOverlay: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  savingCard: { alignItems: 'center', gap: 12, padding: 20, borderRadius: 16, backgroundColor: '#fff' },
+  savingText: { color: C.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },
   disabled: { opacity: 0.4 },
   homeHeader: { paddingHorizontal: 20, paddingBottom: 12 },
   homeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', letterSpacing: -0.5, color: C.text },
