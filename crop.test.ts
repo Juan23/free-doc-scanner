@@ -760,6 +760,25 @@ it('trims a wider strip of desk along a whole side', async () => {
   image.dispose();
 }, 30000);
 
+it('trims a thin strip of desk along half of one side without cutting past 8 px', async () => {
+  const corners: Quad = [
+    { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
+  ];
+  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+    paint.setColor(Skia.Color('white'));
+    canvas.drawRect(Skia.XYWHRect(103, 100, 697, 500), paint);
+    canvas.drawRect(Skia.XYWHRect(100, 600, 700, 500), paint);
+  }));
+
+  await cropPage('file:///cache/photo.jpg', corners, 'file:///cache/page.jpg');
+
+  const page = mockFiles.get('file:///cache/page.jpg')!;
+  const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(page))!;
+  expect(Math.min(...pixel(page, 0, 250))).toBeGreaterThan(235);
+  expect(image.width()).toBeGreaterThanOrEqual(692);
+  image.dispose();
+}, 30000);
+
 it('rejects a photo it cannot read', async () => {
   mockFiles.set('file:///cache/photo.jpg', new Uint8Array([1, 2, 3]));
 
