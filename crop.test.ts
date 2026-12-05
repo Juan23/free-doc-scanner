@@ -4,7 +4,7 @@
 /// <reference types="jest" />
 import { BlurStyle, ImageFormat, Skia, type SkCanvas, type SkPaint } from '@shopify/react-native-skia';
 
-import { cropPage, findPage, isConvex, pageAspect, type Quad } from './crop';
+import { cropPage, findPage, isConvex, pageAspect, reviewPhoto, type Quad } from './crop';
 import * as scansModule from './scans';
 import * as uprightModule from './upright';
 
@@ -34,6 +34,35 @@ jest.mock('expo-file-system', () => {
 });
 
 beforeEach(() => mockFiles.clear());
+
+const docunet = process.env.DOCUNET;
+(docunet ? it : it.skip)('reviews and saves each photo with one decode and the same page bytes as cropPage', async () => {
+  const { readFileSync } = jest.requireActual<{ readFileSync(path: string): Uint8Array }>('fs');
+  const { join } = jest.requireActual<{ join(...parts: string[]): string }>('path');
+  for (const name of ['11_2.jpg', '14_1.jpg', '10_1.jpg']) {
+    const uri = `file:///cache/${name}`;
+    mockFiles.set(uri, new Uint8Array(readFileSync(join(docunet!, name))));
+    const expected = 'file:///expected/p1.jpg';
+    const actual = 'file:///actual/p1.jpg';
+    await cropPage(uri, (await findPage(uri)).corners, expected);
+
+    const decode = jest.spyOn(Skia.Image, 'MakeImageFromEncoded');
+    try {
+      const photo = await reviewPhoto(uri);
+      try {
+        await photo.crop(photo.corners, actual);
+      } finally {
+        photo.dispose();
+      }
+      expect(decode).toHaveBeenCalledTimes(1);
+    } finally {
+      decode.mockRestore();
+    }
+
+    expect(mockFiles.get(actual)).toEqual(mockFiles.get(expected));
+    mockFiles.clear();
+  }
+}, 60000);
 
 const W = 900;
 const H = 1200;
