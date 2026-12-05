@@ -15,9 +15,9 @@ const BLOCK = 8;
 
 /**
  * Which pixels of a small copy of the page, `long` px on its long side, are ink: clearly darker than
- * the paper around them. Only the middle `part` of the page's width and height is copied.
+ * the paper around them. The copy spans `part` of each side and defaults to the centre.
  */
-function findInk(image: SkImage, long: number, part = 1): { ink: Uint8Array; w: number; h: number } {
+function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY = 0.5): { ink: Uint8Array; w: number; h: number } {
   const width = image.width();
   const height = image.height();
   const scale = Math.min(1, long / Math.max(width, height));
@@ -25,7 +25,7 @@ function findInk(image: SkImage, long: number, part = 1): { ink: Uint8Array; w: 
   const h = Math.max(1, Math.round(height * scale * part));
   const surface = Skia.Surface.Make(w, h);
   if (!surface) throw new Error('no surface');
-  const matrix = Skia.Matrix().scale(scale, scale).translate((-width * (1 - part)) / 2, (-height * (1 - part)) / 2);
+  const matrix = Skia.Matrix().scale(scale, scale).translate(-width * (1 - part) * offsetX, -height * (1 - part) * offsetY);
   const paint = Skia.Paint();
   // Bilinear alone skips pixels when shrinking over 2.5 times; one mipmap level costs a fifth of blending two.
   const mip = scale < BILINEAR_MIN_SCALE ? MipmapMode.Nearest : MipmapMode.None;
@@ -368,17 +368,42 @@ function failedStopGates(a: Reading, b: Reading): string[] {
   return gates.filter(([, holds]) => !holds).map(([name]) => name);
 }
 
+function decided(reading: ReturnType<typeof readInk>): boolean {
+  return reading.turns !== 0 || !reading.failedAsIs.length || !reading.failedStopAsIs.length;
+}
+
+function hasStrokeHint(reading: Reading): boolean {
+  return !reading.script && reading.perLine >= SURE_PER_LINE && Math.abs(reading.lean) <= MAX_LEAN
+    && Math.abs(reading.deviations) >= 1.5 && reading.stops >= 1;
+}
+
 /** `turns` (clockwise quarter turns to stand the text upright) is 0 also when unsure: no clear text, or no clear up. */
 export function readUpright(image: SkImage) {
   const whole = readInk(findInk(image, SMALL_LONG_SIDE));
-  const sure = whole.turns || !whole.failedAsIs.length || !whole.failedStopAsIs.length;
   // Held back by another script's marks alone, the page is not looked at again: its middle may hold too few of them.
   const heldByScriptOnly = [whole.failedAsIs, whole.failedTurned, whole.failedStopAsIs, whole.failedStopTurned].some(
     (failed) => failed.length === 1 && failed[0] === 'script',
   );
   // A page this small is read at full size already, so a closer look sees nothing new.
   const fullSize = Math.max(image.width(), image.height()) <= SMALL_LONG_SIDE;
-  return sure || heldByScriptOnly || fullSize ? whole : readInk(findInk(image, CLOSE_LONG_SIDE, CLOSE_PART));
+  if (decided(whole) || heldByScriptOnly || fullSize) return whole;
+
+  const close = readInk(findInk(image, CLOSE_LONG_SIDE, CLOSE_PART));
+  if (decided(close)) return close;
+  const hints = [close.asIs, close.turned].map((reading, axis) =>
+    hasStrokeHint(reading) ? axis + (reading.deviations < 0 ? 2 : 0) : undefined,
+  );
+  if (!hints.some((turn) => turn !== undefined && turn !== 0)) return close;
+
+  // A block of text among photos can have enough punctuation to settle a weak reading of the middle.
+  let quadrant: ReturnType<typeof readInk> | undefined;
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const reading = readInk(findInk(image, CLOSE_LONG_SIDE, CLOSE_PART, x, y));
+    if (!decided(reading)) continue;
+    if (quadrant && quadrant.turns !== reading.turns) return close;
+    quadrant = reading;
+  }
+  return quadrant?.turns && hints.includes(quadrant.turns) ? quadrant : close;
 }
 
 function readInk({ ink, w, h }: { ink: Uint8Array; w: number; h: number }) {
