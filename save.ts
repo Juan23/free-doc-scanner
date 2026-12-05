@@ -79,6 +79,7 @@ export async function savePdf(pages: string[], name: string): Promise<'saved' | 
     if (/cancel/i.test(`${code} ${message}`)) return 'cancelled';
     throw e;
   }
+  const bytes = await buildPdf(pages);
   let fileName = `${name}.pdf`;
   // Android's SAF provider renames a taken name itself; iOS would fail or overwrite.
   for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
@@ -87,7 +88,7 @@ export async function savePdf(pages: string[], name: string): Promise<'saved' | 
   const out = dir.createFile(fileName, 'application/pdf');
   try {
     // SAF content:// files can't be opened read-write, so write the bytes in one go.
-    await out.write(await buildPdf(pages));
+    await out.write(bytes);
   } catch (e) {
     try {
       out.delete();
