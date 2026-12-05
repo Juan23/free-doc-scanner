@@ -481,13 +481,13 @@ function Detail(props: {
     ...(!picked ? [{ key: 'add' }] : []),
   ];
   const disabled = busy && styles.disabled;
-  const releasePreviews = () => {
+  const closeFilterPanel = () => {
     setTapped(null);
     showStrengths(false);
   };
   const closeSheet = () => {
     setSheetOpen(false);
-    releasePreviews();
+    closeFilterPanel();
   };
   const saveFromSheet = (kind: 'pdf' | 'jpeg') => {
     setSheetOpen(false);
@@ -499,7 +499,7 @@ function Detail(props: {
   const closeEditor = () => {
     setEditorIndex(null);
     setHolding(false);
-    releasePreviews();
+    closeFilterPanel();
   };
   return (
     <View style={[styles.flex, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>

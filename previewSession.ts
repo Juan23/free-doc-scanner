@@ -41,7 +41,6 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
     run = null;
   };
   const hide = () => {
-    noWarm = true;
     stopAll();
     events.clear();
   };
@@ -59,7 +58,10 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
       run.warm(filter);
     },
     hide,
-    swipe: hide,
+    swipe() {
+      noWarm = true;
+      hide();
+    },
     // Only the first lift stores while catching up; `apply` returns false when turned away or failed.
     async store(filter: Filter, apply: (filter: Filter) => unknown, options?: { keep: Keep }) {
       if (storing) return;
@@ -80,11 +82,7 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
         finishingRun = null;
         keep = options?.keep ?? null;
         awaiting = keep && stillShown ? 'subject' : null;
-        // Not hide(): the slider stays open, so a warm-up must still follow.
-        if ((await apply(filter)) === false) {
-          stopAll();
-          events.clear();
-        }
+        if ((await apply(filter)) === false) hide();
       } finally {
         if (finishNeeded) events.finishing(false);
         storing = false;
@@ -93,8 +91,7 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
     subjectChanged() {
       noWarm = false;
       if (awaiting !== 'subject') {
-        stopAll();
-        events.clear();
+        hide();
         failed = false;
         return;
       }

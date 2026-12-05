@@ -283,22 +283,10 @@ it('does not hand a run that stopped by itself to the store', async () => {
   expect(runs[0].finished).toEqual([]);
 });
 
-it('hiding (such as a slider release at an unchanged strength) does not start a warm-up', () => {
+it('warms a fresh run after a hide, such as a slider release at an unchanged strength', () => {
   const { session, runs, start } = setup();
   session.preview(filter(1), start);
   session.hide();
   session.warm(filter(1), start);
-  expect(runs.length).toBe(1);
-});
-
-it('warms a fresh run after a store that was turned away, as the slider stays open', async () => {
-  const { session, runs, start } = setup();
-  session.preview(filter(1), start);
-  const stored = session.store(filter(1), async () => false);
-  runs[0].endFinish();
-  await stored;
-
-  session.warm(filter(1), start);
-
   expect(runs.length).toBe(2);
 });

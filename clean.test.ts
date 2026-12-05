@@ -46,12 +46,6 @@ jest.mock('expo-file-system', () => {
     get exists() {
       return mockFiles.has(this.uri);
     }
-    get size() {
-      return mockFiles.get(this.uri)?.byteLength ?? 0;
-    }
-    get lastModified() {
-      return mockMtimes.get(this.uri) ?? null;
-    }
     info() {
       const b = mockFiles.get(this.uri);
       if (!b) return { exists: false };
@@ -798,7 +792,7 @@ it('re-analyses a page after rotatePage so the rotated photo gets its swapped sh
   }
 }, 60000);
 
-it('does not cache an analysis under the key of a photo rewritten while it was read', async () => {
+it('does not cache an analysis under the key of a photo rewritten between the read and the analysis', async () => {
   const photo = photographedPage();
   mockFiles.set(PAGE1, photo);
   const analyses = jest.spyOn(Skia.Image, 'MakeImage');

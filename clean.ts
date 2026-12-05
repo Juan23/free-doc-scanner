@@ -1570,7 +1570,6 @@ function boxBlurRgb(rgba: Uint8Array, w: number, h: number, r: number): [Float32
   const midStart = r < w - 1 ? r : w - 1;
   const midEnd = w - r - 1 > midStart ? w - r - 1 : midStart;
 
-  // Pass 1 rows directly from RGBA.
   for (let y = 0; y < h; y++) {
     const base = y * w;
     const base4 = base * 4;
@@ -1884,7 +1883,6 @@ function extremaFilter(src: Float32Array, w: number, h: number, r: number, isMin
     return res;
   }
 
-  // General van Herk: 2-pass horizontal (no line copy or behind buffer) + 2-pass row-major vertical.
   const k = 2 * r + 1;
   const r2 = 2 * r;
   const totalW = w + r2;
@@ -1987,7 +1985,6 @@ function extremaFilter(src: Float32Array, w: number, h: number, r: number, isMin
     }
   }
 
-  // Row-major vertical van Herk.
   const aheadV = new Float32Array((k - 1) * w);
   const curRow = new Float32Array(w);
   const w4 = w - 3;
