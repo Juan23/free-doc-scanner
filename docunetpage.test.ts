@@ -39,6 +39,8 @@ const DOCUNET_DIR = process.env.DOCUNET;
 const SAME_FRAME = 1;
 // Share of the diagonal a corner may move out while the frame holds the recorded one: the fit can pull a side inside the page.
 const MOVED_OUT = 0.02;
+// Px each corner of a close DocUNet view may differ from the hand-read page corner.
+const CLOSE_CORNER_PX = 85;
 
 // 'right' hugs the page, so it must stay; 'other' is loose or cut, so the whole photo may replace it.
 type RecordedFrame = 'whole' | ['right' | 'other', [number, number][]];
@@ -235,6 +237,6 @@ async function closePhoto(name: string, x: number, y: number, width: number, hei
 (DOCUNET_DIR ? it : it.skip)('frames the shaded header and page in a close DocUNet 26_2 photo', async () => {
   const corners = await closePhoto('26_2.jpg', 413, 235, 2490, 3320);
   const page = [[1120, 1065], [2170, 1170], [2265, 2705], [1125, 2750]];
-  corners.forEach((p, i) => expect(Math.hypot(p.x - page[i][0], p.y - page[i][1])).toBeLessThan(85));
+  corners.forEach((p, i) => expect(Math.hypot(p.x - page[i][0], p.y - page[i][1])).toBeLessThan(CLOSE_CORNER_PX));
   expect(outsideBy(corners, [1585, 1140])).toBeLessThanOrEqual(SAME_FRAME);
 });
