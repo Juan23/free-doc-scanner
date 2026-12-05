@@ -1,0 +1,324 @@
+import { AlphaType, ColorType, FilterMode, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
+
+export type Point = { x: number; y: number };
+type Quad = [Point, Point, Point, Point];
+type Line = { nx: number; ny: number; distance: number };
+const { abs, floor, hypot, max, min, round } = Math;
+
+function median(values: number[]): number {
+  return values.sort((a, b) => a - b)[values.length >> 1];
+}
+
+function otsu(histogram: Uint32Array, first = 0): number {
+  const levels = histogram.subarray(first);
+  const count = levels.reduce((n, frequency) => n + frequency, 0);
+  const total = levels.reduce((sum, frequency, level) => sum + level * frequency, 0);
+  let best = 0;
+  let threshold = levels.length - 1;
+  let below = 0;
+  let sum = 0;
+  for (let level = 0; level < levels.length - 1; level++) {
+    below += levels[level];
+    sum += level * levels[level];
+    if (!below || below === count) continue;
+    const separation = (sum * count - total * below) ** 2 / (below * (count - below));
+    if (separation > best) {
+      best = separation;
+      threshold = level;
+    }
+  }
+  return first + threshold;
+}
+
+function edgeRegions(luma: Uint8Array, width: number, height: number): Uint8Array {
+  const regions = new Uint8Array(luma.length).fill(1);
+  const dilated = new Uint8Array(luma.length);
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1, i = y * width + 1; x < width - 1; x++, i++) {
+      const top = i - width;
+      const bottom = i + width;
+      const dx = luma[top + 1] - luma[top - 1] + 2 * (luma[i + 1] - luma[i - 1]) + luma[bottom + 1] - luma[bottom - 1];
+      const dy = luma[bottom - 1] + 2 * luma[bottom] + luma[bottom + 1] - luma[top - 1] - 2 * luma[top] - luma[top + 1];
+      if (dx * dx + dy * dy < 40 * 40) continue;
+      for (let row = top; row <= bottom; row += width) dilated.fill(1, row - 1, row + 2);
+    }
+  }
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1, i = y * width + 1; x < width - 1; x++, i++) {
+      const closed =
+        dilated[i - width - 1] & dilated[i - width] & dilated[i - width + 1] &
+        dilated[i - 1] & dilated[i] & dilated[i + 1] &
+        dilated[i + width - 1] & dilated[i + width] & dilated[i + width + 1];
+      regions[i] = 1 - closed;
+    }
+  }
+  return regions;
+}
+
+function cross(a: Point, b: Point, c: Point): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+function convexHull(points: Point[]): Point[] {
+  points.sort((a, b) => a.x - b.x || a.y - b.y);
+  function chain(ordered: Point[]): Point[] {
+    const result: Point[] = [];
+    for (const point of ordered) {
+      while (result.length > 1 && cross(result[result.length - 2], result[result.length - 1], point) <= 0) result.pop();
+      result.push(point);
+    }
+    return result.slice(0, -1);
+  }
+  return chain(points).concat(chain(points.reverse()));
+}
+
+function largestQuad(hull: Point[]): Quad | undefined {
+  let quad: Quad | undefined;
+  let best = 0;
+  const n = hull.length;
+  // Each diagonal splits the quad into two triangles whose areas can be maximized independently.
+  for (let a = 0; a < n - 3; a++) {
+    let b = a + 1;
+    let d = a + 3;
+    for (let c = a + 2; c < n - 1; c++) {
+      while (b + 1 < c && cross(hull[a], hull[b + 1], hull[c]) >= cross(hull[a], hull[b], hull[c])) b++;
+      d = max(d, c + 1);
+      while (d + 1 < n && cross(hull[a], hull[c], hull[d + 1]) >= cross(hull[a], hull[c], hull[d])) d++;
+      const area = cross(hull[a], hull[b], hull[c]) + cross(hull[a], hull[c], hull[d]);
+      if (area > best) {
+        best = area;
+        quad = [hull[a], hull[b], hull[c], hull[d]];
+      }
+    }
+  }
+  const hullArea = hull.slice(1).reduce((area, point, i) => area + cross(hull[0], hull[i], point), 0);
+  return best >= 0.78 * hullArea ? quad : undefined;
+}
+
+function strongestSide(a: Point, b: Point, luma: Uint8Array, width: number, height: number): Line | undefined {
+  const { nx, ny, distance } = sideLine(a, b);
+  let best = 0;
+  let line: Line | undefined;
+  for (let offset = -5; offset <= 5; offset++) {
+    let score = 0;
+    let supported = 0;
+    for (let step = 1; step <= 24; step++) {
+      const t = step / 25;
+      const x = a.x + (b.x - a.x) * t + nx * offset;
+      const y = a.y + (b.y - a.y) * t + ny * offset;
+      if (x < 2 || x >= width - 2 || y < 2 || y >= height - 2) continue;
+      const inside = round(y + 1.5 * ny) * width + round(x + 1.5 * nx);
+      const outside = round(y - 1.5 * ny) * width + round(x - 1.5 * nx);
+      const contrast = abs(luma[inside] - luma[outside]);
+      if (contrast >= 10) supported++;
+      score += min(contrast, 32);
+    }
+    if (supported >= 13 && score > best) {
+      best = score;
+      line = { nx, ny, distance: distance + offset };
+    }
+  }
+  return line;
+}
+
+function sideLine(a: Point, b: Point): Line {
+  const length = hypot(b.x - a.x, b.y - a.y);
+  const nx = (a.y - b.y) / length;
+  const ny = (b.x - a.x) / length;
+  return { nx, ny, distance: nx * a.x + ny * a.y };
+}
+
+function fitSide(a: Point, b: Point, left: Int32Array, right: Int32Array): Line {
+  const { nx, ny, distance } = sideLine(a, b);
+  const length = hypot(b.x - a.x, b.y - a.y);
+  const samples: [number, number][] = [];
+  for (let step = 2; step <= 22; step++) {
+    const t = step / 24;
+    const x = a.x + (b.x - a.x) * t;
+    const y = a.y + (b.y - a.y) * t;
+    for (let offset = -30; offset <= 30; offset++) {
+      const row = floor(y + ny * offset);
+      const col = floor(x + nx * offset);
+      if (row < 0 || row >= right.length || col < left[row] || col > right[row]) continue;
+      samples.push([length * t, offset]);
+      break;
+    }
+  }
+  const slopes: number[] = [];
+  for (let i = 0; i < samples.length; i++) {
+    for (let j = i + 1; j < samples.length; j++) {
+      slopes.push((samples[j][1] - samples[i][1]) / (samples[j][0] - samples[i][0]));
+    }
+  }
+  if (!slopes.length) return { nx, ny, distance };
+  const slope = median(slopes);
+  // Fit toward the outside so the crop keeps the paper along slightly curved edges.
+  const offsets = samples.map(([along, offset]) => offset - slope * along).sort((x, y) => x - y);
+  const x = nx - slope * ny;
+  const y = ny + slope * nx;
+  return { nx: x, ny: y, distance: x * a.x + y * a.y + offsets[floor(0.15 * offsets.length)] };
+}
+
+function refine(quad: Quad, luma: Uint8Array, width: number, height: number, left: Int32Array, right: Int32Array): Quad | undefined {
+  const lines = quad.map((point, i) => strongestSide(point, quad[(i + 1) % 4], luma, width, height));
+  const supported = lines.filter(Boolean).length;
+  if (!supported) return;
+  const sides = lines.map((line, i) => {
+    const a = quad[i];
+    const b = quad[(i + 1) % 4];
+    return line ?? (supported === 1 ? fitSide(a, b, left, right) : sideLine(a, b));
+  });
+  const corners: Point[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = sides[(i + 3) % 4];
+    const b = sides[i];
+    const determinant = a.nx * b.ny - a.ny * b.nx;
+    if (determinant <= 0) return;
+    const x = (a.distance * b.ny - b.distance * a.ny) / determinant;
+    const y = (a.nx * b.distance - b.nx * a.distance) / determinant;
+    if (x < -3 || x > width + 3 || y < -3 || y > height + 3) return;
+    corners.push({ x: min(width, max(0, x)), y: min(height, max(0, y)) });
+  }
+  return [corners[0], corners[1], corners[2], corners[3]];
+}
+
+function quadArea(quad: Quad): number {
+  return (cross(quad[0], quad[1], quad[2]) + cross(quad[0], quad[2], quad[3])) / 2;
+}
+
+function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: number, runs: Int32Array): Quad | undefined {
+  const neighbors = [-width, width];
+  const minimumArea = 0.15 * mask.length;
+  // Print and edge pixels leave holes, so measure the final area on the fitted quad.
+  let bestSize = minimumArea / 2;
+  let best: Quad | undefined;
+  let tail = 0;
+  let size = 0;
+  let touchesBorder = false;
+  function enqueueRun(index: number) {
+    const row = index - index % width;
+    let first = index;
+    let last = index;
+    while (first > row && mask[first - 1]) first--;
+    while (last < row + width - 1 && mask[last + 1]) last++;
+    mask.fill(0, first, last + 1);
+    runs[tail++] = first;
+    runs[tail++] = last;
+    size += last - first + 1;
+    if (first === row || last === row + width - 1 || row === 0 || row === mask.length - width) touchesBorder = true;
+    return last;
+  }
+  for (let start = 0; start < mask.length; start++) {
+    if (!mask[start]) continue;
+    tail = 0;
+    size = 0;
+    touchesBorder = false;
+    enqueueRun(start);
+    for (let read = 0; read < tail; read += 2) {
+      for (const offset of neighbors) {
+        const first = runs[read] + offset;
+        const last = runs[read + 1] + offset;
+        if (first < 0 || last >= mask.length) continue;
+        for (let i = first; i <= last; i++) {
+          if (mask[i]) i = enqueueRun(i);
+        }
+      }
+    }
+    if (touchesBorder || size < bestSize) continue;
+
+    // Only the leftmost and rightmost pixel of each row can lie on the hull.
+    const left = new Int32Array(height).fill(width);
+    const right = new Int32Array(height).fill(-1);
+    for (let i = 0; i < tail; i += 2) {
+      const y = (runs[i] / width) | 0;
+      left[y] = min(left[y], runs[i] % width);
+      right[y] = max(right[y], runs[i + 1] % width);
+    }
+    const points: Point[] = [];
+    for (let y = 0; y < height; y++) {
+      if (right[y] < 0) continue;
+      points.push({ x: left[y] + 0.5, y: y + 0.5 });
+      if (right[y] > left[y]) points.push({ x: right[y] + 0.5, y: y + 0.5 });
+    }
+    const quad = largestQuad(convexHull(points));
+    if (!quad || size < 0.35 * quadArea(quad)) continue;
+    const page = refine(quad, luma, width, height, left, right);
+    if (page && quadArea(page) >= minimumArea) {
+      best = page;
+      bestSize = size;
+    }
+  }
+  return best;
+}
+
+export function findPageCore(image: SkImage): { corners: Quad } {
+  const w = image.width();
+  const h = image.height();
+  const whole: Quad = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+  const scale = min(1, 300 / max(w, h));
+  const width = round(w * scale);
+  const height = round(h * scale);
+  if (width < 5 || height < 5) return { corners: whole };
+
+  const surface = Skia.Surface.Make(width, height);
+  if (!surface) return { corners: whole };
+  const canvas = surface.getCanvas();
+  canvas.drawImageRectOptions(image, Skia.XYWHRect(0, 0, w, h), Skia.XYWHRect(0, 0, width, height), FilterMode.Linear, MipmapMode.None);
+  const rgba = canvas.readPixels(0, 0, { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul });
+  surface.dispose();
+  if (!rgba) return { corners: whole };
+
+  const luma = new Uint8Array(width * height);
+  const paper = new Uint8Array(luma.length);
+  const distance = new Uint8Array(luma.length);
+  const histogram = new Uint32Array(256);
+  const distances = new Uint32Array(256);
+  const edgeLuma: number[] = [];
+  const edgeChroma: number[] = [];
+  for (let y = 0, i = 0, p = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i++, p += 4) {
+      const r = rgba[p];
+      const g = rgba[p + 1];
+      const b = rgba[p + 2];
+      const value = (54 * r + 183 * g + 19 * b) >> 8;
+      luma[i] = value;
+      histogram[value]++;
+      if (max(r, g, b) - min(r, g, b) <= 80) paper[i] = value;
+      if (!x || x === width - 1 || !y || y === height - 1) {
+        edgeLuma.push(value);
+        edgeChroma.push(r - b);
+      }
+    }
+  }
+  const backgroundLuma = median(edgeLuma);
+  const backgroundChroma = median(edgeChroma);
+  for (let i = 0, p = 0; i < distance.length; i++, p += 4) {
+    const value = min(255, (abs(luma[i] - backgroundLuma) >> 1) + 2 * abs(rgba[p] - rgba[p + 2] - backgroundChroma));
+    distance[i] = value;
+    distances[value]++;
+  }
+  const mask = new Uint8Array(luma.length);
+  // Each row can start at most one run for every two pixels, rounded up.
+  const runs = new Int32Array((width + width % 2) * height);
+  function segmentedPage(values: Uint8Array, threshold: number) {
+    for (let i = 0; i < values.length; i++) mask[i] = values[i] > threshold ? 1 : 0;
+    return largestPage(mask, luma, width, height, runs);
+  }
+  const threshold = otsu(histogram);
+  const bright = segmentedPage(paper, threshold);
+  const distinct = segmentedPage(distance, otsu(distances));
+  const page = distinct && (!bright || quadArea(distinct) > 1.07 * quadArea(bright)) ? distinct
+    : bright ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
+      largestPage(edgeRegions(luma, width, height), luma, width, height, runs);
+  if (!page) return { corners: whole };
+
+  let start = 0;
+  for (let i = 1; i < 4; i++) {
+    if (page[i].x + page[i].y < page[start].x + page[start].y) start = i;
+  }
+  const full = (i: number) => {
+    const { x, y } = page[(start + i) % 4];
+    return { x: x * w / width, y: y * h / height };
+  };
+  return { corners: [full(0), full(1), full(2), full(3)] };
+}
