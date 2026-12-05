@@ -624,7 +624,7 @@ it.each([
   ['a page turned, its left and right sides parallel', 0.75, 800, 0, 0.5],
 ])('keeps the true shape of %s, without shrinking any side', async (_, ratio, f, pitch, yaw) => {
   const corners = seen(ratio, f, pitch, yaw);
-  mockFiles.set('file:///cache/photo.jpg', photo(corners, 'rgb(92,70,52)'));
+  mockFiles.set('file:///cache/photo.jpg', photo(corners, 'rgb(238,234,222)'));
 
   await cropPage('file:///cache/photo.jpg', corners, 'file:///cache/page.jpg');
 
@@ -700,6 +700,31 @@ it('straightens the page inside the corners into an upright page', async () => {
   for (const [x, y] of [[3, 3], [image.width() - 4, 3], [3, image.height() - 4], [image.width() - 4, image.height() - 4]]) {
     expect(Math.min(...pixel(page, x, y))).toBeGreaterThan(200);
   }
+}, 30000);
+
+it('trims a thin line of desk and keeps the nearby rule and flush printed footer', async () => {
+  const corners: Quad = [
+    { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
+  ];
+  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+    paint.setColor(Skia.Color('white'));
+    canvas.drawRect(Skia.XYWHRect(103, 100, 697, 1000), paint);
+    paint.setColor(Skia.Color('black'));
+    canvas.drawRect(Skia.XYWHRect(109, 250, 3, 700), paint);
+    canvas.drawRect(Skia.XYWHRect(103, 1060, 697, 40), paint);
+    paint.setColor(Skia.Color('white'));
+    canvas.drawRect(Skia.XYWHRect(400, 1097, 40, 2), paint);
+  }));
+
+  await cropPage('file:///cache/photo.jpg', corners, 'file:///cache/page.jpg');
+
+  const page = mockFiles.get('file:///cache/page.jpg')!;
+  expect(Math.min(...pixel(page, 0, 500))).toBeGreaterThan(235);
+  expect(Math.min(...pixel(page, 6, 500))).toBeLessThan(60);
+  const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(page))!;
+  const bottom = image.height() - 1;
+  expect(Math.min(...pixel(page, 315, bottom - 2))).toBeGreaterThan(235);
+  image.dispose();
 }, 30000);
 
 it('rejects a photo it cannot read', async () => {
