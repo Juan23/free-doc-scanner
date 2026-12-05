@@ -23,14 +23,17 @@ const MAX_DPI = 250;
 const SHRINK_MARGIN = 1.05;
 const POINTS_PER_INCH = 72;
 
+type PageProgress = (page: number, total: number) => void;
+
 /**
  * One PDF page per page JPEG, in order: A4 turned to the image's shape, the image centred. An image
  * over twice as tall as wide (a receipt) gets A4's width on a taller page, so its text is not shrunk.
  */
-export async function buildPdf(pages: string[]): Promise<Uint8Array> {
+export async function buildPdf(pages: string[], onPage?: PageProgress): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   // shortcut: holds every embedded page in memory until save, fine for typical scans; stream pages if 50+ page scans crash
-  for (const uri of pages) {
+  for (const [i, uri] of pages.entries()) {
+    onPage?.(i + 1, pages.length);
     await new Promise((r) => setTimeout(r, 0));
     let bytes: Uint8Array = await new File(uri).bytes();
     const { width: w, height: h } = await JpegEmbedder.for(bytes);
@@ -68,7 +71,7 @@ function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
 }
 
 /** Asks the user for a folder and writes the pages there as `<name>.pdf`, never overwriting. */
-export async function savePdf(pages: string[], name: string): Promise<'saved' | 'cancelled'> {
+export async function savePdf(pages: string[], name: string, onPage?: PageProgress): Promise<'saved' | 'cancelled'> {
   let dir: Directory;
   try {
     dir = await Directory.pickDirectoryAsync();
@@ -79,6 +82,7 @@ export async function savePdf(pages: string[], name: string): Promise<'saved' | 
     if (/cancel/i.test(`${code} ${message}`)) return 'cancelled';
     throw e;
   }
+  const bytes = await buildPdf(pages, onPage);
   let fileName = `${name}.pdf`;
   // Android's SAF provider renames a taken name itself; iOS would fail or overwrite.
   for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
@@ -87,7 +91,7 @@ export async function savePdf(pages: string[], name: string): Promise<'saved' | 
   const out = dir.createFile(fileName, 'application/pdf');
   try {
     // SAF content:// files can't be opened read-write, so write the bytes in one go.
-    await out.write(await buildPdf(pages));
+    await out.write(bytes);
   } catch (e) {
     try {
       out.delete();

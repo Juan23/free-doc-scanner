@@ -489,6 +489,46 @@ it('reads a page sure to be upright only once', () => {
   copies.mockRestore();
 }, 30000);
 
+// A sure quadrant reading 0 or a turn outside the middle's hints rules out turning, so remaining quadrants are skipped.
+it.each([0, 1])('stops reading quadrants as soon as one is sure of %i turns (not a turn hinted by the middle)', (quadrantTurn) => {
+  const size = 3024;
+  letterSurface ??= CanvasKit.MakeSurface(size, size);
+  const canvas = letterSurface.getCanvas();
+  canvas.clear(CanvasKit.Color(236, 230, 214));
+  const ink = new CanvasKit.Paint();
+  ink.setColor(CanvasKit.Color(30, 30, 40));
+  ink.setAntiAlias(true);
+  const face = CanvasKit.Typeface.GetDefault();
+  const font = new CanvasKit.Font(face, 22);
+  canvas.save();
+  canvas.translate(400, 400);
+  canvas.rotate(quadrantTurn * 90, 0, 0);
+  canvas.translate(-400, -400);
+  for (let i = 0, y = 120; y < 700; i++, y += 35) {
+    canvas.drawText(LARGE_LINES[i % LARGE_LINES.length], 100, y, ink, font);
+  }
+  canvas.restore();
+  canvas.save();
+  canvas.translate(size / 2, size / 2);
+  canvas.rotate(180, 0, 0);
+  canvas.translate(-size / 2, -size / 2);
+  for (let i = 0; i < 4; i++) {
+    canvas.drawText(LARGE_LINES[i], 900, 1450 + i * 35, ink, font);
+  }
+  canvas.restore();
+  const snapshot = letterSurface.makeImageSnapshot();
+  const bytes = snapshot.encodeToBytes(CanvasKit.ImageFormat.JPEG, 92);
+  for (const o of [snapshot, ink, font, face]) o.delete();
+  const image = decode(bytes);
+  const copies = jest.spyOn(Skia.Surface, 'Make');
+
+  const reading = readUpright(image);
+
+  expect([reading.turns, copies.mock.calls.length]).toEqual([0, 3]);
+  copies.mockRestore();
+  image.dispose();
+}, 30000);
+
 // At 18 and 22 px the letters are too small to read on the 1000 px copy, as on most phone photos, so
 // the closer look reads them. Sizes 36, 38, 40 and 46 are where a comma's gap before is about a third
 // of the space after it, so those commas must not count against the page. No size may turn an upright page.
