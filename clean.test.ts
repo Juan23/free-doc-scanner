@@ -426,6 +426,20 @@ it('puts back the untouched photo for Original', async () => {
   expect(mockFiles.get(PAGE)).toEqual(photo);
 }, 30000);
 
+it('reports each page once, in order, before cleaning it', async () => {
+  const pages = ['file:///doc/scans/1/p1.jpg', 'file:///doc/scans/1/p2.jpg'];
+  const photo = photographedPage();
+  const filter: Filter = { kind: 'clean', strength: 1 };
+  for (const page of pages) mockFiles.set(page, photo);
+  const progress = jest.fn((page: number, total: number) => [page, total, ...pages.map(pageFilter)]);
+
+  expect(await cleanPages(pages, filter, progress)).toBe(0);
+  expect(progress.mock.results.map(({ value }) => value)).toEqual([
+    [1, 2, null, null],
+    [2, 2, filter, null],
+  ]);
+}, 30000);
+
 it('leaves a page it cannot read as it is, cleans the rest, and counts the failure', async () => {
   const broken = new Uint8Array([1, 2, 3]);
   mockFiles.set('file:///doc/scans/1/p1.jpg', broken);

@@ -4,7 +4,7 @@
 /// <reference types="jest" />
 import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
 import { cropPage, type Quad } from './crop';
-// findPage's corners on main d1e0a42, so a crop.ts change cannot move Clean's scores (#122).
+// findPage's corners on main d1e0a42, so a `findPage` change cannot move Clean's scores (#122).
 import recordedFrames from './inkkeep.frames.json';
 
 // Scores Clean on real photos and fails below FLOORS (DOCUNET=<folder> [CLEAN=<module>] [SHARD=i/n] [OUT=<file>]).

@@ -3045,12 +3045,17 @@ async function storeFiltered(uri: string, key: string | null, image: SkImage, fi
 /**
  * Whitens the paper of stored page JPEGs (shadows, tint, grain, specks) and darkens the ink,
  * replacing each page. Original puts each page's untouched photo back. A page that can't be
- * cleaned stays as it was. Returns how many pages failed.
+ * cleaned stays as it was. Reports each page before cleaning it. Returns how many pages failed.
  */
-export async function cleanPages(pageUris: string[], filter: Filter = NORMAL): Promise<number> {
+export async function cleanPages(
+  pageUris: string[],
+  filter: Filter = NORMAL,
+  onPage?: (page: number, total: number) => void,
+): Promise<number> {
   let failed = 0;
   // One page at a time: each holds full-size bitmaps in memory.
-  for (const uri of pageUris) {
+  for (const [i, uri] of pageUris.entries()) {
+    onPage?.(i + 1, pageUris.length);
     try {
       await yieldToLoop();
       // Before cleaning, so a page whose filter can't be recorded is left as it was.

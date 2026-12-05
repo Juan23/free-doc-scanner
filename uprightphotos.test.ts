@@ -54,9 +54,9 @@ const SCANS_DIR = process.env.SCANS;
 const FIRST = Number(process.env.FIRST ?? 1);
 const LAST = Number(process.env.LAST ?? 15);
 // Upright copies of the 90 turned copies of photos 1_1 to 15_2, and of the 300 of 16_1 to 65_2.
-const MIN_UPRIGHT: Record<string, number> = { '1-15': 25, '16-65': 139 };
+const MIN_UPRIGHT: Record<string, number> = { '1-15': 26, '16-65': 148 };
 // Upright copies of the 195 turned copies of the 65 flat scans.
-const MIN_SCANS_UPRIGHT = 142;
+const MIN_SCANS_UPRIGHT = 143;
 
 function makeTally(outPath?: string) {
   let upright = 0;
@@ -153,6 +153,8 @@ function makeTally(outPath?: string) {
         const copy = turn ? turnedImage(page, turn) : page;
         const read = uprightModule.readUpright(copy);
         if (turn) copy.dispose();
+        // A quadrant isolates the flyer's text from most of its product photos.
+        if (file === '14.png' && turn === 2) expect(read.turns).toBe(2);
         tally.record(file, turn, read);
       }
       page.dispose();

@@ -27,7 +27,7 @@ import {
 import Slider from '@react-native-community/slider';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cleanPages, defaultFilter, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
-import { cropPage, findPage, isConvex, type FoundPage, type Point, type Quad } from './crop';
+import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
 import { addPages, createScan, deleteScan, heldPhoto, listScans, type Scan } from './scans';
 import { rotatePage } from './upright';
@@ -67,6 +67,7 @@ function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingPage, setSavingPage] = useState('');
   const [message, setMessage] = useState('');
   const [onCapturedPages, setOnCapturedPages] = useState<((pages: string[]) => Promise<void>) | null>(null);
   // Pages picked in Select mode, or null outside it.
@@ -87,10 +88,10 @@ function Root() {
   }, []);
 
   useEffect(() => {
-    if (!open) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       // Still consumes the event while busy, so Android back never falls through to closing the app.
       if (inFlight.current) return true;
+      if (!open) return false;
       if (picked) setPicked(null);
       else setOpen(null);
       return true;
@@ -118,6 +119,7 @@ function Root() {
       Alert.alert(errorTitle, errorText(e));
     } finally {
       inFlight.current = false;
+      setSavingPage('');
       setBusy(false);
     }
     return false;
@@ -136,7 +138,8 @@ function Root() {
     return guarded(async () => {
       const { granted, canAskAgain } = await Camera.requestCameraPermissionsAsync();
       if (granted) setOnCapturedPages(() => onPages);
-      else if (!canAskAgain) askForSettings('Camera access needed', 'Allow camera access in Settings to scan.');
+      else if (canAskAgain) Alert.alert('Camera access needed', 'Allow camera access to scan.');
+      else askForSettings('Camera access needed', 'Allow camera access in Settings to scan.');
     }, 'Scan failed');
   }
 
@@ -154,9 +157,11 @@ function Root() {
     }
   }
 
+  const showSavingPage = (page: number, total: number) => setSavingPage(`Saving page ${page} of ${total}`);
+
   // Runs once the pages are stored, so a crash mid-way can't lose them. New pages are the scan's last.
   async function finishNewest(scan: Scan, count: number) {
-    await cleanPages(scan.pages.slice(-count), defaultFilter());
+    await cleanPages(scan.pages.slice(-count), defaultFilter(), showSavingPage);
   }
 
   const scanNew = () =>
@@ -208,7 +213,7 @@ function Root() {
     setMessage('');
     guarded(async () => {
       if (kind === 'pdf') {
-        if ((await savePdf(pages, scan.name)) === 'saved') showToast('PDF saved');
+        if ((await savePdf(pages, scan.name, showSavingPage)) === 'saved') showToast('PDF saved');
       } else if ((await saveJpegs(pages, scan.name)) === 'saved') {
         showToast('JPEGs saved to Photos');
       } else {
@@ -267,6 +272,14 @@ function Root() {
           onScan={scanNew}
           onOpen={(s) => { setMessage(''); setPicked(null); setOpen(s); }}
         />
+      )}
+      {savingPage !== '' && (
+        <View style={[StyleSheet.absoluteFill, styles.backdrop, styles.savingOverlay]}>
+          <View style={styles.savingCard}>
+            <ActivityIndicator color={C.accent} />
+            <Text style={styles.savingText}>{savingPage}</Text>
+          </View>
+        </View>
       )}
       <StatusBar style={onCapturedPages ? 'light' : 'dark'} />
     </View>
@@ -1063,7 +1076,7 @@ function SheetRow(props: { icon: 'pdf' | 'jpeg' | 'filter'; title: string; subti
   );
 }
 
-type Photo = FoundPage & { uri: string };
+type Photo = Awaited<ReturnType<typeof reviewPhoto>> & { uri: string };
 
 const deleteQuietly = (uri: string) => {
   try {
@@ -1106,8 +1119,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
       const picture = await camera.current?.takePictureAsync({ quality: 0.9, shutterSound: false });
       if (!picture) return;
       try {
-        setPhoto({ uri: picture.uri, ...(await findPage(picture.uri)) });
-        setReady(false);
+        setPhoto({ uri: picture.uri, ...(await reviewPhoto(picture.uri)) });
       } catch (e) {
         deleteQuietly(picture.uri);
         throw e;
@@ -1126,7 +1138,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
       const dir = new Directory(Paths.cache, 'DocumentScanner');
       dir.create({ idempotent: true });
       const page = new File(dir, `${Date.now()}.jpg`).uri;
-      await cropPage(photo.uri, photo.corners, page);
+      await photo.crop(photo.corners, page);
       deleteQuietly(photo.uri);
       setPhoto(null);
       setPages([...pages, page]);
@@ -1147,6 +1159,9 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
     ]);
   }
 
+  const disposePhoto = photo?.dispose;
+  useEffect(() => disposePhoto, [disposePhoto]);
+
   // Back undoes one step: the photo first, then the whole scan. Re-added each render to see the latest state.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -1158,52 +1173,50 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
 
   const pad = { paddingTop: insets.top, paddingBottom: bottomPad(insets.bottom) };
   const pageLabel = `Page ${props.pagesBefore + pages.length + 1}`;
-  if (photo) {
-    return (
-      <View style={[styles.corners, pad]}>
-        <View style={styles.cornersBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: working }}
-            disabled={working}
-            onPress={retake}
-            style={[styles.cornersSide, working && styles.disabled]}>
-            <Text style={styles.retakeText} maxFontSizeMultiplier={1.5}>Retake</Text>
-          </Pressable>
-          <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
-          <View style={styles.cornersSide} />
-        </View>
-        <PageEditor photo={photo} onChange={(corners) => setPhoto({ ...photo, corners })} />
-        <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag a corner to the page’s edge</Text>
-        <View style={styles.cornersRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: working }}
-            disabled={working}
-            onPress={() => keep(false)}
-            style={[styles.cornersPill, styles.nextPill, working && styles.disabled]}>
-            <View style={styles.plus}>
-              <View style={[styles.plusBar, styles.plusH, styles.plusWhite]} />
-              <View style={[styles.plusBar, styles.plusV, styles.plusWhite]} />
-            </View>
-            <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Next page</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: working }}
-            disabled={working}
-            onPress={() => keep(true)}
-            style={[styles.cornersPill, styles.donePill, working && styles.disabled]}>
-            <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Done</Text>
-          </Pressable>
-        </View>
+  const review = photo && (
+    <View style={[styles.corners, pad]}>
+      <View style={styles.cornersBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: working }}
+          disabled={working}
+          onPress={retake}
+          style={[styles.cornersSide, working && styles.disabled]}>
+          <Text style={styles.retakeText} maxFontSizeMultiplier={1.5}>Retake</Text>
+        </Pressable>
+        <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
+        <View style={styles.cornersSide} />
       </View>
-    );
-  }
+      <PageEditor photo={photo} onChange={(corners) => setPhoto({ ...photo, corners })} />
+      <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag a corner to the page’s edge</Text>
+      <View style={styles.cornersRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: working }}
+          disabled={working}
+          onPress={() => keep(false)}
+          style={[styles.cornersPill, styles.nextPill, working && styles.disabled]}>
+          <View style={styles.plus}>
+            <View style={[styles.plusBar, styles.plusH, styles.plusWhite]} />
+            <View style={[styles.plusBar, styles.plusV, styles.plusWhite]} />
+          </View>
+          <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Next page</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: working }}
+          disabled={working}
+          onPress={() => keep(true)}
+          style={[styles.cornersPill, styles.donePill, working && styles.disabled]}>
+          <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Done</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
   const last = pages[pages.length - 1];
   const photoWidth = Math.min(viewfinder.width, (viewfinder.height * 3) / 4);
-  return (
-    <View style={styles.capture}>
+  const live = (
+    <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
         {/* Sized to the photo's 4:3 so the preview shows exactly what the shutter takes. */}
         {photoWidth > 0 && (
@@ -1212,7 +1225,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
             style={{ width: photoWidth, height: (photoWidth * 4) / 3 }}
             facing="back"
             ratio="4:3"
-            enableTorch={torch}
+            enableTorch={torch && !photo}
             exposureCompensation={EXPOSURE_BIAS_EV}
             onCameraReady={() => setReady(true)}
           />
@@ -1278,6 +1291,12 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
         </View>
       </View>
     </View>
+  );
+  return (
+    <>
+      {live}
+      {review}
+    </>
   );
 }
 
@@ -1470,6 +1489,9 @@ function Toast({ message, style }: { message: string; style?: StyleProp<ViewStyl
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: '#fff' },
+  savingOverlay: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  savingCard: { alignItems: 'center', gap: 12, padding: 20, borderRadius: 16, backgroundColor: '#fff' },
+  savingText: { color: C.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },
   disabled: { opacity: 0.4 },
   homeHeader: { paddingHorizontal: 20, paddingBottom: 12 },
   homeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', letterSpacing: -0.5, color: C.text },
@@ -1756,7 +1778,7 @@ const styles = StyleSheet.create({
   donePillCam: { height: 48, minWidth: 80, borderRadius: 24, paddingHorizontal: 18, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 16, fontWeight: '600', color: '#fff' },
   cornersPillText: { fontSize: 17, fontWeight: '600', color: '#fff' },
-  corners: { flex: 1, backgroundColor: '#0E0F12' },
+  corners: { ...StyleSheet.absoluteFill, backgroundColor: '#0E0F12' },
   cornersBar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
   cornersSide: { width: 88, minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
   retakeText: { fontSize: 17, color: '#C9CDD4' },
