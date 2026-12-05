@@ -159,14 +159,22 @@ function fitSide(a: Point, b: Point, left: Int32Array, right: Int32Array): Line 
   return { nx: x, ny: y, distance: x * a.x + y * a.y + offsets[floor(0.15 * offsets.length)] };
 }
 
-function refine(quad: Quad, luma: Uint8Array, width: number, height: number, left: Int32Array, right: Int32Array): Quad | undefined {
+function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, height: number, left: Int32Array, right: Int32Array): Quad | undefined {
   const lines = quad.map((point, i) => strongestSide(point, quad[(i + 1) % 4], luma, width, height));
   const supported = lines.filter(Boolean).length;
   if (!supported) return;
   const sides = lines.map((line, i) => {
     const a = quad[i];
     const b = quad[(i + 1) % 4];
-    return line ?? (supported === 1 ? fitSide(a, b, left, right) : sideLine(a, b));
+    // With one confirmed edge, the segmented patch may include the surface under the page.
+    if (supported === 1) return line ?? fitSide(a, b, left, right);
+    const base = sideLine(a, b);
+    const side = line ?? base;
+    const { nx, ny, distance } = side;
+    const halfPixel = (abs(nx) + abs(ny)) / 2;
+    const outer = hull.reduce((d, p) => min(d, nx * p.x + ny * p.y - halfPixel), distance);
+    const limit = 0.03 * quadArea(quad) / hypot(b.x - a.x, b.y - a.y);
+    return { nx, ny, distance: max(min(distance, base.distance) - limit, outer) };
   });
   const corners: Point[] = [];
   for (let i = 0; i < 4; i++) {
@@ -240,9 +248,10 @@ function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: 
       points.push({ x: left[y] + 0.5, y: y + 0.5 });
       if (right[y] > left[y]) points.push({ x: right[y] + 0.5, y: y + 0.5 });
     }
-    const quad = largestQuad(convexHull(points));
+    const hull = convexHull(points);
+    const quad = largestQuad(hull);
     if (!quad || size < 0.35 * quadArea(quad)) continue;
-    const page = refine(quad, luma, width, height, left, right);
+    const page = refine(quad, hull, luma, width, height, left, right);
     if (page && quadArea(page) >= minimumArea) {
       best = page;
       bestSize = size;
@@ -305,11 +314,11 @@ export function findPageCore(image: SkImage): { corners: Quad } {
     return largestPage(mask, luma, width, height, runs);
   }
   const threshold = otsu(histogram);
-  const bright = segmentedPage(paper, threshold);
-  const distinct = segmentedPage(distance, otsu(distances));
-  const page = distinct && (!bright || quadArea(distinct) > 1.07 * quadArea(bright)) ? distinct
-    : bright ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
-      largestPage(edgeRegions(luma, width, height), luma, width, height, runs);
+  const contrast = otsu(distances);
+  for (let i = 0; i < mask.length; i++) mask[i] = paper[i] > threshold || distance[i] > contrast ? 1 : 0;
+  const page = largestPage(mask, luma, width, height, runs) ?? segmentedPage(paper, threshold) ??
+    segmentedPage(distance, contrast) ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
+    largestPage(edgeRegions(luma, width, height), luma, width, height, runs);
   if (!page) return { corners: whole };
 
   let start = 0;

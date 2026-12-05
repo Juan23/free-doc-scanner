@@ -260,7 +260,10 @@ function edgeTrim(canvas: SkCanvas, w: number, h: number, vertical: boolean, far
   // A wider cut needs evidence of a strip of desk nearly the full length of the side.
   if (outside >= 0.85) {
     for (let d = 4; d <= limit; d++) {
-      if (darkAt(d) < 0.04) return d;
+      if (darkAt(d) < 0.04) {
+        // A tilted or curled page can begin before the last of the desk drops away.
+        return dark.findIndex((count) => count < dark[0] - 0.02 * samples);
+      }
     }
   }
   const shallow = darkAt(4);

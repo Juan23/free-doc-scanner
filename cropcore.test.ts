@@ -12,7 +12,7 @@ jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as { CanvasKit?: CanvasKit }).CanvasKit),
 );
 
-function scene(desk: 'black' | 'brown' | 'wood' | 'white', width = 900, height = 1200) {
+function scene(desk: 'black' | 'brown' | 'wood' | 'white' | 'red footer', width = 900, height = 1200) {
   const kit = (globalThis as unknown as { CanvasKit: CanvasKit }).CanvasKit;
   const surface = kit.MakeSurface(width, height)!;
   const canvas = surface.getCanvas();
@@ -20,7 +20,7 @@ function scene(desk: 'black' | 'brown' | 'wood' | 'white', width = 900, height =
   const font = new kit.Font(kit.Typeface.GetDefault(), 23);
   const unit = width / 900;
   canvas.scale(unit, height / 1200);
-  const colors = { black: '#101013', brown: '#97704e', wood: '#a78158', white: '#ffffff' };
+  const colors = { black: '#101013', brown: '#97704e', wood: '#a78158', white: '#ffffff', 'red footer': '#101013' };
   canvas.clear(kit.parseColorString(colors[desk]));
   paint.setAntiAlias(true);
   if (desk === 'black') {
@@ -47,6 +47,10 @@ function scene(desk: 'black' | 'brown' | 'wood' | 'white', width = 900, height =
   paint.setColor(kit.Color(44, 43, 41));
   const text = desk === 'wood' ? 'Coffee       120.00' : 'Your statement is ready. Thank you.';
   for (let y = -halfHeight + 64; y < halfHeight - 30; y += 35) canvas.drawText(text, -halfWidth + 32, y, paint, font);
+  if (desk === 'red footer') {
+    paint.setColor(kit.Color(190, 0, 30));
+    canvas.drawRect(kit.XYWHRect(-halfWidth, halfHeight - 36, 2 * halfWidth, 36), paint);
+  }
   const snapshot = surface.makeImageSnapshot();
   const bytes = snapshot.encodeToBytes(kit.ImageFormat.JPEG, 95)!;
   snapshot.delete();
@@ -85,6 +89,22 @@ it.each(['black', 'brown', 'wood', 'white'] as const)('finds the page on a %s de
   const { image, corners } = scene(desk);
   try {
     expectCorners(image, findPageCore(image).corners, corners);
+  } finally {
+    image.dispose();
+  }
+});
+
+it('includes the red footer of a white page on a dark desk', () => {
+  const { image, corners } = scene('red footer');
+  try {
+    const found = findPageCore(image).corners;
+    expectCorners(image, found, corners);
+    const [right, left] = found.slice(2);
+    const length = Math.hypot(left.x - right.x, left.y - right.y);
+    for (const point of corners.slice(2)) {
+      const outside = ((left.y - right.y) * (point.x - right.x) - (left.x - right.x) * (point.y - right.y)) / length;
+      expect(outside).toBeLessThanOrEqual(image.height() / 300);
+    }
   } finally {
     image.dispose();
   }
