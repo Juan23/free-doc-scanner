@@ -1118,14 +1118,53 @@ function paperCorners(
 /** When no page stands out, the corners are the whole photo's. */
 export async function findPage(uri: string): Promise<FoundPage> {
   const image = await readPage(uri);
+  try {
+    return findPageInImage(image);
+  } finally {
+    image.dispose();
+  }
+}
+
+/** Holds the captured image between finding the corners and saving the adjusted crop. */
+export async function reviewPhoto(uri: string) {
+  const bytes = await new File(uri).bytes();
+  const image = decodePage(bytes);
+  let source: { image: SkImage; bytes: Uint8Array } | undefined = { image, bytes };
+  try {
+    return {
+      ...findPageInImage(image),
+      crop(corners: Quad, dest: string) {
+        const captured = source;
+        source = undefined;
+        // The camera file is still available if a previous save failed.
+        return captured
+          ? writeCrop(captured.image, captured.bytes, corners, dest)
+          : cropPage(uri, corners, dest);
+      },
+      dispose() {
+        source?.image.dispose();
+        source = undefined;
+      },
+    };
+  } catch (error) {
+    image.dispose();
+    throw error;
+  }
+}
+
+function findPageInImage(image: SkImage): FoundPage {
   const width = image.width();
   const height = image.height();
   const scale = Math.min(1, SEARCH_LONG_SIDE / Math.max(width, height));
   const sw = Math.round(width * scale);
   const sh = Math.round(height * scale);
   const small = shrunkCopy(image, sw, sh);
-  const rgba = small.readPixels(0, 0, { width: sw, height: sh, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul }) as Uint8Array | null;
-  for (const o of [image, small]) o.dispose();
+  let rgba: Uint8Array | null;
+  try {
+    rgba = small.readPixels(0, 0, { width: sw, height: sh, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul }) as Uint8Array | null;
+  } finally {
+    small.dispose();
+  }
   if (!rgba) throw new Error('unreadable page');
 
   const clamp = (v: number, max: number) => Math.max(0, Math.min(max, v));
@@ -1210,7 +1249,11 @@ const isWhole = (corners: Quad, width: number, height: number) =>
  */
 export async function cropPage(uri: string, corners: Quad, dest: string): Promise<void> {
   const photo = await new File(uri).bytes();
-  let image: SkImage | undefined = decodePage(photo);
+  await writeCrop(decodePage(photo), photo, corners, dest);
+}
+
+async function writeCrop(decoded: SkImage, photo: Uint8Array, corners: Quad, dest: string): Promise<void> {
+  let image: SkImage | undefined = decoded;
   let page: SkImage | undefined;
   let upright: SkImage | undefined;
   try {

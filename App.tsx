@@ -27,7 +27,7 @@ import {
 import Slider from '@react-native-community/slider';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cleanPages, defaultFilter, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
-import { cropPage, findPage, isConvex, type FoundPage, type Point, type Quad } from './crop';
+import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
 import { addPages, createScan, deleteScan, heldPhoto, listScans, type Scan } from './scans';
 import { rotatePage } from './upright';
@@ -1063,7 +1063,7 @@ function SheetRow(props: { icon: 'pdf' | 'jpeg' | 'filter'; title: string; subti
   );
 }
 
-type Photo = FoundPage & { uri: string };
+type Photo = Awaited<ReturnType<typeof reviewPhoto>> & { uri: string };
 
 const deleteQuietly = (uri: string) => {
   try {
@@ -1106,8 +1106,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
       const picture = await camera.current?.takePictureAsync({ quality: 0.9, shutterSound: false });
       if (!picture) return;
       try {
-        setPhoto({ uri: picture.uri, ...(await findPage(picture.uri)) });
-        setReady(false);
+        setPhoto({ uri: picture.uri, ...(await reviewPhoto(picture.uri)) });
       } catch (e) {
         deleteQuietly(picture.uri);
         throw e;
@@ -1126,7 +1125,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
       const dir = new Directory(Paths.cache, 'DocumentScanner');
       dir.create({ idempotent: true });
       const page = new File(dir, `${Date.now()}.jpg`).uri;
-      await cropPage(photo.uri, photo.corners, page);
+      await photo.crop(photo.corners, page);
       deleteQuietly(photo.uri);
       setPhoto(null);
       setPages([...pages, page]);
@@ -1147,6 +1146,9 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
     ]);
   }
 
+  const disposePhoto = photo?.dispose;
+  useEffect(() => disposePhoto, [disposePhoto]);
+
   // Back undoes one step: the photo first, then the whole scan. Re-added each render to see the latest state.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -1158,52 +1160,50 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
 
   const pad = { paddingTop: insets.top, paddingBottom: bottomPad(insets.bottom) };
   const pageLabel = `Page ${props.pagesBefore + pages.length + 1}`;
-  if (photo) {
-    return (
-      <View style={[styles.corners, pad]}>
-        <View style={styles.cornersBar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: working }}
-            disabled={working}
-            onPress={retake}
-            style={[styles.cornersSide, working && styles.disabled]}>
-            <Text style={styles.retakeText} maxFontSizeMultiplier={1.5}>Retake</Text>
-          </Pressable>
-          <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
-          <View style={styles.cornersSide} />
-        </View>
-        <PageEditor photo={photo} onChange={(corners) => setPhoto({ ...photo, corners })} />
-        <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag a corner to the page’s edge</Text>
-        <View style={styles.cornersRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: working }}
-            disabled={working}
-            onPress={() => keep(false)}
-            style={[styles.cornersPill, styles.nextPill, working && styles.disabled]}>
-            <View style={styles.plus}>
-              <View style={[styles.plusBar, styles.plusH, styles.plusWhite]} />
-              <View style={[styles.plusBar, styles.plusV, styles.plusWhite]} />
-            </View>
-            <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Next page</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: working }}
-            disabled={working}
-            onPress={() => keep(true)}
-            style={[styles.cornersPill, styles.donePill, working && styles.disabled]}>
-            <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Done</Text>
-          </Pressable>
-        </View>
+  const review = photo && (
+    <View style={[styles.corners, pad]}>
+      <View style={styles.cornersBar}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: working }}
+          disabled={working}
+          onPress={retake}
+          style={[styles.cornersSide, working && styles.disabled]}>
+          <Text style={styles.retakeText} maxFontSizeMultiplier={1.5}>Retake</Text>
+        </Pressable>
+        <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
+        <View style={styles.cornersSide} />
       </View>
-    );
-  }
+      <PageEditor photo={photo} onChange={(corners) => setPhoto({ ...photo, corners })} />
+      <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag a corner to the page’s edge</Text>
+      <View style={styles.cornersRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: working }}
+          disabled={working}
+          onPress={() => keep(false)}
+          style={[styles.cornersPill, styles.nextPill, working && styles.disabled]}>
+          <View style={styles.plus}>
+            <View style={[styles.plusBar, styles.plusH, styles.plusWhite]} />
+            <View style={[styles.plusBar, styles.plusV, styles.plusWhite]} />
+          </View>
+          <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Next page</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: working }}
+          disabled={working}
+          onPress={() => keep(true)}
+          style={[styles.cornersPill, styles.donePill, working && styles.disabled]}>
+          <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Done</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
   const last = pages[pages.length - 1];
   const photoWidth = Math.min(viewfinder.width, (viewfinder.height * 3) / 4);
-  return (
-    <View style={styles.capture}>
+  const live = (
+    <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'} aria-hidden={!!photo}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
         {/* Sized to the photo's 4:3 so the preview shows exactly what the shutter takes. */}
         {photoWidth > 0 && (
@@ -1212,7 +1212,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
             style={{ width: photoWidth, height: (photoWidth * 4) / 3 }}
             facing="back"
             ratio="4:3"
-            enableTorch={torch}
+            enableTorch={torch && !photo}
             exposureCompensation={EXPOSURE_BIAS_EV}
             onCameraReady={() => setReady(true)}
           />
@@ -1278,6 +1278,12 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
         </View>
       </View>
     </View>
+  );
+  return (
+    <>
+      {live}
+      {review}
+    </>
   );
 }
 
@@ -1756,7 +1762,7 @@ const styles = StyleSheet.create({
   donePillCam: { height: 48, minWidth: 80, borderRadius: 24, paddingHorizontal: 18, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   pillText: { fontSize: 16, fontWeight: '600', color: '#fff' },
   cornersPillText: { fontSize: 17, fontWeight: '600', color: '#fff' },
-  corners: { flex: 1, backgroundColor: '#0E0F12' },
+  corners: { ...StyleSheet.absoluteFill, backgroundColor: '#0E0F12' },
   cornersBar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
   cornersSide: { width: 88, minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
   retakeText: { fontSize: 17, color: '#C9CDD4' },
