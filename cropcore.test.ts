@@ -1,10 +1,10 @@
 /** @jest-environment @shopify/react-native-skia/jestEnv.js */
 /// <reference types="jest" />
 /// <reference types="node" />
-import { FilterMode, ImageFormat, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
+import { Skia, type SkImage } from '@shopify/react-native-skia';
 import type { CanvasKit } from 'canvaskit-wasm';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { join, resolve } from 'path';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 
 import { findPageCore, type Point } from './cropcore';
 
@@ -154,18 +154,15 @@ function measure(image: SkImage) {
   return { corners, firstMs, medianMs: repeats[3] };
 }
 
-it('finds the page in a 3024×4032 camera-sized JPEG and records timing', () => {
+it('finds the page in a 3024×4032 camera-sized JPEG and its decoded raster', () => {
   const { image, corners } = scene('black', 3024, 4032);
   const surface = Skia.Surface.Make(image.width(), image.height())!;
   try {
-    const result = measure(image);
-    expectCorners(image, result.corners, corners);
+    expectCorners(image, findPageCore(image).corners, corners);
     surface.getCanvas().drawImage(image, 0, 0);
     const raster = surface.makeImageSnapshot();
     try {
-      const rasterResult = measure(raster);
-      expectCorners(raster, rasterResult.corners, corners);
-      console.log('3024×4032', JSON.stringify({ jpeg: result, raster: rasterResult }));
+      expectCorners(raster, findPageCore(raster).corners, corners);
     } finally {
       raster.dispose();
     }
@@ -174,38 +171,6 @@ it('finds the page in a 3024×4032 camera-sized JPEG and records timing', () => 
     image.dispose();
   }
 });
-
-function savePreview(image: SkImage, corners: Point[], filename: string) {
-  const scale = 600 / Math.max(image.width(), image.height());
-  const width = Math.round(image.width() * scale);
-  const height = Math.round(image.height() * scale);
-  const surface = Skia.Surface.Make(width, height)!;
-  const paint = Skia.Paint();
-  const canvas = surface.getCanvas();
-  canvas.drawImageRectOptions(
-    image, Skia.XYWHRect(0, 0, image.width(), image.height()), Skia.XYWHRect(0, 0, width, height),
-    FilterMode.Linear, MipmapMode.None,
-  );
-  paint.setColor(Skia.Color('red'));
-  paint.setAntiAlias(true);
-  paint.setStrokeWidth(2);
-  const previewPoint = (point: Point) => ({
-    x: Math.max(1, Math.min(width - 1, point.x * width / image.width())),
-    y: Math.max(1, Math.min(height - 1, point.y * height / image.height())),
-  });
-  corners.map(previewPoint).forEach((a, i, points) => {
-    const b = points[(i + 1) % 4];
-    canvas.drawLine(a.x, a.y, b.x, b.y, paint);
-  });
-  const snapshot = surface.makeImageSnapshot();
-  try {
-    writeFileSync(filename, snapshot.encodeToBytes(ImageFormat.JPEG, 90));
-  } finally {
-    snapshot.dispose();
-    paint.dispose();
-    surface.dispose();
-  }
-}
 
 const photos = ['1_2', '4_1', '5_1', '5_2', '11_1', '15_1', '18_2', '20_1', '23_1', '24_1', '31_2', '33_2', '34_1', '36_1', '37_1', '37_2'];
 const docunet = process.env.DOCUNET;
@@ -233,9 +198,7 @@ const recordedCorners = {
   }
 });
 
-(docunet ? it : it.skip)('records corners and previews on 16 DocUNet photos', () => {
-  const output = resolve(__dirname, '../../look/cropcore');
-  mkdirSync(output, { recursive: true });
+(docunet ? it : it.skip)('records corners on 16 DocUNet photos', () => {
   const rows = photos.map((id) => {
     const filename = id + '.jpg';
     const image = decode(readFileSync(join(docunet!, filename)));
@@ -252,7 +215,6 @@ const recordedCorners = {
         expect(y).toBeGreaterThanOrEqual(0);
         expect(y).toBeLessThanOrEqual(h);
       }
-      savePreview(image, corners, join(output, filename));
       const whole = corners.every(({ x, y }) => (x === 0 || x === w) && (y === 0 || y === h));
       return { id, size: [w, h], firstMs, medianMs, whole, corners: corners.map(({ x, y }) => [Math.round(x), Math.round(y)]) };
     } finally {

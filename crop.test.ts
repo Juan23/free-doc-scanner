@@ -273,6 +273,30 @@ it('trims a wider strip of desk along a whole side', async () => {
   image.dispose();
 }, 30000);
 
+it('keeps the first letter where a wedge of desk narrows along the page edge', async () => {
+  const corners: Quad = [
+    { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
+  ];
+  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+    const paper = Skia.Path.Polygon([
+      { x: 106, y: 100 }, corners[1], corners[2], { x: 122, y: 1100 },
+    ], true);
+    paint.setColor(Skia.Color('white'));
+    canvas.drawPath(paper, paint);
+    paper.dispose();
+    paint.setColor(Skia.Color('black'));
+    canvas.drawRect(Skia.XYWHRect(111, 220, 4, 16), paint);
+    canvas.drawRect(Skia.XYWHRect(111, 232, 8, 4), paint);
+    canvas.drawRect(Skia.XYWHRect(145, 232, 400, 4), paint);
+  }));
+
+  await cropPage('file:///cache/photo.jpg', corners, 'file:///cache/page.jpg');
+
+  const page = mockFiles.get('file:///cache/page.jpg')!;
+  expect(Math.min(...pixel(page, 5, 125))).toBeLessThan(60);
+  expect(Math.min(...pixel(page, 1, 125))).toBeGreaterThan(200);
+}, 30000);
+
 it('trims a thin strip of desk along half of one side without cutting past 8 px', async () => {
   const corners: Quad = [
     { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
