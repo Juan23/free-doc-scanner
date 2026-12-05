@@ -1,4 +1,4 @@
-import { FilterMode, MipmapMode, Skia, TileMode, type SkImage, type SkSurface } from '@shopify/react-native-skia';
+import { FilterMode, MipmapMode, Skia, TileMode, type SkImage } from '@shopify/react-native-skia';
 import { File, Paths } from 'expo-file-system';
 import { AppState } from 'react-native';
 
@@ -11,7 +11,6 @@ export type Filter = { kind: 'original' | 'clean' | 'gray'; strength: number };
 const NORMAL: Filter = { kind: 'clean', strength: 1 };
 const ORIGINAL: Filter = { kind: 'original', strength: 1 };
 
-// Migrate the old clean-up-off marker when there is no valid saved filter.
 const filterFile = () => new File(Paths.document, 'filter');
 const offFile = () => new File(Paths.document, 'clean-up-off');
 
@@ -24,6 +23,7 @@ function parseFilter(text: string): Filter | null {
   return null;
 }
 
+// Honour the old clean-up-off marker when there is no valid saved filter.
 export function defaultFilter(): Filter {
   try {
     const f = filterFile();
@@ -48,18 +48,14 @@ export function setDefaultFilter(filter: Filter): void {
   } catch {}
 }
 
-type MakeSurface = (width: number, height: number) => SkSurface;
-const cpuSurface: MakeSurface = (w, h) => Skia.Surface.Make(w, h)!;
-
-// Sample mipmaps to average fine strokes during resizing.
+// The shader keeps 1 to 3 px strokes that drawImageRectOptions skips when shrinking 1600 to 4032 px photos to 500 px.
 export function shrunkCopy(
   image: SkImage,
   outW: number,
   outH: number,
-  makeSurface: MakeSurface = cpuSurface,
   mipmap: MipmapMode = MipmapMode.Linear,
 ): SkImage {
-  const surface = makeSurface(outW, outH);
+  const surface = Skia.Surface.Make(outW, outH)!;
   const scale = Skia.Matrix().scale(outW / image.width(), outH / image.height());
   const shader = image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, FilterMode.Linear, mipmap, scale);
   const paint = Skia.Paint();
@@ -122,6 +118,7 @@ export async function filterPreviews(
   if (cancelled()) return null;
   const photo = await readPage(heldPhoto(uri));
   const previews: Partial<Record<Filter['kind'], SkImage>> = {};
+  let source = photo;
   let prepared: ReturnType<typeof prepareClean> | undefined;
   try {
     for (const filter of PREVIEW_FILTERS) {
@@ -133,8 +130,22 @@ export async function filterPreviews(
       if (filter.kind === 'original') {
         previews.original = filterImage(photo, filter, width);
       } else {
-        prepared ??= prepareClean(previews.original!);
-        previews[filter.kind] = prepared.draw(filter.strength, filter.kind === 'gray', { gpu: false });
+        const thumb = previews.original!;
+        if (!prepared) {
+          // Extra samples keep fine strokes dark before the final downsample.
+          const drawWidth = 4 * thumb.width();
+          if (drawWidth < photo.width()) {
+            const drawHeight = Math.max(1, Math.round(photo.height() * drawWidth / photo.width()));
+            source = shrunkCopy(photo, drawWidth, drawHeight);
+          }
+          prepared = prepareClean(photo, source);
+        }
+        const filtered = prepared.draw(filter.strength, filter.kind === 'gray', { gpu: false });
+        try {
+          previews[filter.kind] = shrunkCopy(filtered, thumb.width(), thumb.height());
+        } finally {
+          filtered.dispose();
+        }
       }
     }
   } catch (e) {
@@ -142,6 +153,7 @@ export async function filterPreviews(
     throw e;
   } finally {
     prepared?.dispose();
+    if (source !== photo) source.dispose();
     photo.dispose();
   }
   return previews as Record<Filter['kind'], SkImage>;
@@ -278,7 +290,7 @@ export async function cleanPages(
     onPage?.(i + 1, pageUris.length);
     try {
       await yieldToLoop();
-      // Validate the stored page name before changing its contents.
+      // Resolve the record first so a page whose filter cannot be recorded for its URI is left as it was.
       const record = filterRecord(uri);
       await cleanPage(uri, filter);
       record.writeSync(JSON.stringify(filter));

@@ -59,7 +59,7 @@ function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
   let bytes: Uint8Array | undefined;
   try {
     // At 250 dpi linear without mipmaps avoids building a mipmap chain while staying within 3 grey levels.
-    small = shrunkCopy(image, w, h, undefined, MipmapMode.None);
+    small = shrunkCopy(image, w, h, MipmapMode.None);
     bytes = small.encodeToBytes(ImageFormat.JPEG, 90);
   } finally {
     image.dispose();

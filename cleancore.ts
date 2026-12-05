@@ -220,7 +220,6 @@ function estimatePaper(small: Uint8Array, w: number, h: number) {
   for (let i = 0; i < ink.length; i++) ink[i] *= 1 - outside[i];
   const radius = max(1, Math.round(max(w, h) / 115));
   const paper = morph(morph(small, w, h, 3, radius, true), w, h, 3, radius, false);
-  // Opening removes individual strokes and closing joins the tones within artwork.
   const open = morph(morph(ink, w, h, 1, 2, false), w, h, 1, 3, true);
   const art = morph(morph(open, w, h, 1, 10, true), w, h, 1, 8, false);
 
@@ -250,7 +249,7 @@ const halfPaperScales = Uint16Array.from({ length: 256 }, (_, paper) => {
 
 type DrawOptions = { gpu?: boolean; readback?: boolean };
 
-export function prepareClean(image: SkImage) {
+export function prepareClean(image: SkImage, source = image) {
   const width = image.width();
   const height = image.height();
   const scale = Math.min(1, 360 / Math.max(width, height));
@@ -275,18 +274,20 @@ export function prepareClean(image: SkImage) {
     throw error;
   }
 
+  const outW = source.width();
+  const outH = source.height();
   return {
     draw(strength: number, gray: boolean, { gpu = true, readback = false }: DrawOptions = {}): SkImage {
       const amount = Math.max(0, Math.min(2, strength));
       const black = 0.13 + 0.09 * amount;
       const white = 0.96 - 0.08 * amount;
       return withDisposables(own => {
-        const offscreen = gpu ? Skia.Surface.MakeOffscreen(width, height) : null;
-        const surface = offscreen ?? Skia.Surface.Make(width, height);
+        const offscreen = gpu ? Skia.Surface.MakeOffscreen(outW, outH) : null;
+        const surface = offscreen ?? Skia.Surface.Make(outW, outH);
         if (!surface) throw new Error('Could not create Clean output surface');
         own(surface);
-        const photo = own(sample(image, FilterMode.Nearest));
-        const scale = own(Skia.Matrix().scale(width / w, height / h));
+        const photo = own(sample(source, FilterMode.Nearest));
+        const scale = own(Skia.Matrix().scale(outW / w, outH / h));
         const paper = own(sample(paperMap, FilterMode.Linear, scale));
         const masks = own(sample(maskMap, FilterMode.Linear, scale));
         const paint = own(Skia.Paint());

@@ -1,5 +1,6 @@
 /** @jest-environment @shopify/react-native-skia/jestEnv.js */
 /// <reference types="jest" />
+import type { CanvasKit } from 'canvaskit-wasm';
 import {
   AlphaType, ColorType, ImageFormat, Skia, type SkImage,
 } from '@shopify/react-native-skia';
@@ -479,11 +480,16 @@ it('previews Original, Clean and Grayscale Normal from the untouched photo, writ
       { kind: 'clean', strength: 1 },
       { kind: 'gray', strength: 1 },
     ] as const;
-    expected.forEach((filter) => {
-      const direct = filterImage(source, filter, 150);
-      expect(meanDifference(previews[filter.kind], direct)).toBeLessThan(0.5);
-      direct.dispose();
-    });
+    for (const filter of expected) {
+      const filtered = filterImage(source, filter);
+      const direct = shrunkCopy(filtered, 150, 200);
+      try {
+        expect(meanDifference(previews[filter.kind], direct)).toBeLessThan(0.5);
+      } finally {
+        direct.dispose();
+        filtered.dispose();
+      }
+    }
     expect(mockFiles).toEqual(files);
   } finally {
     source.dispose();
@@ -500,6 +506,55 @@ it('previews a page that has no original from the page itself', async () => {
   expect(Object.values(previews).map((p) => p.width())).toEqual([150, 150, 150]);
   for (const p of Object.values(previews)) p.dispose();
   expect([...mockFiles.keys()]).toEqual([PAGE1]);
+}, 30000);
+
+it('keeps the picture fill and body text in the Clean thumbnail consistent with the stored page', async () => {
+  const kit = (globalThis as unknown as { CanvasKit: CanvasKit }).CanvasKit;
+  const surface = kit.MakeSurface(W, H)!;
+  const canvas = surface.getCanvas();
+  const paint = new kit.Paint();
+  const typeface = kit.Typeface.GetDefault();
+  const font = new kit.Font(typeface, 20);
+  canvas.clear(kit.Color(225, 220, 210));
+  paint.setColor(kit.Color(58, 53, 49));
+  paint.setAntiAlias(true);
+  for (let y = 90; y <= 400; y += 29) {
+    canvas.drawText('The garden is open every day from nine to five.', 54, y, paint, font);
+  }
+  paint.setColor(kit.Color(194, 147, 108));
+  canvas.drawRect(kit.XYWHRect(54, 430, 492, 270), paint);
+  paint.setColor(kit.Color(49, 106, 154));
+  for (let y = 440; y < 700; y += 30) {
+    canvas.drawRect(kit.XYWHRect(54, y, 492, 12), paint);
+  }
+  const photo = surface.makeImageSnapshot();
+  mockFiles.set(PAGE1, photo.encodeToBytes(kit.ImageFormat.JPEG, 95)!);
+  photo.delete();
+  font.delete();
+  typeface?.delete();
+  paint.delete();
+  surface.delete();
+
+  const width = 132;
+  const previews = (await filterPreviews(PAGE1, width))!;
+  let stored: SkImage | undefined;
+  let small: SkImage | undefined;
+  try {
+    expect(await cleanPages([PAGE1])).toBe(0);
+    stored = decode(mockFiles.get(PAGE1)!);
+    small = shrunkCopy(stored, width, previews.clean.height());
+    const thumb = readPixels(previews.clean);
+    const page = readPixels(small);
+    let different = 0;
+    for (let i = 0; i < page.length; i += 4) {
+      if ([0, 1, 2].some(channel => Math.abs(thumb[i + channel] - page[i + channel]) > 40)) different++;
+    }
+    expect(different / (page.length / 4)).toBeLessThan(0.02);
+  } finally {
+    small?.dispose();
+    stored?.dispose();
+    for (const image of Object.values(previews)) image.dispose();
+  }
 }, 30000);
 
 it('previews the rotated photo with its swapped shape', async () => {
