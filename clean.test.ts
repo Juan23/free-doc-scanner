@@ -1368,12 +1368,14 @@ describe('table lines', () => {
 
   // A form photographed a little crooked: a grid of grey 150 and 180 lines, 1 and 2 px wide, every
   // 100 px on a 1600 x 2000 page, turned `angle` degrees about its middle.
-  function crookedForm(angle: number): SkImage {
+  function crookedForm(angle: number, blur = 0): SkImage {
     const surface = Skia.Surface.Make(1600, 2000)!;
     const canvas = surface.getCanvas();
     canvas.drawColor(Skia.Color('rgb(230,224,208)'));
     const paint = Skia.Paint();
     paint.setAntiAlias(true);
+    const lens = blur ? Skia.MaskFilter.MakeBlur(BlurStyle.Normal, blur, true) : null;
+    if (lens) paint.setMaskFilter(lens);
     canvas.rotate(angle, 800, 1000);
     for (let i = 1; i < 15; i++) {
       const grey = i % 4 < 2 ? 150 : 180;
@@ -1382,7 +1384,13 @@ describe('table lines', () => {
       canvas.drawRect(Skia.XYWHRect(100 * i, 100, width, 1800), paint);
       canvas.drawRect(Skia.XYWHRect(100, 100 * i + 200, 1400, width), paint);
     }
-    return decode(surface.makeImageSnapshot().encodeToBytes(ImageFormat.JPEG, 95));
+    const snapshot = surface.makeImageSnapshot();
+    const photo = decode(snapshot.encodeToBytes(ImageFormat.JPEG, 95));
+    snapshot.dispose();
+    paint.dispose();
+    lens?.dispose();
+    surface.dispose();
+    return photo;
   }
 
   // The share of points along the grid's lines, away from their ends, with a pixel of 220 or darker within 2 px across.
@@ -1417,6 +1425,24 @@ describe('table lines', () => {
     out.dispose();
     photo.dispose();
     expect(share).toBeGreaterThan(0.95);
+  }, 60000);
+
+  it('keeps a slightly blurred pale form grid at Clean Light and Normal', () => {
+    const angle = 2;
+    const photo = crookedForm(angle, 0.7);
+    try {
+      const [light, normal] = [0, 1].map((strength) => {
+        const out = filterImage(photo, { kind: 'clean', strength });
+        try {
+          return keptAlong(out, angle);
+        } finally {
+          out.dispose();
+        }
+      });
+      expect(Math.min(light, normal)).toBeGreaterThanOrEqual(0.9);
+    } finally {
+      photo.dispose();
+    }
   }, 60000);
 
   it('whitens a 3 px pale crease turned 2 degrees at Clean Normal', () => {
@@ -1638,12 +1664,12 @@ describe('pale small print on a narrow page', () => {
     expect(kept).toBeGreaterThan(0.9);
   }, 60000);
 
-  // Across one photo pixel a letter search sees no paper round a leader's dot: 0.67, 0.71 and 0.36
-  // kept, against 1.0 across 3. 14 px leaders still break at Normal (#100).
+  // A 14 px dot can have ink on just one side of its darker pixels.
   it.each([
     [16, 0],
     [20, 0],
     [20, 1],
+    [14, 1],
   ])('keeps a %i px dotted leader whole at Clean strength %i', (size, strength) => {
     const photo = printPhoto(size, 'Cables HDMI ' + '.'.repeat(80) + ' 36', 0);
     const out = filterImage(photo, { kind: 'clean', strength });
