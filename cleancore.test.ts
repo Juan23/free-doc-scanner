@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
 
-import { cleanCore } from './cleancore';
+import { cleanCore, prepareClean } from './cleancore';
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as { CanvasKit?: unknown }).CanvasKit),
@@ -154,14 +154,20 @@ const bench = process.env.BENCH;
 (bench ? it : it.skip)('times Clean Normal on the 18 normal bench photos', () => {
   const directory = bench === '1' ? join(homedir(), 'Datasets/free-doc-scanner/normal-bench') : bench!;
   const times: number[] = [];
+  const prepareTimes: number[] = [];
   for (const name of readdirSync(directory).filter(name => name.endsWith('.jpg')).sort()) {
     const data = Skia.Data.fromBytes(readFileSync(join(directory, name)));
     const photo = Skia.Image.MakeImageFromEncoded(data)!;
     try {
       const start = performance.now();
-      const output = cleanCore(photo, 1, false);
-      times.push(performance.now() - start);
+      const prepared = prepareClean(photo);
+      const afterPrepare = performance.now();
+      const output = prepared.draw(photo, 1, false);
+      const end = performance.now();
+      prepareTimes.push(afterPrepare - start);
+      times.push(end - start);
       output.dispose();
+      prepared.dispose();
     } finally {
       photo.dispose();
       data.dispose();
@@ -169,6 +175,8 @@ const bench = process.env.BENCH;
   }
   expect(times).toHaveLength(18);
   times.sort((a, b) => a - b);
+  prepareTimes.sort((a, b) => a - b);
   const median = (times[8] + times[9]) / 2;
-  console.info(`Clean core normal bench (18 photos): ${median.toFixed(1)} ms median`);
+  const prepareMedian = (prepareTimes[8] + prepareTimes[9]) / 2;
+  console.info(`Clean core normal bench (18 photos): ${median.toFixed(1)} ms median (prepareClean: ${prepareMedian.toFixed(1)} ms median)`);
 }, 180_000);

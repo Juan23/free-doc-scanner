@@ -2,7 +2,7 @@ import { FilterMode, MipmapMode, Skia, TileMode, type SkImage } from '@shopify/r
 import { File, Paths } from 'expo-file-system';
 import { AppState } from 'react-native';
 
-import { cleanCore, prepareClean } from './cleancore';
+import { cleanCore, prepareClean, type PreparedClean } from './cleancore';
 import { copyPage, heldPhoto, keepOriginal, originalOf, readPage, replacePage } from './scans';
 
 // Strength runs from 0 (Light) through 1 (Normal) to 2 (Strong).
@@ -82,6 +82,46 @@ export function filterImage(image: SkImage, filter: Filter, width: number = imag
   }
 }
 
+const ANALYSIS_CACHE_SIZE = 3;
+// Ordered oldest to newest; the cache owns its entries and disposes one only on eviction.
+const analysisCache = new Map<string, PreparedClean>();
+
+function analysisKey(uri: string): string | null {
+  try {
+    const { exists, modificationTime, size } = new File(uri).info();
+    return exists && modificationTime != null && size != null ? `${uri}|${modificationTime}|${size}` : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readKeyed(photoUri: string): Promise<{ image: SkImage; key: string | null }> {
+  const key = analysisKey(photoUri);
+  const image = await readPage(photoUri);
+  // Drop the key if the file changed while reading, as during a Rotate.
+  return { image, key: key === analysisKey(photoUri) ? key : null };
+}
+
+function getPrepared(key: string | null, image: SkImage): { prepared: PreparedClean; cached: boolean } {
+  if (key !== null) {
+    const hit = analysisCache.get(key);
+    if (hit) {
+      analysisCache.delete(key);
+      analysisCache.set(key, hit);
+      return { prepared: hit, cached: true };
+    }
+  }
+  const prepared = prepareClean(image);
+  if (key === null) return { prepared, cached: false };
+  if (analysisCache.size >= ANALYSIS_CACHE_SIZE) {
+    const oldest = analysisCache.keys().next().value!;
+    analysisCache.get(oldest)!.dispose();
+    analysisCache.delete(oldest);
+  }
+  analysisCache.set(key, prepared);
+  return { prepared, cached: true };
+}
+
 const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0));
 
 // A page's last filter is stored beside it, such as f3.json for p3.jpg.
@@ -116,10 +156,9 @@ export async function filterPreviews(
   cancelled: () => boolean = () => false,
 ): Promise<Record<Filter['kind'], SkImage> | null> {
   if (cancelled()) return null;
-  const photo = await readPage(heldPhoto(uri));
+  const { image: photo, key } = await readKeyed(heldPhoto(uri));
   const previews: Partial<Record<Filter['kind'], SkImage>> = {};
   let source = photo;
-  let prepared: ReturnType<typeof prepareClean> | undefined;
   try {
     for (const filter of PREVIEW_FILTERS) {
       await yieldToLoop();
@@ -131,16 +170,21 @@ export async function filterPreviews(
         previews.original = filterImage(photo, filter, width);
       } else {
         const thumb = previews.original!;
-        if (!prepared) {
+        if (source === photo) {
           // Extra samples keep fine strokes dark before the final downsample.
           const drawWidth = 4 * thumb.width();
           if (drawWidth < photo.width()) {
             const drawHeight = Math.max(1, Math.round(photo.height() * drawWidth / photo.width()));
             source = shrunkCopy(photo, drawWidth, drawHeight);
           }
-          prepared = prepareClean(photo, source);
         }
-        const filtered = prepared.draw(filter.strength, filter.kind === 'gray', { gpu: false });
+        const { prepared, cached } = getPrepared(key, photo);
+        let filtered: SkImage;
+        try {
+          filtered = prepared.draw(source, filter.strength, filter.kind === 'gray', { gpu: false });
+        } finally {
+          if (!cached) prepared.dispose();
+        }
         try {
           previews[filter.kind] = shrunkCopy(filtered, thumb.width(), thumb.height());
         } finally {
@@ -152,7 +196,6 @@ export async function filterPreviews(
     for (const p of Object.values(previews)) p.dispose();
     throw e;
   } finally {
-    prepared?.dispose();
     if (source !== photo) source.dispose();
     photo.dispose();
   }
@@ -160,23 +203,22 @@ export async function filterPreviews(
 }
 
 export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void) {
-  const photo = readPage(heldPhoto(uri)).then((image) => {
+  const photo = readKeyed(heldPhoto(uri)).then(({ image, key }) => {
     const outW = Math.min(image.width(), Math.max(1, Math.round(width)));
-    if (outW === image.width()) return image;
+    if (outW === image.width()) return { image, key };
     try {
-      return filterImage(image, ORIGINAL, outW);
+      return { image: filterImage(image, ORIGINAL, outW), key };
     } finally {
       image.dispose();
     }
   });
-  let prepared: ReturnType<typeof prepareClean> | undefined;
   let next: Filter | null = null;
   let quiet = false;
   let running: Promise<void> | null = null;
   let stopped = false;
   const run = async () => {
     try {
-      const image = await photo;
+      const { image, key } = await photo;
       while (next && !stopped) {
         await yieldToLoop();
         if (stopped) break;
@@ -186,8 +228,12 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
           if (!quiet) show(filterImage(image, filter));
           continue;
         }
-        prepared ??= prepareClean(image);
-        if (!quiet) show(drawPreview(prepared, filter));
+        const { prepared, cached } = getPrepared(key, image);
+        try {
+          if (!quiet) show(drawPreview(prepared, image, filter));
+        } finally {
+          if (!cached) prepared.dispose();
+        }
       }
     } catch {
       if (!stopped) {
@@ -209,9 +255,8 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    prepared?.dispose();
     photo.then(
-      (image) => image.dispose(),
+      ({ image }) => image.dispose(),
       () => {},
     );
   };
@@ -228,15 +273,15 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   };
 }
 
-function drawPreview(prepared: ReturnType<typeof prepareClean>, filter: Filter): SkImage {
+function drawPreview(prepared: PreparedClean, source: SkImage, filter: Filter): SkImage {
   const gray = filter.kind === 'gray';
   if (AppState.currentState !== 'background') {
     try {
       // The preview is drawn by Skia on a different thread.
-      return prepared.draw(filter.strength, gray, { readback: true });
+      return prepared.draw(source, filter.strength, gray, { readback: true });
     } catch {}
   }
-  return prepared.draw(filter.strength, gray, { gpu: false });
+  return prepared.draw(source, filter.strength, gray, { gpu: false });
 }
 
 let timesBackgrounded = 0;
@@ -252,27 +297,28 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
     return;
   }
 
-  const image = await readPage(photoUri);
+  const { image, key } = await readKeyed(photoUri);
   try {
-    const prepared = prepareClean(image);
     const store = async (gpu: boolean) => {
-      const filtered = prepared.draw(filter.strength, filter.kind === 'gray', { gpu });
+      const { prepared, cached } = getPrepared(key, image);
+      let filtered: SkImage;
+      try {
+        filtered = prepared.draw(image, filter.strength, filter.kind === 'gray', { gpu });
+      } finally {
+        if (!cached) prepared.dispose();
+      }
       try {
         await replacePage(uri, filtered);
       } finally {
         filtered.dispose();
       }
     };
-    try {
-      await yieldToLoop();
-      // Metal can reject GPU work when iOS backgrounds the app during a save.
-      const backgroundsBefore = timesBackgrounded;
-      const storedOnGpu = AppState.currentState !== 'background'
-        && await store(true).then(() => timesBackgrounded === backgroundsBefore, () => false);
-      if (!storedOnGpu) await store(false);
-    } finally {
-      prepared.dispose();
-    }
+    await yieldToLoop();
+    // Metal can reject GPU work when iOS backgrounds the app during a save.
+    const backgroundsBefore = timesBackgrounded;
+    const storedOnGpu = AppState.currentState !== 'background'
+      && await store(true).then(() => timesBackgrounded === backgroundsBefore, () => false);
+    if (!storedOnGpu) await store(false);
   } finally {
     image.dispose();
   }

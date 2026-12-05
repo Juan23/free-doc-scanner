@@ -57,6 +57,14 @@ function withDisposables<T>(draw: (own: <D extends { dispose(): void }>(value: D
 const sample = (image: SkImage, mode: FilterMode, matrix?: SkMatrix) =>
   image.makeShaderOptions(TileMode.Clamp, TileMode.Clamp, mode, MipmapMode.None, matrix);
 
+function readRgba(image: SkImage, width: number, height: number): Uint8Array {
+  const rgba = image.readPixels(0, 0, {
+    width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul,
+  });
+  if (!(rgba instanceof Uint8Array)) throw new Error('Could not read Clean analysis pixels');
+  return rgba;
+}
+
 function reduce(image: SkImage, width: number, height: number) {
   return withDisposables(own => {
     const surface = Skia.Surface.Make(width, height);
@@ -80,34 +88,64 @@ function reduce(image: SkImage, width: number, height: number) {
       small[j + 1] = rgba[i + 1];
       small[j + 2] = rgba[i + 2];
     }
-    return small;
+    return { small, smallImage: surface.makeImageSnapshot() };
   });
 }
 
-function morph(
-  source: Uint8Array, w: number, h: number, stride: number, radius: number, dilate: boolean,
-) {
-  const { max, min } = Math;
-  const combine = dilate ? max : min;
-  // Transpose each pass so the same horizontal filter covers both axes.
-  const pass = (pixels: Uint8Array, width: number, height: number) => {
-    const result = new Uint8Array(pixels.length);
-    for (let y = 0; y < height; y++) {
-      const row = y * width;
-      for (let x = 0; x < width; x++) {
-        const left = max(0, x - radius);
-        const right = min(width - 1, x + radius);
-        const dest = (x * height + y) * stride;
-        for (let c = 0; c < stride; c++) {
-          let value = pixels[(row + left) * stride + c];
-          for (let k = left + 1; k <= right; k++) value = combine(value, pixels[(row + k) * stride + c]);
-          result[dest + c] = value;
-        }
-      }
+function morphImage(image: SkImage, radius: number, dilate: boolean): SkImage {
+  const w = image.width();
+  const h = image.height();
+  return withDisposables(own => {
+    const surface = Skia.Surface.Make(w, h);
+    if (!surface) throw new Error('Could not create Clean morphology surface');
+    own(surface);
+    // TileMode.Clamp repeats border pixels so MakeDilate/MakeErode clamp at edges.
+    const shader = own(sample(image, FilterMode.Nearest));
+    const filter = own(
+      dilate
+        ? Skia.ImageFilter.MakeDilate(radius, radius, null)
+        : Skia.ImageFilter.MakeErode(radius, radius, null),
+    );
+    const paint = own(Skia.Paint());
+    paint.setShader(shader);
+    paint.setImageFilter(filter);
+    surface.getCanvas().drawPaint(paint);
+    return surface.makeImageSnapshot();
+  });
+}
+
+function morphChain(image: SkImage, steps: readonly [number, boolean][]): Uint8Array {
+  let current = image;
+  let owned = false;
+  try {
+    for (const [radius, dilate] of steps) {
+      const next = morphImage(current, radius, dilate);
+      if (owned) current.dispose();
+      current = next;
+      owned = true;
     }
-    return result;
-  };
-  return pass(pass(source, w, h), h, w);
+    return readRgba(current, image.width(), image.height());
+  } finally {
+    if (owned) current.dispose();
+  }
+}
+
+function maskImage(mask: Uint8Array, width: number, height: number): SkImage {
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < mask.length; i++) {
+    rgba[4 * i] = mask[i];
+    rgba[4 * i + 3] = 255;
+  }
+  const data = Skia.Data.fromBytes(rgba);
+  try {
+    const image = Skia.Image.MakeImage(
+      { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Opaque }, data, width * 4,
+    );
+    if (!image) throw new Error('Could not create Clean mask image');
+    return image;
+  } finally {
+    data.dispose();
+  }
 }
 
 function paperColor(small: Uint8Array, w: number, h: number) {
@@ -187,7 +225,7 @@ function edgeConnected(candidate: Uint8Array, w: number, h: number) {
   return outside;
 }
 
-function estimatePaper(small: Uint8Array, w: number, h: number) {
+function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: number) {
   const reference = paperColor(small, w, h);
   const { abs, max } = Math;
   const candidate = new Uint8Array(w * h);
@@ -219,9 +257,15 @@ function estimatePaper(small: Uint8Array, w: number, h: number) {
   }
   for (let i = 0; i < ink.length; i++) ink[i] *= 1 - outside[i];
   const radius = max(1, Math.round(max(w, h) / 115));
-  const paper = morph(morph(small, w, h, 3, radius, true), w, h, 3, radius, false);
-  const open = morph(morph(ink, w, h, 1, 2, false), w, h, 1, 3, true);
-  const art = morph(morph(open, w, h, 1, 10, true), w, h, 1, 8, false);
+  const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
+  const inkImage = maskImage(ink, w, h);
+  let art: Uint8Array;
+  try {
+    // Consecutive dilations of radii 3 and 10 are equivalent to radius 13.
+    art = morphChain(inkImage, [[2, false], [13, true], [8, false]]);
+  } finally {
+    inkImage.dispose();
+  }
 
   return { paper, art, outside };
 }
@@ -249,19 +293,32 @@ const halfPaperScales = Uint16Array.from({ length: 256 }, (_, paper) => {
 
 type DrawOptions = { gpu?: boolean; readback?: boolean };
 
-export function prepareClean(image: SkImage, source = image) {
+export type PreparedClean = {
+  draw(source: SkImage, strength: number, gray: boolean, options?: DrawOptions): SkImage;
+  dispose(): void;
+};
+
+export function prepareClean(image: SkImage): PreparedClean {
   const width = image.width();
   const height = image.height();
   const scale = Math.min(1, 360 / Math.max(width, height));
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
-  const { paper, art, outside } = estimatePaper(reduce(image, w, h), w, h);
+  const { small, smallImage } = reduce(image, w, h);
+  let paper: Uint8Array;
+  let art: Uint8Array;
+  let outside: Uint8Array;
+  try {
+    ({ paper, art, outside } = estimatePaper(small, smallImage, w, h));
+  } finally {
+    smallImage.dispose();
+  }
   const scales = new Uint16Array(w * h * 4);
   const masks = new Uint16Array(w * h * 4);
   for (let i = 0; i < outside.length; i++) {
-    for (let c = 0; c < 3; c++) scales[4 * i + c] = halfPaperScales[paper[3 * i + c]];
+    for (let c = 0; c < 3; c++) scales[4 * i + c] = halfPaperScales[paper[4 * i + c]];
     scales[4 * i + 3] = halfOne;
-    masks[4 * i] = art[i] * halfOne;
+    masks[4 * i] = art[4 * i] * halfOne;
     masks[4 * i + 1] = outside[i] * halfOne;
     masks[4 * i + 3] = halfOne;
   }
@@ -274,10 +331,10 @@ export function prepareClean(image: SkImage, source = image) {
     throw error;
   }
 
-  const outW = source.width();
-  const outH = source.height();
   return {
-    draw(strength: number, gray: boolean, { gpu = true, readback = false }: DrawOptions = {}): SkImage {
+    draw(source: SkImage, strength: number, gray: boolean, { gpu = true, readback = false }: DrawOptions = {}): SkImage {
+      const outW = source.width();
+      const outH = source.height();
       const amount = Math.max(0, Math.min(2, strength));
       const black = 0.13 + 0.09 * amount;
       const white = 0.96 - 0.08 * amount;
@@ -314,7 +371,7 @@ export function prepareClean(image: SkImage, source = image) {
 export function cleanCore(image: SkImage, strength: number, gray: boolean, options?: DrawOptions): SkImage {
   const prepared = prepareClean(image);
   try {
-    return prepared.draw(strength, gray, options);
+    return prepared.draw(image, strength, gray, options);
   } finally {
     prepared.dispose();
   }

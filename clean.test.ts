@@ -8,10 +8,28 @@ import { File } from 'expo-file-system';
 import { AppState } from 'react-native';
 
 import { cleanPages, defaultFilter, filterImage, filterPreviews, pageFilter, setDefaultFilter, sharedFilter, shrunkCopy, strengthPreview, type Filter } from './clean';
+import * as cleancore from './cleancore';
 import { cleanCore } from './cleancore';
 import { rotatePage } from './upright';
 
+let mockClock = 1;
+const mockMtimes = new Map<string, number>();
 const mockFiles = new Map<string, Uint8Array>();
+const origSet = mockFiles.set.bind(mockFiles);
+mockFiles.set = (key: string, value: Uint8Array) => {
+  mockMtimes.set(key, ++mockClock);
+  return origSet(key, value);
+};
+const origDelete = mockFiles.delete.bind(mockFiles);
+mockFiles.delete = (key: string) => {
+  mockMtimes.delete(key);
+  return origDelete(key);
+};
+const origClear = mockFiles.clear.bind(mockFiles);
+mockFiles.clear = () => {
+  mockMtimes.clear();
+  return origClear();
+};
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as any).CanvasKit),
@@ -33,6 +51,11 @@ jest.mock('expo-file-system', () => {
     }
     get exists() {
       return mockFiles.has(this.uri);
+    }
+    info() {
+      const b = mockFiles.get(this.uri);
+      if (!b) return { exists: false };
+      return { exists: true, uri: this.uri, size: b.byteLength, modificationTime: mockMtimes.get(this.uri) };
     }
     async bytes() {
       const b = mockFiles.get(this.uri);
@@ -706,6 +729,35 @@ describe('the strength slider\'s live preview', () => {
     }
   }, 30000);
 });
+
+it('reuses the cached analysis on a second filter change of the same page', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const spy = jest.spyOn(cleancore, 'prepareClean');
+  try {
+    expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    expect(await cleanPages([PAGE1], { kind: 'gray', strength: 1 })).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+  } finally {
+    spy.mockRestore();
+  }
+}, 30000);
+
+it('runs a fresh analysis after a page is rotated', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const spy = jest.spyOn(cleancore, 'prepareClean');
+  try {
+    expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    await rotatePage(PAGE1, 1);
+    expect(await cleanPages([PAGE1], { kind: 'gray', strength: 1 })).toBe(0);
+    expect(spy).toHaveBeenCalledTimes(2);
+  } finally {
+    spy.mockRestore();
+  }
+}, 30000);
 
 describe('using one page\'s filter on every page', () => {
   const pages = [1, 2, 3].map((n) => `file:///doc/scans/1/p${n}.jpg`);
