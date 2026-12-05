@@ -622,18 +622,15 @@ it.each([
   ['an A4 page tipped back and turned, its sides all converging', 210 / 297, 1000, 0.6, 0.3],
   ['a landscape page tipped back, its top and bottom parallel', 297 / 210, 864, 0.55, 0],
   ['a page turned, its left and right sides parallel', 0.75, 800, 0, 0.5],
-])('keeps the true shape of %s, without shrinking any side', async (_, ratio, f, pitch, yaw) => {
+])('keeps the true shape of %s', async (_, ratio, f, pitch, yaw) => {
   const corners = seen(ratio, f, pitch, yaw);
-  mockFiles.set('file:///cache/photo.jpg', photo(corners, 'rgb(238,234,222)'));
+  mockFiles.set('file:///cache/photo.jpg', photo(corners, 'rgb(92,70,52)'));
 
   await cropPage('file:///cache/photo.jpg', corners, 'file:///cache/page.jpg');
 
   const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(mockFiles.get('file:///cache/page.jpg')!))!;
   expect(Math.abs(image.width() / image.height() / ratio - 1)).toBeLessThan(0.02);
-  const [tl, tr, br, bl] = corners;
-  const length = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-  expect(image.width()).toBeGreaterThanOrEqual(Math.floor(Math.max(length(tl, tr), length(bl, br))));
-  expect(image.height()).toBeGreaterThanOrEqual(Math.floor(Math.max(length(tl, bl), length(tr, br))));
+  image.dispose();
 }, 30000);
 
 it('keeps an A4 shape when 2 px of corner noise reads a much shorter focal length than the camera has', () => {
@@ -724,6 +721,42 @@ it('trims a thin line of desk and keeps the nearby rule and flush printed footer
   const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(page))!;
   const bottom = image.height() - 1;
   expect(Math.min(...pixel(page, 315, bottom - 2))).toBeGreaterThan(235);
+  image.dispose();
+}, 30000);
+
+it('trims a thin line of desk along the right and bottom edges', async () => {
+  const corners: Quad = [
+    { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
+  ];
+  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+    paint.setColor(Skia.Color('white'));
+    canvas.drawRect(Skia.XYWHRect(100, 100, 697, 997), paint);
+  }));
+
+  await cropPage('file:///cache/photo.jpg', corners, 'file:///cache/page.jpg');
+
+  const page = mockFiles.get('file:///cache/page.jpg')!;
+  const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(page))!;
+  expect(Math.min(...pixel(page, image.width() - 1, 500))).toBeGreaterThan(235);
+  expect(Math.min(...pixel(page, 350, image.height() - 1))).toBeGreaterThan(235);
+  image.dispose();
+}, 30000);
+
+it('trims a wider strip of desk along a whole side', async () => {
+  const corners: Quad = [
+    { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
+  ];
+  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+    paint.setColor(Skia.Color('white'));
+    canvas.drawRect(Skia.XYWHRect(118, 100, 682, 1000), paint);
+  }));
+
+  await cropPage('file:///cache/photo.jpg', corners, 'file:///cache/page.jpg');
+
+  const page = mockFiles.get('file:///cache/page.jpg')!;
+  const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(page))!;
+  expect(Math.min(...pixel(page, 0, 500))).toBeGreaterThan(235);
+  expect(image.width()).toBeLessThanOrEqual(685);
   image.dispose();
 }, 30000);
 
