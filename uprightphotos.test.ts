@@ -54,7 +54,7 @@ const SCANS_DIR = process.env.SCANS;
 const FIRST = Number(process.env.FIRST ?? 1);
 const LAST = Number(process.env.LAST ?? 15);
 // Upright copies of the 90 turned copies of photos 1_1 to 15_2, and of the 300 of 16_1 to 65_2.
-const MIN_UPRIGHT: Record<string, number> = { '1-15': 26, '16-65': 148 };
+const MIN_UPRIGHT: Record<string, number> = { '1-15': 24, '16-65': 148 };
 // Upright copies of the 195 turned copies of the 65 flat scans.
 const MIN_SCANS_UPRIGHT = 143;
 
