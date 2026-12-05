@@ -291,7 +291,7 @@ const smartdocFramed = process.env.SMARTDOC_FRAMED;
       const errPct = maxCornerErrorPct(corners, expected, image.width(), image.height());
       const ok = errPct <= 2;
       if (ok) right++;
-      else if (outPath) drawOverlay(image, corners, expected, join(dirname(outPath), file));
+      else if (outPath) drawOverlay(image, corners, expected, join(dirname(outPath), `${file}.overlay.jpg`));
       lines.push(`${file}\t${ok ? 'ok' : 'fail'}\t${errPct.toFixed(2)}\t${ms.toFixed(1)}`);
     } finally {
       image.dispose();
