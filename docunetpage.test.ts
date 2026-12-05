@@ -2,18 +2,23 @@
  * @jest-environment @shopify/react-native-skia/jestEnv.js
  */
 /// <reference types="jest" />
+import { Skia } from '@shopify/react-native-skia';
+
 import { findPage, type Point } from './crop';
+import { decodePage } from './scans';
 
 // Each DocUNet photo (DOCUNET=<photo folder>) must get its recorded frame or the whole photo, as a cut frame is worse than either.
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const path = require('path') as { join: (...parts: string[]) => string };
-const fs = require('fs') as { readdirSync: (dir: string) => string[] };
+const fs = require('fs') as { readdirSync: (dir: string) => string[]; readFileSync: (file: string) => Uint8Array };
 /* eslint-enable @typescript-eslint/no-require-imports */
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as any).CanvasKit),
 );
+
+const mockPhotos = new Map<string, Uint8Array>();
 
 jest.mock('expo-file-system', () => {
   class File {
@@ -23,7 +28,7 @@ jest.mock('expo-file-system', () => {
     }
     async bytes() {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
-      return new Uint8Array(require('fs').readFileSync(this.uri));
+      return mockPhotos.get(this.uri) ?? new Uint8Array(require('fs').readFileSync(this.uri));
     }
   }
   return { File };
@@ -205,3 +210,31 @@ function outsideBy(found: Point[], p: [number, number]): number {
   }
   expect(problems).toEqual([]);
 }, 600000);
+
+// Keep the original pixels and change only how closely the page fills the viewfinder.
+async function closePhoto(name: string, x: number, y: number, width: number, height: number) {
+  const photo = decodePage(fs.readFileSync(path.join(DOCUNET_DIR!, name)));
+  const surface = Skia.Surface.Make(width, height)!;
+  surface.getCanvas().drawImage(photo, -x, -y);
+  const snapshot = surface.makeImageSnapshot();
+  mockPhotos.set(name, snapshot.encodeToBytes());
+  try {
+    return (await findPage(name)).corners.map((p) => ({ x: p.x + x, y: p.y + y }));
+  } finally {
+    mockPhotos.delete(name);
+    for (const resource of [photo, snapshot, surface]) resource.dispose();
+  }
+}
+
+(DOCUNET_DIR ? it : it.skip)('keeps print on both sides of the crease in a close DocUNet 14_1 photo', async () => {
+  const corners = await closePhoto('14_1.jpg', 720, 780, 1900, 2533);
+  expect(outsideBy(corners, [1140, 1800])).toBeLessThanOrEqual(SAME_FRAME);
+  expect(outsideBy(corners, [2170, 1800])).toBeLessThanOrEqual(SAME_FRAME);
+});
+
+(DOCUNET_DIR ? it : it.skip)('frames the shaded header and page in a close DocUNet 26_2 photo', async () => {
+  const corners = await closePhoto('26_2.jpg', 413, 235, 2490, 3320);
+  const page = [[1120, 1065], [2170, 1170], [2265, 2705], [1125, 2750]];
+  corners.forEach((p, i) => expect(Math.hypot(p.x - page[i][0], p.y - page[i][1])).toBeLessThan(85));
+  expect(outsideBy(corners, [1585, 1140])).toBeLessThanOrEqual(SAME_FRAME);
+});
