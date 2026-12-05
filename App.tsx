@@ -475,7 +475,7 @@ function Detail(props: {
   const busy = props.busy || livePreview.finishing;
   // Closing hides the preview: the slider can vanish mid-drag (a second finger taps the thumbnail), and then no lift comes.
   const showStrengths = (open: boolean) => {
-    // Draw the current strength on open so the first move does not wait ~1.5 s for decode and GPU setup.
+    // Draw the current strength on open to prepare the screen-sized photo for the first move.
     if (open && recorded) livePreview.preview(recorded);
     else livePreview.session.hide();
     setStrengthsOpen(open);
