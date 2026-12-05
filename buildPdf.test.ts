@@ -55,6 +55,16 @@ function images(doc: PDFDocument): { width: number; height: number; bytes: Uint8
     }));
 }
 
+it('reports the current page once per PDF page, in order', async () => {
+  page('file:///p1.jpg', 600, 800);
+  page('file:///p2.jpg', 600, 800);
+  const onPage = jest.fn();
+
+  await buildPdf(['file:///p1.jpg', 'file:///p2.jpg'], onPage);
+
+  expect(onPage.mock.calls).toEqual([[1, 2], [2, 2]]);
+});
+
 it('gives each JPEG, in order, an A4 page turned to its shape, the image centred with its aspect kept', async () => {
   page('file:///wide.jpg', 800, 400);
   page('file:///tall.jpg', 1000, 1600);
