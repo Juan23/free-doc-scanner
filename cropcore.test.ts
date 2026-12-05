@@ -1,10 +1,10 @@
 /** @jest-environment @shopify/react-native-skia/jestEnv.js */
 /// <reference types="jest" />
 /// <reference types="node" />
-import { Skia, type SkImage } from '@shopify/react-native-skia';
+import { ImageFormat, PaintStyle, Skia, type SkImage } from '@shopify/react-native-skia';
 import type { CanvasKit } from 'canvaskit-wasm';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
 
 import { findPageCore, type Point } from './cropcore';
 
@@ -223,3 +223,83 @@ const recordedCorners = {
   });
   console.log('DocUNet\n' + rows.map((row) => JSON.stringify(row)).join('\n'));
 });
+
+function maxCornerErrorPct(found: Point[], truth: Point[], width: number, height: number): number {
+  let best = Infinity;
+  for (const order of [truth, [...truth].reverse()]) {
+    for (let shift = 0; shift < 4; shift++) {
+      let maxDist = 0;
+      for (let i = 0; i < 4; i++) {
+        const target = order[(i + shift) % 4];
+        const dist = Math.hypot(found[i].x - target.x, found[i].y - target.y);
+        if (dist > maxDist) maxDist = dist;
+      }
+      if (maxDist < best) best = maxDist;
+    }
+  }
+  return (best / Math.hypot(width, height)) * 100;
+}
+
+function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: string) {
+  const surface = Skia.Surface.Make(image.width(), image.height())!;
+  const paint = Skia.Paint();
+  const truePath = Skia.Path.Polygon(truth, true);
+  const foundPath = Skia.Path.Polygon(found, true);
+  let snapshot: SkImage | undefined;
+  try {
+    const canvas = surface.getCanvas();
+    canvas.drawImage(image, 0, 0);
+    paint.setStyle(PaintStyle.Stroke);
+    paint.setAntiAlias(true);
+    const stroke = Math.max(3, Math.round(Math.hypot(image.width(), image.height()) / 300));
+    paint.setStrokeWidth(stroke + 2);
+    paint.setColor(Skia.Color('#00e000'));
+    canvas.drawPath(truePath, paint);
+    paint.setStrokeWidth(stroke);
+    paint.setColor(Skia.Color('#ff2020'));
+    canvas.drawPath(foundPath, paint);
+    snapshot = surface.makeImageSnapshot();
+    const bytes = snapshot.encodeToBytes(ImageFormat.JPEG, 90);
+    if (bytes) writeFileSync(dest, bytes);
+  } finally {
+    snapshot?.dispose();
+    foundPath.dispose();
+    truePath.dispose();
+    paint.dispose();
+    surface.dispose();
+  }
+}
+
+const smartdocFramed = process.env.SMARTDOC_FRAMED;
+
+(smartdocFramed ? it : it.skip)('scores SmartDoc framed photos against true corners', () => {
+  const truth = JSON.parse(readFileSync(join(smartdocFramed!, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
+  const files = Object.keys(truth).sort();
+  const outPath = process.env.OUT;
+  if (outPath) mkdirSync(dirname(outPath), { recursive: true });
+
+  const lines = ['file\tstatus\tmax_err_pct\tfind_ms'];
+  let right = 0;
+
+  for (const file of files) {
+    const image = decode(readFileSync(join(smartdocFramed!, file)));
+    try {
+      const start = performance.now();
+      const { corners } = findPageCore(image);
+      const ms = performance.now() - start;
+      const expected = truth[file].map(([x, y]) => ({ x, y }));
+      const errPct = maxCornerErrorPct(corners, expected, image.width(), image.height());
+      const ok = errPct <= 2;
+      if (ok) right++;
+      else if (outPath) drawOverlay(image, corners, expected, join(dirname(outPath), file));
+      lines.push(`${file}\t${ok ? 'ok' : 'fail'}\t${errPct.toFixed(2)}\t${ms.toFixed(1)}`);
+    } finally {
+      image.dispose();
+    }
+  }
+
+  console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${files.length} within 2% of diagonal`);
+  if (outPath) writeFileSync(outPath, lines.join('\n') + '\n');
+  expect(files.length).toBe(95);
+  expect(right).toBeGreaterThanOrEqual(88);
+}, 60000);
