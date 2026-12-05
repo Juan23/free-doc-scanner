@@ -317,6 +317,10 @@ const MIN_BALANCE = 0.95;
 
 // Without stroke agreement, stops alone need twice SURE_STOPS (at least 9 net marks) to rule out chance.
 const SURE_STOPS_ALONE = 3;
+// Below this many stroke standard deviations, a middle reading is too noisy to hint a turn.
+const HINT_DEVIATIONS = 1.5;
+// Baseline stops must lean with the strokes by at least this much to avoid searching quadrants on other scripts.
+const HINT_STOPS = 1;
 
 function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<typeof strokes>) {
   const [stops, hanging] = up >= down ? [low, high] : [high, low];
@@ -368,13 +372,13 @@ function failedStopGates(a: Reading, b: Reading): string[] {
   return gates.filter(([, holds]) => !holds).map(([name]) => name);
 }
 
-function decided(reading: ReturnType<typeof readInk>): boolean {
+function isSure(reading: ReturnType<typeof readInk>): boolean {
   return reading.turns !== 0 || !reading.failedAsIs.length || !reading.failedStopAsIs.length;
 }
 
 function hasStrokeHint(reading: Reading): boolean {
   return !reading.script && reading.perLine >= SURE_PER_LINE && Math.abs(reading.lean) <= MAX_LEAN
-    && Math.abs(reading.deviations) >= 1.5 && reading.stops >= 1;
+    && Math.abs(reading.deviations) >= HINT_DEVIATIONS && reading.stops >= HINT_STOPS;
 }
 
 /** `turns` (clockwise quarter turns to stand the text upright) is 0 also when unsure: no clear text, or no clear up. */
@@ -386,10 +390,10 @@ export function readUpright(image: SkImage) {
   );
   // A page this small is read at full size already, so a closer look sees nothing new.
   const fullSize = Math.max(image.width(), image.height()) <= SMALL_LONG_SIDE;
-  if (decided(whole) || heldByScriptOnly || fullSize) return whole;
+  if (isSure(whole) || heldByScriptOnly || fullSize) return whole;
 
   const close = readInk(findInk(image, CLOSE_LONG_SIDE, CLOSE_PART));
-  if (decided(close)) return close;
+  if (isSure(close)) return close;
   const hints = [close.asIs, close.turned].map((reading, axis) =>
     hasStrokeHint(reading) ? axis + (reading.deviations < 0 ? 2 : 0) : undefined,
   );
@@ -399,11 +403,11 @@ export function readUpright(image: SkImage) {
   let quadrant: ReturnType<typeof readInk> | undefined;
   for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
     const reading = readInk(findInk(image, CLOSE_LONG_SIDE, CLOSE_PART, x, y));
-    if (!decided(reading)) continue;
-    if (quadrant && quadrant.turns !== reading.turns) return close;
+    if (!isSure(reading)) continue;
+    if (!reading.turns || !hints.includes(reading.turns) || (quadrant && quadrant.turns !== reading.turns)) return close;
     quadrant = reading;
   }
-  return quadrant?.turns && hints.includes(quadrant.turns) ? quadrant : close;
+  return quadrant ?? close;
 }
 
 function readInk({ ink, w, h }: { ink: Uint8Array; w: number; h: number }) {
