@@ -159,15 +159,15 @@ function Root() {
   const showSavingPage = (page: number, total: number) => setSavingPage(`Saving page ${page} of ${total}`);
 
   // Runs once the pages are stored, so a crash mid-way can't lose them. New pages are the scan's last.
-  async function finishNewest(scan: Scan, count: number, onPage?: typeof showSavingPage) {
-    await cleanPages(scan.pages.slice(-count), defaultFilter(), onPage);
+  async function finishNewest(scan: Scan, count: number) {
+    await cleanPages(scan.pages.slice(-count), defaultFilter(), showSavingPage);
   }
 
   const scanNew = () =>
     scanPages(async (pages) => {
       setMessage('');
       const scan = await createScan(pages);
-      await finishNewest(scan, pages.length, showSavingPage);
+      await finishNewest(scan, pages.length);
       // Opened only after cleaning: Image would keep showing a page it already loaded from the same URI.
       setOpen(scan);
     });
