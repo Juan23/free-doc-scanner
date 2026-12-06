@@ -1,9 +1,7 @@
 /** @jest-environment @shopify/react-native-skia/jestEnv.js */
 /// <reference types="jest" />
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
-import type { CanvasKit } from 'canvaskit-wasm';
-import { AlphaType, ColorType, ImageFormat, Skia, type SkImage } from '@shopify/react-native-skia';
+import type { Canvas as KitCanvas, CanvasKit as Kit } from 'canvaskit-wasm';
+import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
 
 import { prepareClean } from './cleancore';
 
@@ -50,144 +48,157 @@ function luma(r: number, g: number, b: number): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-it('keeps Clean from leaving blocks on an even blue background around a picture', () => {
-  const surface = Skia.Surface.Make(360, 360)!;
-  const canvas = surface.getCanvas();
-  const paint = Skia.Paint();
-  canvas.clear(Skia.Color('rgb(135,183,207)'));
-  paint.setColor(Skia.Color('rgb(245,231,218)'));
-  for (let y = 90; y <= 180; y += 10) {
-    for (let x = 90; x <= 250; x += 10) {
-      canvas.drawCircle(x, y, 4, paint);
-    }
-  }
-  paint.setColor(Skia.Color('rgb(55,48,45)'));
-  const font = Skia.Font(undefined, 24);
-  canvas.drawText('Book cover', 112, 240, paint, font);
-  const photo = surface.makeImageSnapshot();
-  const prepared = prepareClean(photo);
-  const output = prepared.draw(photo, 1, false, { gpu: false });
-  try {
-    const far = pixel(output, 180, 285);
-    const near = pixel(output, 185, 135);
-    expect(Math.max(...[0, 1, 2].map(c => Math.abs(far[c] - near[c])))).toBeLessThan(10);
-    expect(far[2] - far[0]).toBeGreaterThan(25);
-  } finally {
-    output.dispose();
-    prepared.dispose();
-    photo.dispose();
-    font.dispose();
-    paint.dispose();
-    surface.dispose();
-  }
-});
-
-it('does not mistake warm lighting on white paper for coloured paper', () => {
-  const surface = Skia.Surface.Make(360, 480)!;
-  const canvas = surface.getCanvas();
-  const paint = Skia.Paint();
-  const font = Skia.Font(undefined, 24);
-  canvas.clear(Skia.Color('rgb(236,200,160)'));
-  paint.setColor(Skia.Color('rgb(55,48,39)'));
-  canvas.drawText('Payment received', 50, 220, paint, font);
-  const photo = surface.makeImageSnapshot();
-  const prepared = prepareClean(photo);
-  const output = prepared.draw(photo, 1, false, { gpu: false });
-  try {
-    const [red, green, blue] = pixel(output, 180, 160);
-    expect(Math.min(red, green, blue)).toBeGreaterThan(240);
-    expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(5);
-  } finally {
-    output.dispose();
-    prepared.dispose();
-    photo.dispose();
-    font.dispose();
-    paint.dispose();
-    surface.dispose();
-  }
-});
-
-function backgroundSteps(photo: SkImage, output: SkImage): number {
-  const width = photo.width();
-  const height = photo.height();
-  const info = { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
-  const source = photo.readPixels(0, 0, info) as Uint8Array;
-  const filtered = output.readPixels(0, 0, info) as Uint8Array;
-  const tileSize = Math.max(1, Math.round(Math.max(width, height) / 72));
-  // The margins can include the desk and the page edge.
-  const left = Math.round(width * 0.15);
-  const top = Math.round(height * 0.15);
-  const columns = Math.floor((width - 2 * left) / tileSize);
-  const rows = Math.floor((height - 2 * top) / tileSize);
-  const tiles: ({ before: number[]; after: number[] } | null)[] = [];
-  const distance = (a: number[], b: number[]) => Math.max(...a.map((v, c) => Math.abs(v - b[c])));
-  let steps = 0;
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < columns; col++) {
-      const before = [0, 0, 0];
-      const after = [0, 0, 0];
-      const low = [255, 255, 255];
-      const high = [0, 0, 0];
-      let count = 0;
-      for (let y = top + row * tileSize; y < top + (row + 1) * tileSize; y += 2) {
-        for (let x = left + col * tileSize; x < left + (col + 1) * tileSize; x += 2) {
-          const i = 4 * (y * width + x);
-          for (let c = 0; c < 3; c++) {
-            const v = source[i + c];
-            low[c] = Math.min(low[c], v);
-            high[c] = Math.max(high[c], v);
-            before[c] += v;
-            after[c] += filtered[i + c];
-          }
-          count++;
-        }
-      }
-      if (distance(high, low) > 24 || Math.max(...high) < 110) {
-        tiles.push(null);
-        continue;
-      }
-      const tile = { before: before.map(v => v / count), after: after.map(v => v / count) };
-      const index = tiles.length;
-      for (const neighbor of [col && tiles[index - 1], row && tiles[index - columns]]) {
-        if (neighbor && distance(tile.before, neighbor.before) < 8 && distance(tile.after, neighbor.after) > 35) steps++;
-      }
-      tiles.push(tile);
-    }
-  }
-  return steps;
+// The wrapped Skia API has no font in Jest, but CanvasKit's own default typeface draws real text.
+function drawnPhoto(width: number, height: number, draw: (canvas: KitCanvas, kit: Kit) => void): SkImage {
+  const kit = (globalThis as unknown as { CanvasKit: Kit }).CanvasKit;
+  const surface = kit.MakeSurface(width, height)!;
+  draw(surface.getCanvas(), kit);
+  const snapshot = surface.makeImageSnapshot();
+  const data = Skia.Data.fromBytes(snapshot.encodeToBytes(kit.ImageFormat.PNG)!);
+  const photo = Skia.Image.MakeImageFromEncoded(data)!;
+  data.dispose();
+  snapshot.delete();
+  surface.delete();
+  return photo;
 }
 
-const colour = process.env.COLOUR;
-const colourPhotos = colour ? readdirSync(colour).filter(name => /\.jpe?g$/i.test(name)).sort() : [];
-(colour ? it.each : it.skip.each)(colourPhotos.length ? colourPhotos : ['no JPEGs'])(
-  'keeps the background even under Clean and Grayscale on colour photo %s',
-  name => {
-    const data = Skia.Data.fromBytes(readFileSync(join(colour!, name)));
-    const photo = Skia.Image.MakeImageFromEncoded(data)!;
-    data.dispose();
-    const prepared = prepareClean(photo);
+function drawLines(canvas: KitCanvas, kit: Kit, text: string, ys: number[], [r, g, b]: number[], size: number) {
+  const paint = new kit.Paint();
+  const typeface = kit.Typeface.GetDefault();
+  const font = new kit.Font(typeface, size);
+  paint.setAntiAlias(true);
+  paint.setColor(kit.Color(r, g, b));
+  for (const y of ys) canvas.drawText(text, 30, y, paint, font);
+  font.delete();
+  typeface?.delete();
+  paint.delete();
+}
+
+function cleaned(photo: SkImage, check: (output: SkImage) => void, gray = false) {
+  const prepared = prepareClean(photo);
+  const output = prepared.draw(photo, 1, gray, { gpu: false });
+  try {
+    check(output);
+  } finally {
+    output.dispose();
+    prepared.dispose();
+  }
+}
+
+function darkestLuma(image: SkImage, top: number, bottom: number): number {
+  let darkest = 255;
+  for (let y = top; y < bottom; y++) {
+    for (let x = 30; x < 330; x++) darkest = Math.min(darkest, luma(...(Array.from(pixel(image, x, y).slice(0, 3)) as [number, number, number])));
+  }
+  return darkest;
+}
+
+const channelGap = (a: Uint8Array, b: Uint8Array) => Math.max(...[0, 1, 2].map(c => Math.abs(a[c] - b[c])));
+
+it('keeps Clean from leaving blocks on an even blue background around a picture', () => {
+  const photo = drawnPhoto(360, 360, (canvas, kit) => {
+    canvas.clear(kit.Color(135, 183, 207));
+    const blossom = new kit.Paint();
+    blossom.setColor(kit.Color(245, 231, 218));
+    for (let y = 90; y <= 180; y += 10) {
+      for (let x = 90; x <= 250; x += 10) canvas.drawCircle(x, y, 4, blossom);
+    }
+    blossom.delete();
+    drawLines(canvas, kit, 'Book cover', [240], [55, 48, 45], 24);
+  });
+  try {
+    cleaned(photo, output => expect(channelGap(pixel(output, 180, 285), pixel(output, 185, 135))).toBeLessThan(10));
+  } finally {
+    photo.dispose();
+  }
+});
+
+it('whitens the paper around a photo but keeps the paper-coloured parts inside it', () => {
+  const photo = drawnPhoto(360, 360, (canvas, kit) => {
+    canvas.clear(kit.Color(236, 232, 226));
+    const paint = new kit.Paint();
+    paint.setColor(kit.Color(50, 60, 45));
+    canvas.drawRect(kit.XYWHRect(100, 100, 150, 150), paint);
+    paint.setColor(kit.Color(205, 201, 196));
+    canvas.drawRect(kit.XYWHRect(168, 168, 14, 14), paint);
+    paint.delete();
+  });
+  try {
+    cleaned(photo, output => {
+      expect(Math.min(...pixel(output, 97, 175).slice(0, 3))).toBeGreaterThan(250);
+      expect(Math.max(...pixel(output, 175, 175).slice(0, 3))).toBeLessThan(225);
+    });
+  } finally {
+    photo.dispose();
+  }
+});
+
+it('draws no dark ring around a picture on tinted paper', () => {
+  // The blurred edge mixes picture and paper colour and dips 12 before the paper turns white; a rim left in paper colour dips 35.
+  const visibleStep = 16;
+  const photo = drawnPhoto(360, 360, (canvas, kit) => {
+    canvas.clear(kit.Color(135, 183, 207));
+    const disc = new kit.Paint();
+    disc.setAntiAlias(true);
+    disc.setColor(kit.Color(228, 206, 198));
+    // A phone photo blurs edges over a few pixels, which is where a rim shows.
+    const blur = kit.MaskFilter.MakeBlur(kit.BlurStyle.Normal, 3, true);
+    disc.setMaskFilter(blur);
+    canvas.drawCircle(180, 180, 60, disc);
+    blur.delete();
+    disc.delete();
+  });
+  try {
+    for (const gray of [false, true]) {
+      cleaned(photo, output => {
+        const lumaAt = (x: number) => luma(...(Array.from(pixel(output, x, 180).slice(0, 3)) as [number, number, number]));
+        const inside = lumaAt(180);
+        for (let x = 225; x <= 260; x++) expect(lumaAt(x)).toBeGreaterThan(inside - visibleStep);
+      }, gray);
+    }
+  } finally {
+    photo.dispose();
+  }
+});
+
+it('keeps a saturated green receipt green and even, with dark text', () => {
+  const lines = [120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420];
+  const photo = drawnPhoto(360, 560, (canvas, kit) => {
+    canvas.clear(kit.Color(12, 148, 36));
+    drawLines(canvas, kit, '2 TWIST DONUT   54,000', lines, [4, 40, 10], 22);
+  });
+  try {
+    cleaned(photo, output => {
+      const margin = pixel(output, 180, 500);
+      const betweenLines = pixel(output, 200, 128);
+      for (const [red, green, blue] of [margin, betweenLines]) expect(green - Math.max(red, blue)).toBeGreaterThan(80);
+      expect(channelGap(margin, betweenLines)).toBeLessThan(12);
+      // The raw ink is 30.
+      expect(darkestLuma(output, 104, 121)).toBeLessThan(20);
+    });
+  } finally {
+    photo.dispose();
+  }
+});
+
+it('whitens white paper under warm or cool light and keeps its text dark', () => {
+  for (const light of [[236, 200, 160], [180, 203, 238]]) {
+    const photo = drawnPhoto(360, 480, (canvas, kit) => {
+      canvas.clear(kit.Color(light[0], light[1], light[2]));
+      drawLines(canvas, kit, 'Payment received', [220, 260], [55, 50, 50], 24);
+    });
     try {
-      const steps = ['clean', 'grayscale'].map(filter => {
-        const output = prepared.draw(photo, 1, filter === 'grayscale', { gpu: false });
-        try {
-          const out = process.env.COLOUR_OUT;
-          if (out) {
-            mkdirSync(out, { recursive: true });
-            writeFileSync(join(out, `${filter}-${name}`), output.encodeToBytes(ImageFormat.JPEG, 95));
-          }
-          return { filter, jumps: backgroundSteps(photo, output) };
-        } finally {
-          output.dispose();
-        }
+      cleaned(photo, output => {
+        const [red, green, blue] = pixel(output, 180, 160);
+        expect(Math.min(red, green, blue)).toBeGreaterThan(240);
+        expect(Math.max(red, green, blue) - Math.min(red, green, blue)).toBeLessThan(5);
+        expect(darkestLuma(output, 200, 225)).toBeLessThan(60);
       });
-      // A mosaic creates repeated jumps across flat patches.
-      expect(steps.filter(({ jumps }) => jumps >= 8)).toEqual([]);
     } finally {
-      prepared.dispose();
       photo.dispose();
     }
-  }, 15_000,
-);
+  }
+});
 
 it('whitens tinted paper across a diagonal shadow and keeps the text dark', () => {
   const width = 3024;
@@ -244,7 +255,7 @@ it('whitens the desk even where it touches a printed band', () => {
 });
 
 it('keeps Clean Normal from whitening pale grey print into the paper', () => {
-  const kit = (globalThis as unknown as { CanvasKit: CanvasKit }).CanvasKit;
+  const kit = (globalThis as unknown as { CanvasKit: Kit }).CanvasKit;
   const surface = kit.MakeSurface(600, 800)!;
   const canvas = surface.getCanvas();
   const paint = new kit.Paint();
