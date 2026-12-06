@@ -28,15 +28,26 @@ const cleanEffect = (gray: boolean) => Skia.RuntimeEffect.Make(`
   uniform shader masks;
   uniform float black;
   uniform float inverseRange;
+  uniform float colouredPaper;
+  uniform float2 paperChroma;
 
   half4 main(float2 p) {
     float4 source = photo.eval(p);
     float2 mask = masks.eval(p).rg;
     float3 rgb = source.rgb / max(source.a, 0.00001);
+    float peak = max(rgb.r, max(rgb.g, rgb.b));
     float3 v = rgb * paperScale.eval(p).rgb * ${255 / minPaperLevel};
+    if (colouredPaper > 0.0) v = float3(max(v.r, max(v.g, v.b)));
     float3 level = clamp((v - black) * inverseRange, 0.0, 1.0);
     float3 tone = level * (0.68 + 0.32 * level);
-    rgb = mix(tone, rgb, mask.r);
+    if (colouredPaper > 0.0) {
+      float sum = rgb.r + rgb.g + rgb.b;
+      float2 delta = abs(rgb.rb / max(sum, 0.00001) - paperChroma);
+      float artwork = smoothstep(0.05, 0.085, delta.x + delta.y);
+      rgb = mix(tone * 0.9 * rgb / max(peak, 0.00001), rgb, artwork);
+    } else {
+      rgb = mix(tone, rgb, mask.r);
+    }
     ${gray ? 'rgb = float3(dot(rgb, float3(0.2126, 0.7152, 0.0722)));' : ''}
     return half4(mix(rgb, float3(1.0), step(0.5, mask.g)) * source.a, source.a);
   }
@@ -148,7 +159,34 @@ function maskImage(mask: Uint8Array, width: number, height: number): SkImage {
   }
 }
 
+function colouredPaper(small: Uint8Array, w: number, h: number) {
+  const colours: { red: number; blue: number; brightness: number }[] = [];
+  for (let y = 0; y < h; y += 4) {
+    for (let x = 0; x < w; x += 4) {
+      const i = 3 * (y * w + x);
+      const brightness = small[i] + small[i + 1] + small[i + 2];
+      if (brightness >= 270) colours.push({ red: small[i] / brightness, blue: small[i + 2] / brightness, brightness });
+    }
+  }
+  // The tint needs to cover most of the frame so a cast on a page surrounded by desk stays correctable.
+  const majority = 0.6 * Math.ceil(w / 4) * Math.ceil(h / 4);
+  if (colours.length <= majority) return null;
+  const middle = Math.floor(colours.length / 2);
+  const red = colours.map(c => c.red).sort((a, b) => a - b)[middle];
+  const blue = colours.map(c => c.blue).sort((a, b) => a - b)[middle];
+  if (Math.abs(red - 1 / 3) + Math.abs(blue - 1 / 3) <= 0.075) return null;
+  const green = 1 - red - blue;
+  // Warm light on white paper can produce the same hue as orange paper.
+  if (red > green && green > blue) return null;
+  const matching = colours.filter(c => Math.abs(c.red - red) + Math.abs(c.blue - blue) < 0.035);
+  if (matching.length <= majority) return null;
+  const brightness = matching.reduce((sum, c) => sum + c.brightness, 0) / matching.length;
+  return { brightness, red, blue, coloured: true };
+}
+
 function paperColor(small: Uint8Array, w: number, h: number) {
+  const dominant = colouredPaper(small, w, h);
+  if (dominant) return dominant;
   const samples: number[] = [];
   for (let y = Math.floor(h / 5); y < Math.ceil(h * 4 / 5); y += 2) {
     for (let x = Math.floor(w / 5); x < Math.ceil(w * 4 / 5); x += 2) {
@@ -166,7 +204,12 @@ function paperColor(small: Uint8Array, w: number, h: number) {
     blue += small[i + 2];
     sum += brightness(i);
   }
-  return { brightness: sum / bright.length, red: red / Math.max(1, sum), blue: blue / Math.max(1, sum) };
+  return {
+    brightness: sum / bright.length,
+    red: red / Math.max(1, sum),
+    blue: blue / Math.max(1, sum),
+    coloured: false,
+  };
 }
 
 function deskColors(small: Uint8Array, candidate: Uint8Array, w: number, h: number) {
@@ -255,9 +298,11 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
     }
     outside = edgeConnected(candidate, w, h);
   }
-  for (let i = 0; i < ink.length; i++) ink[i] *= 1 - outside[i];
   const radius = max(1, Math.round(max(w, h) / 115));
   const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
+  if (reference.coloured) return { paper, art: null, outside, reference };
+
+  for (let i = 0; i < ink.length; i++) ink[i] *= 1 - outside[i];
   const inkImage = maskImage(ink, w, h);
   let art: Uint8Array;
   try {
@@ -267,7 +312,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
     inkImage.dispose();
   }
 
-  return { paper, art, outside };
+  return { paper, art, outside, reference };
 }
 
 function mapImage(pixels: Uint16Array, width: number, height: number) {
@@ -305,20 +350,23 @@ export function prepareClean(image: SkImage): PreparedClean {
   const w = Math.max(1, Math.round(width * scale));
   const h = Math.max(1, Math.round(height * scale));
   const { small, smallImage } = reduce(image, w, h);
-  let paper: Uint8Array;
-  let art: Uint8Array;
-  let outside: Uint8Array;
+  let analysis: ReturnType<typeof estimatePaper>;
   try {
-    ({ paper, art, outside } = estimatePaper(small, smallImage, w, h));
+    analysis = estimatePaper(small, smallImage, w, h);
   } finally {
     smallImage.dispose();
   }
+  const { paper, art, outside, reference } = analysis;
+  const channels = [reference.red, 1 - reference.red - reference.blue, reference.blue];
+  const peakChannel = channels.indexOf(Math.max(...channels));
   const scales = new Uint16Array(w * h * 4);
   const masks = new Uint16Array(w * h * 4);
   for (let i = 0; i < outside.length; i++) {
-    for (let c = 0; c < 3; c++) scales[4 * i + c] = halfPaperScales[paper[4 * i + c]];
+    for (let c = 0; c < 3; c++) {
+      scales[4 * i + c] = halfPaperScales[paper[4 * i + (reference.coloured ? peakChannel : c)]];
+    }
     scales[4 * i + 3] = halfOne;
-    masks[4 * i] = art[4 * i] * halfOne;
+    masks[4 * i] = (art?.[4 * i] ?? 0) * halfOne;
     masks[4 * i + 1] = outside[i] * halfOne;
     masks[4 * i + 3] = halfOne;
   }
@@ -350,7 +398,7 @@ export function prepareClean(image: SkImage): PreparedClean {
         const paint = own(Skia.Paint());
         const effect = gray ? grayEffect : colorEffect;
         paint.setShader(own(effect.makeShaderWithChildren(
-          [black, 1 / (white - black)], [photo, paper, masks],
+          [black, 1 / (white - black), Number(reference.coloured), reference.red, reference.blue], [photo, paper, masks],
         )));
         surface.getCanvas().drawPaint(paint);
         const output = surface.makeImageSnapshot();
