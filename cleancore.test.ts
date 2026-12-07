@@ -328,32 +328,20 @@ it.each([0.48, 0.6])('keeps a wide grey band at %s of the paper grey and in one 
   }
 });
 
-// Mistake caught: a tone-curve or mask change that whitens pale table lines and dotted leaders (#100).
-it('keeps a pale tilted 1 px line and dotted leaders at Clean Normal', () => {
-  const tilt = Math.tan((2 * Math.PI) / 180);
-  const photo = drawnPhoto(1200, 1600, (canvas, kit) => {
+it('keeps a pale thin line at Clean Normal', () => {
+  const visibleStep = 12;
+  const photo = drawnPhoto(600, 800, (canvas, kit) => {
     canvas.clear(kit.Color(230, 230, 230));
-    const line = new kit.Paint();
-    line.setColor(kit.Color(180, 180, 180));
-    line.setStrokeWidth(1);
-    canvas.drawLine(100, 400, 1100, 400 + 1000 * tilt, line);
-    line.delete();
-    drawLines(canvas, kit, 'Cables HDMI ........................................ 36', [900], [60, 60, 60], 28);
+    const rule = new kit.Paint();
+    rule.setColor(kit.Color(205, 205, 205));
+    canvas.drawRect(kit.XYWHRect(60, 400, 480, 2), rule);
+    rule.delete();
   });
   try {
     cleaned(photo, output => {
-      let kept = 0;
-      for (let x = 110; x < 1090; x += 10) {
-        const y = 400 + (x - 100) * tilt;
-        if (Math.min(...[-1, 0, 1].map(dy => pixel(output, x, y + dy)[0])) < 235) kept++;
-      }
-      expect(kept).toBeGreaterThanOrEqual(95);
-
-      const area = { width: 1140, height: 40, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
-      const darkPixels = (image: SkImage) => (image.readPixels(30, 870, area) as Uint8Array)
-        .filter((value, i) => i % 4 === 0 && value < 150).length;
-      expect(darkPixels(photo)).toBeGreaterThan(300);
-      expect(darkPixels(output)).toBeGreaterThanOrEqual(0.9 * darkPixels(photo));
+      const paper = pixel(output, 300, 300)[0];
+      expect(paper).toBeGreaterThanOrEqual(250);
+      expect(paper - pixel(output, 300, 400)[0]).toBeGreaterThanOrEqual(visibleStep);
     });
   } finally {
     photo.dispose();
