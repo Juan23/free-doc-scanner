@@ -300,3 +300,62 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
     photo.dispose();
   }
 });
+
+// Mistake caught: a wide printed grey area taken for shaded paper and whitened in blocks.
+it('keeps a wide mid-grey band grey and in one piece at Clean Normal', () => {
+  const paper = 235;
+  const band = Math.round(paper * 0.48);
+  const photo = drawnPhoto(600, 800, (canvas, kit) => {
+    canvas.clear(kit.Color(paper, paper, paper));
+    drawLines(canvas, kit, 'Itemized deductions', [120, 160], [40, 40, 40], 28);
+    const paint = new kit.Paint();
+    paint.setColor(kit.Color(band, band, band));
+    canvas.drawRect(kit.XYWHRect(300, 220, 240, 480), paint);
+    paint.delete();
+    drawLines(canvas, kit, 'Line 12a', [260, 340, 420, 500, 580, 660], [235, 235, 235], 20);
+  });
+  try {
+    cleaned(photo, output => {
+      const tones: number[] = [];
+      for (let y = 230; y < 690; y += 10) {
+        for (let x = 430; x < 530; x += 10) tones.push(luma(...(Array.from(pixel(output, x, y).slice(0, 3)) as [number, number, number])));
+      }
+      expect(Math.max(...tones)).toBeLessThan(180);
+      expect(Math.max(...tones) - Math.min(...tones)).toBeLessThan(30);
+    });
+  } finally {
+    photo.dispose();
+  }
+});
+
+// Mistake caught: a tone-curve or mask change that whitens pale table lines and dotted leaders (#100).
+it('keeps a pale tilted 1 px line and dotted leaders at Clean Normal', () => {
+  const tilt = Math.tan((2 * Math.PI) / 180);
+  const photo = drawnPhoto(1200, 1600, (canvas, kit) => {
+    canvas.clear(kit.Color(230, 230, 230));
+    const line = new kit.Paint();
+    line.setColor(kit.Color(180, 180, 180));
+    line.setStrokeWidth(1);
+    canvas.drawLine(100, 400, 1100, 400 + 1000 * tilt, line);
+    line.delete();
+    drawLines(canvas, kit, 'Cables HDMI ........................................ 36', [900], [60, 60, 60], 28);
+  });
+  try {
+    cleaned(photo, output => {
+      let kept = 0;
+      for (let x = 110; x < 1090; x += 10) {
+        const y = 400 + (x - 100) * tilt;
+        if (Math.min(...[-1, 0, 1].map(dy => pixel(output, x, y + dy)[0])) < 235) kept++;
+      }
+      expect(kept).toBeGreaterThanOrEqual(95);
+
+      const area = { width: 1140, height: 40, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
+      const darkPixels = (image: SkImage) => (image.readPixels(30, 870, area) as Uint8Array)
+        .filter((value, i) => i % 4 === 0 && value < 150).length;
+      expect(darkPixels(photo)).toBeGreaterThan(300);
+      expect(darkPixels(output)).toBeGreaterThanOrEqual(0.9 * darkPixels(photo));
+    });
+  } finally {
+    photo.dispose();
+  }
+});

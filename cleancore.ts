@@ -274,6 +274,27 @@ function border(w: number, h: number) {
   return seeds;
 }
 
+// Flat mid-grey that steps sharply off the paper is print; a soft shadow fades into the paper over many pixels.
+function printedGrey(small: Uint8Array, w: number, brightness: number) {
+  const sums = new Float32Array(small.length / 3);
+  for (let i = 0; i < sums.length; i++) sums[i] = (small[3 * i] + small[3 * i + 1] + small[3 * i + 2]) / brightness;
+  const flatMid = new Uint8Array(sums.length);
+  const step = (i: number, j: number) => Math.abs(sums[j] - sums[i]) >= 0.06;
+  for (let i = 0; i < sums.length; i++) {
+    const x = i % w;
+    const flat = !((x > 0 && step(i, i - 1)) || (x < w - 1 && step(i, i + 1))
+      || (i >= w && step(i, i - w)) || (i + w < sums.length && step(i, i + w)));
+    // Stops short of 0.53, the depth of a hard-edged shadow that must still whiten; higher, picture highlights stay in blocks.
+    flatMid[i] = Number(flat && sums[i] >= 0.43 && sums[i] < 0.52);
+  }
+  const isPaper = (i: number) => sums[i] >= 0.8;
+  const nearPaper = (i: number, x: number) => [1, 2, 3].some(d => (x >= d && isPaper(i - d))
+    || (x + d < w && isPaper(i + d)) || isPaper(i - d * w) || isPaper(i + d * w));
+  const seeds: number[] = [];
+  for (let i = 0; i < flatMid.length; i++) if (flatMid[i] && nearPaper(i, i % w)) seeds.push(i);
+  return flood(flatMid, w, seeds);
+}
+
 function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: number) {
   const reference = paperColor(small, w, h);
   const { abs, max } = Math;
@@ -312,7 +333,8 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
   if (reference.coloured) return { paper, art: null, open: null, outside, reference };
 
-  for (let i = 0; i < ink.length; i++) ink[i] *= 1 - outside[i];
+  const printed = printedGrey(small, w, reference.brightness);
+  for (let i = 0; i < ink.length; i++) ink[i] = (ink[i] | printed[i]) * (1 - outside[i]);
   const inkImage = maskImage(ink, w, h);
   let art: Uint8Array;
   try {
