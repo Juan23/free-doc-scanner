@@ -402,7 +402,7 @@ export function prepareClean(image: SkImage): PreparedClean {
       const outH = source.height();
       const amount = Math.max(0, Math.min(2, strength));
       const black = 0.13 + 0.09 * amount;
-      const white = 0.96 - 0.08 * amount;
+      const white = 0.98 - 0.06 * amount;
       return withDisposables(own => {
         const offscreen = gpu ? Skia.Surface.MakeOffscreen(outW, outH) : null;
         const surface = offscreen ?? Skia.Surface.Make(outW, outH);
