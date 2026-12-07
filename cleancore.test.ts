@@ -301,10 +301,10 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
   }
 });
 
-// Mistake caught: a wide printed grey area taken for shaded paper and whitened in blocks.
-it('keeps a wide mid-grey band grey and in one piece at Clean Normal', () => {
+// Mistake caught: a wide printed grey area taken for shaded paper and whitened in blocks, at any camera exposure.
+it.each([0.48, 0.6])('keeps a wide grey band at %s of the paper grey and in one piece at Clean Normal', share => {
   const paper = 235;
-  const band = Math.round(paper * 0.48);
+  const band = Math.round(paper * share);
   const photo = drawnPhoto(600, 800, (canvas, kit) => {
     canvas.clear(kit.Color(paper, paper, paper));
     drawLines(canvas, kit, 'Itemized deductions', [120, 160], [40, 40, 40], 28);
