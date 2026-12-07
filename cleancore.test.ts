@@ -3,7 +3,7 @@
 import type { Canvas as KitCanvas, CanvasKit as Kit } from 'canvaskit-wasm';
 import { AlphaType, ColorType, Skia, type SkImage } from '@shopify/react-native-skia';
 
-import { prepareClean } from './cleancore';
+import { paperTest, prepareClean } from './cleancore';
 
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as { CanvasKit?: unknown }).CanvasKit),
@@ -301,8 +301,13 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
   }
 });
 
-// Mistakes caught: printed grey left out of the picture mask (both rows), or cleaned as open paper (0.6, where the paper test starts).
-it.each([0.48, 0.6])('keeps a wide grey band at %s of the paper grey and in one piece at Clean Normal', share => {
+// Mistakes caught: printed grey left out of the picture mask (every row), cleaned as open paper (the row at paperTest),
+// or taken for a cast shadow because of the dark labels printed inside it.
+it.each([
+  { share: 0.48, labels: false },
+  { share: paperTest, labels: false },
+  { share: 0.5, labels: true },
+])('keeps a wide grey band at $share of the paper grey and in one piece at Clean Normal (dark labels: $labels)', ({ share, labels }) => {
   const paper = 235;
   const band = Math.round(paper * share);
   const photo = drawnPhoto(600, 800, (canvas, kit) => {
@@ -312,7 +317,7 @@ it.each([0.48, 0.6])('keeps a wide grey band at %s of the paper grey and in one 
     paint.setColor(kit.Color(band, band, band));
     canvas.drawRect(kit.XYWHRect(300, 220, 240, 480), paint);
     paint.delete();
-    drawLines(canvas, kit, 'Line 12a', [260, 340, 420, 500, 580, 660], [paper, paper, paper], 20, 310);
+    if (labels) drawLines(canvas, kit, 'Line 12a', [260, 340, 420, 500, 580, 660], [40, 40, 40], 20, 310);
   });
   try {
     cleaned(photo, output => {
