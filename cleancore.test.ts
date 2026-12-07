@@ -62,13 +62,13 @@ function drawnPhoto(width: number, height: number, draw: (canvas: KitCanvas, kit
   return photo;
 }
 
-function drawLines(canvas: KitCanvas, kit: Kit, text: string, ys: number[], [r, g, b]: number[], size: number) {
+function drawLines(canvas: KitCanvas, kit: Kit, text: string, ys: number[], [r, g, b]: number[], size: number, x = 30) {
   const paint = new kit.Paint();
   const typeface = kit.Typeface.GetDefault();
   const font = new kit.Font(typeface, size);
   paint.setAntiAlias(true);
   paint.setColor(kit.Color(r, g, b));
-  for (const y of ys) canvas.drawText(text, 30, y, paint, font);
+  for (const y of ys) canvas.drawText(text, x, y, paint, font);
   font.delete();
   typeface?.delete();
   paint.delete();
@@ -301,7 +301,7 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
   }
 });
 
-// Mistake caught: a wide printed grey area taken for shaded paper and whitened in blocks, at any camera exposure.
+// Mistakes caught: printed grey left out of the picture mask (both rows), or cleaned as open paper (0.6, where the paper test starts).
 it.each([0.48, 0.6])('keeps a wide grey band at %s of the paper grey and in one piece at Clean Normal', share => {
   const paper = 235;
   const band = Math.round(paper * share);
@@ -312,7 +312,7 @@ it.each([0.48, 0.6])('keeps a wide grey band at %s of the paper grey and in one 
     paint.setColor(kit.Color(band, band, band));
     canvas.drawRect(kit.XYWHRect(300, 220, 240, 480), paint);
     paint.delete();
-    drawLines(canvas, kit, 'Line 12a', [260, 340, 420, 500, 580, 660], [235, 235, 235], 20);
+    drawLines(canvas, kit, 'Line 12a', [260, 340, 420, 500, 580, 660], [paper, paper, paper], 20, 310);
   });
   try {
     cleaned(photo, output => {
@@ -322,6 +322,56 @@ it.each([0.48, 0.6])('keeps a wide grey band at %s of the paper grey and in one 
       }
       expect(Math.max(...tones)).toBeLessThan(180);
       expect(Math.max(...tones) - Math.min(...tones)).toBeLessThan(30);
+    });
+  } finally {
+    photo.dispose();
+  }
+});
+
+// Mistake caught: white entry boxes shut inside a printed grey panel kept at the photo's paper tone.
+it('whitens the white boxes of a grey panel at Clean Normal', () => {
+  const paper = 235;
+  const panel = Math.round(paper * 0.5);
+  const boxes = [260, 360, 460];
+  const photo = drawnPhoto(600, 800, (canvas, kit) => {
+    canvas.clear(kit.Color(paper, paper, paper));
+    drawLines(canvas, kit, 'Itemized deductions', [120, 160], [40, 40, 40], 28);
+    const paint = new kit.Paint();
+    paint.setColor(kit.Color(panel, panel, panel));
+    canvas.drawRect(kit.XYWHRect(60, 220, 480, 340), paint);
+    paint.setColor(kit.Color(paper, paper, paper));
+    for (const y of boxes) canvas.drawRect(kit.XYWHRect(300, y, 200, 30), paint);
+    paint.delete();
+  });
+  try {
+    cleaned(photo, output => {
+      for (const y of boxes) {
+        for (const x of [320, 400, 480]) expect(Math.min(...pixel(output, x, y + 15).slice(0, 3))).toBeGreaterThan(250);
+        expect(pixel(output, 200, y)[0]).toBeLessThan(180);
+      }
+    });
+  } finally {
+    photo.dispose();
+  }
+});
+
+// Mistake caught: a phone's sharp shadow across lines of text taken for printed grey and kept as a grey block.
+it('whitens a sharp phone shadow across a receipt at Clean Normal', () => {
+  const lines = Array.from({ length: 20 }, (_, k) => 100 + 34 * k);
+  const photo = drawnPhoto(600, 800, (canvas, kit) => {
+    canvas.clear(kit.Color(236, 233, 229));
+    drawLines(canvas, kit, '1 FISH & CHIPS     214,000', lines, [40, 40, 40], 26);
+    const shadow = new kit.Paint();
+    shadow.setAntiAlias(true);
+    shadow.setColor(kit.Color(0, 0, 0, 0.45));
+    canvas.drawRRect(kit.RRectXY(kit.LTRBRect(120, 380, 480, 760), 40, 40), shadow);
+    shadow.delete();
+  });
+  try {
+    cleaned(photo, output => {
+      for (const y of lines.filter(y => y > 420 && y < 740)) {
+        for (const x of [200, 300, 400]) expect(Math.min(...pixel(output, x, y + 10).slice(0, 3))).toBeGreaterThan(235);
+      }
     });
   } finally {
     photo.dispose();

@@ -245,6 +245,14 @@ function deskColors(small: Uint8Array, candidate: Uint8Array, w: number, h: numb
   return colors;
 }
 
+function forNeighbours(i: number, w: number, n: number, visit: (j: number) => void) {
+  const x = i % w;
+  if (x > 0) visit(i - 1);
+  if (x < w - 1) visit(i + 1);
+  if (i >= w) visit(i - w);
+  if (i + w < n) visit(i + w);
+}
+
 function flood(candidate: Uint8Array, w: number, seeds: number[]) {
   const reached = new Uint8Array(candidate.length);
   const queue = new Int32Array(candidate.length);
@@ -256,14 +264,7 @@ function flood(candidate: Uint8Array, w: number, seeds: number[]) {
     }
   };
   for (const i of seeds) add(i);
-  for (let head = 0; head < tail; head++) {
-    const i = queue[head];
-    const x = i % w;
-    if (x > 0) add(i - 1);
-    if (x < w - 1) add(i + 1);
-    if (i >= w) add(i - w);
-    if (i + w < reached.length) add(i + w);
-  }
+  for (let head = 0; head < tail; head++) forNeighbours(queue[head], w, reached.length, add);
   return reached;
 }
 
@@ -274,39 +275,36 @@ function border(w: number, h: number) {
   return seeds;
 }
 
-// Printed grey has a hard outline, to paper or ink, at any exposure; a shadow fades into the paper or comes in over the page's edge.
-function printedGrey(small: Uint8Array, w: number, h: number, brightness: number) {
+// Levels are shares of the paper's brightness.
+const inkLevel = 0.43;
+const paperLevel = 0.8;
+// Grey stays a clear step under paper, so a gently shaded page has no hard outline.
+const greyTop = 0.7;
+const flatStep = 0.06;
+const hardShare = 0.7;
+// A shadow darkens the ink under it by the paper's own factor; printed grey leaves it as dark as on paper.
+const shadowedInk = 1.8;
+
+const lowerQuartile = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 4)];
+
+// Printed grey has a hard outline to paper or ink; a soft shadow fades into the paper or comes in over the page's edge.
+function printedGrey(small: Uint8Array, smallImage: SkImage, paper: Uint8Array, radius: number, w: number, h: number, brightness: number) {
   const n = w * h;
-  const sums = new Float32Array(n);
-  for (let i = 0; i < n; i++) sums[i] = (small[3 * i] + small[3 * i + 1] + small[3 * i + 2]) / brightness;
-  const neighbours = (i: number, visit: (j: number) => void) => {
-    const x = i % w;
-    if (x > 0) visit(i - 1);
-    if (x < w - 1) visit(i + 1);
-    if (i >= w) visit(i - w);
-    if (i + w < n) visit(i + w);
-  };
+  const levelsOf = (rgb: Uint8Array, step: number) =>
+    Float32Array.from({ length: n }, (_, i) => (rgb[step * i] + rgb[step * i + 1] + rgb[step * i + 2]) / brightness);
+  const levels = levelsOf(small, 3);
+  const darkest = levelsOf(morphChain(smallImage, [[2, false]]), 4);
+  const brightest = levelsOf(morphChain(smallImage, [[2, true]]), 4);
+  const paperLevels = levelsOf(paper, 4);
   const grey = new Uint8Array(n);
+  const inkOnPaper: number[] = [];
   for (let i = 0; i < n; i++) {
     let flat = true;
-    neighbours(i, j => { flat &&= Math.abs(sums[j] - sums[i]) < 0.06; });
-    // Below 0.7 it stays a clear step under paper (0.8), so a gently shaded page has no hard outline.
-    grey[i] = Number(flat && sums[i] >= 0.43 && sums[i] < 0.7);
+    forNeighbours(i, w, n, j => { flat &&= Math.abs(levels[j] - levels[i]) < flatStep; });
+    grey[i] = Number(flat && levels[i] >= inkLevel && levels[i] < greyTop);
+    if (levels[i] < inkLevel && paperLevels[i] >= paperLevel) inkOnPaper.push(darkest[i]);
   }
-  const sharp = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = i % w;
-    const y = (i - x) / w;
-    for (let yy = Math.max(0, y - 2); yy <= Math.min(h - 1, y + 2) && !sharp[i]; yy++) {
-      for (let xx = Math.max(0, x - 2); xx <= Math.min(w - 1, x + 2); xx++) {
-        const level = sums[yy * w + xx];
-        if (level >= 0.8 || level < 0.43) {
-          sharp[i] = 1;
-          break;
-        }
-      }
-    }
-  }
+  const paperInk = inkOnPaper.length ? lowerQuartile(inkOnPaper) : inkLevel;
   // Text and specks inside a grey area belong to it, not to its outline.
   const surround = flood(grey.map(v => 1 - v), w, border(w, h));
   const printed = new Uint8Array(n);
@@ -317,24 +315,33 @@ function printedGrey(small: Uint8Array, w: number, h: number, brightness: number
     let size = 0;
     let outline = 0;
     let hard = 0;
+    let greyCount = 0;
+    let greySum = 0;
     seen[start] = 1;
     region[size++] = start;
     for (let head = 0; head < size; head++) {
       const i = region[head];
       const x = i % w;
+      greyCount += grey[i];
+      greySum += grey[i] * levels[i];
       // The page's edge counts as a soft outline.
       outline += Number(x === 0) + Number(x === w - 1) + Number(i < w) + Number(i >= n - w);
-      neighbours(i, j => {
+      forNeighbours(i, w, n, j => {
         if (surround[j]) {
           outline++;
-          hard += sharp[j];
-        } else if (!seen[j]) {
+          hard += Number(brightest[j] >= paperLevel || darkest[j] < inkLevel);
+        } else if (!seen[j] && levels[j] < paperLevel) {
           seen[j] = 1;
           region[size++] = j;
         }
       });
     }
-    if (hard >= 0.7 * outline) for (let k = 0; k < size; k++) printed[region[k]] = 1;
+    // The paper estimate follows only grey wider than its closing; narrower grey keeps its tone anyway.
+    if (size < (2 * radius + 1) ** 2 || hard < hardShare * outline) continue;
+    const ink: number[] = [];
+    for (let k = 0; k < size; k++) if (darkest[region[k]] < inkLevel) ink.push(darkest[region[k]]);
+    if (ink.length && lowerQuartile(ink) < (greySum / greyCount) * paperInk * shadowedInk) continue;
+    for (let k = 0; k < size; k++) printed[region[k]] = 1;
   }
   return printed;
 }
@@ -353,7 +360,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
     const chroma = abs(r - sum * reference.red) + abs(b - sum * reference.blue);
     candidate[i] = Number(sum < reference.brightness * 0.45
       || (sum < reference.brightness * 0.90 && chroma > sum * 0.065));
-    ink[i] = Number(chroma > sum * 0.085 || sum < reference.brightness * 0.43);
+    ink[i] = Number(chroma > sum * 0.085 || sum < reference.brightness * inkLevel);
     // The draw's paper test at the middle of its ramps.
     paperish[i] = Number(sum >= reference.brightness * 0.6 && chroma < sum * 0.09);
   }
@@ -377,19 +384,25 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
   if (reference.coloured) return { paper, art: null, open: null, outside, reference };
 
-  const printed = printedGrey(small, w, h, reference.brightness);
+  const printed = printedGrey(small, smallImage, paper, radius, w, h, reference.brightness);
   for (let i = 0; i < ink.length; i++) {
-    ink[i] = (ink[i] | printed[i]) * (1 - outside[i]);
+    ink[i] *= 1 - outside[i];
+    printed[i] *= 1 - outside[i];
     // Grey above 0.6 of the paper would otherwise pass as open paper and be cleaned with it.
     paperish[i] *= 1 - printed[i];
   }
   const inkImage = maskImage(ink, w, h);
+  const printedImage = maskImage(printed, w, h);
   let art: Uint8Array;
   try {
     // Opening removes thin text strokes; closing joins artwork tones into a solid mask (dilations 3 + 10 = 13).
     art = morphChain(inkImage, [[2, false], [13, true], [8, false]]);
+    // Printed grey skips the closing, which would shut in the white boxes of a grey panel.
+    const printedArt = morphChain(printedImage, [[radius, true]]);
+    for (let i = 0; i < art.length; i += 4) art[i] |= printedArt[i];
   } finally {
     inkImage.dispose();
+    printedImage.dispose();
   }
 
   // Paper the mask spread over is open to the page; paper-coloured parts of a photo are shut in by the photo.
