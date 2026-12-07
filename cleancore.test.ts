@@ -302,18 +302,21 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
 });
 
 it('keeps a pale thin line at Clean Normal', () => {
-  const surface = Skia.Surface.Make(600, 800)!;
-  const paint = Skia.Paint();
-  surface.getCanvas().clear(Skia.Color('rgb(230,230,230)'));
-  paint.setColor(Skia.Color('rgb(205,205,205)'));
-  surface.getCanvas().drawRect(Skia.XYWHRect(60, 400, 480, 2), paint);
-  const photo = surface.makeImageSnapshot();
-  paint.dispose();
-  surface.dispose();
-  cleaned(photo, output => {
-    const paper = pixel(output, 300, 300)[0];
-    expect(paper).toBeGreaterThanOrEqual(250);
-    expect(paper - pixel(output, 300, 400)[0]).toBeGreaterThanOrEqual(12);
+  const visibleStep = 12;
+  const photo = drawnPhoto(600, 800, (canvas, kit) => {
+    canvas.clear(kit.Color(230, 230, 230));
+    const rule = new kit.Paint();
+    rule.setColor(kit.Color(205, 205, 205));
+    canvas.drawRect(kit.XYWHRect(60, 400, 480, 2), rule);
+    rule.delete();
   });
-  photo.dispose();
+  try {
+    cleaned(photo, output => {
+      const paper = pixel(output, 300, 300)[0];
+      expect(paper).toBeGreaterThanOrEqual(250);
+      expect(paper - pixel(output, 300, 400)[0]).toBeGreaterThanOrEqual(visibleStep);
+    });
+  } finally {
+    photo.dispose();
+  }
 });
