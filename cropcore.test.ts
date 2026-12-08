@@ -12,7 +12,7 @@ jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as { CanvasKit?: CanvasKit }).CanvasKit),
 );
 
-function scene(desk: 'black' | 'brown' | 'wood' | 'white' | 'red footer', width = 900, height = 1200) {
+function scene(desk: 'black' | 'brown' | 'wood' | 'white' | 'red footer' | 'shadow', width = 900, height = 1200) {
   const kit = (globalThis as unknown as { CanvasKit: CanvasKit }).CanvasKit;
   const surface = kit.MakeSurface(width, height)!;
   const canvas = surface.getCanvas();
@@ -20,7 +20,7 @@ function scene(desk: 'black' | 'brown' | 'wood' | 'white' | 'red footer', width 
   const font = new kit.Font(kit.Typeface.GetDefault(), 23);
   const unit = width / 900;
   canvas.scale(unit, height / 1200);
-  const colors = { black: '#101013', brown: '#97704e', wood: '#a78158', white: '#ffffff', 'red footer': '#101013' };
+  const colors = { black: '#101013', brown: '#97704e', wood: '#a78158', white: '#ffffff', 'red footer': '#101013', shadow: '#c4a889' };
   canvas.clear(kit.parseColorString(colors[desk]));
   paint.setAntiAlias(true);
   if (desk === 'black') {
@@ -30,14 +30,15 @@ function scene(desk: 'black' | 'brown' | 'wood' | 'white' | 'red footer', width 
     canvas.drawOval(kit.LTRBRect(22, 190, 112, 326), paint);
     canvas.drawOval(kit.LTRBRect(804, 565, 884, 680), paint);
   }
-  if (desk === 'wood') {
+  if (desk === 'wood' || desk === 'shadow') {
     paint.setColor(kit.Color(146, 108, 72));
     for (let x = 25; x < 900; x += 54) canvas.drawRect(kit.XYWHRect(x, 0, 5, 1200), paint);
   }
 
-  const halfWidth = desk === 'wood' ? 145 : 299;
-  const halfHeight = desk === 'wood' ? 510 : 424;
-  const angle = desk === 'wood' ? -4 : 8;
+  const halfWidth = desk === 'wood' ? 145 : desk === 'shadow' ? 240 : 299;
+  const halfHeight = desk === 'wood' ? 510 : desk === 'shadow' ? 430 : 424;
+  const angle = desk === 'wood' ? -4 : desk === 'shadow' ? -2 : 8;
+  canvas.save();
   canvas.translate(450, 600);
   canvas.rotate(angle, 0, 0);
   const paper = desk === 'white' ? 235 : 250;
@@ -45,11 +46,16 @@ function scene(desk: 'black' | 'brown' | 'wood' | 'white' | 'red footer', width 
   canvas.drawRect(kit.XYWHRect(-halfWidth, -halfHeight, 2 * halfWidth, 2 * halfHeight), paint);
 
   paint.setColor(kit.Color(44, 43, 41));
-  const text = desk === 'wood' ? 'Coffee       120.00' : 'Your statement is ready. Thank you.';
+  const text = desk === 'wood' || desk === 'shadow' ? 'Coffee       120.00' : 'Your statement is ready. Thank you.';
   for (let y = -halfHeight + 64; y < halfHeight - 30; y += 35) canvas.drawText(text, -halfWidth + 32, y, paint, font);
   if (desk === 'red footer') {
     paint.setColor(kit.Color(190, 0, 30));
     canvas.drawRect(kit.XYWHRect(-halfWidth, halfHeight - 36, 2 * halfWidth, 36), paint);
+  }
+  canvas.restore();
+  if (desk === 'shadow') {
+    paint.setColor(kit.Color(0, 0, 0, 0.55));
+    canvas.drawRect(kit.LTRBRect(0, 600, 520, 1200), paint);
   }
   const snapshot = surface.makeImageSnapshot();
   const bytes = snapshot.encodeToBytes(kit.ImageFormat.JPEG, 95)!;
@@ -110,6 +116,15 @@ it('includes the red footer of a white page on a dark desk', () => {
   }
 });
 
+it('keeps the real corners when a dark shadow crosses part of the page on a light desk', () => {
+  const { image, corners } = scene('shadow');
+  try {
+    expectCorners(image, findPageCore(image).corners, corners);
+  } finally {
+    image.dispose();
+  }
+});
+
 it('returns the whole image when there is no page edge', () => {
   const surface = Skia.Surface.Make(240, 320)!;
   surface.getCanvas().clear(Skia.Color('#fafafa'));
@@ -134,6 +149,25 @@ const benchCases = [
 
 (bench ? it.each : it.skip.each)(benchCases)('finds $label in $photo', ({ photo, corners }) => {
   const image = decode(readFileSync(join(bench!, photo + '.jpg')));
+  try {
+    expectCorners(image, findPageCore(image).corners, corners.map(([x, y]) => ({ x, y })));
+  } finally {
+    image.dispose();
+  }
+});
+
+const cord = process.env.CORD;
+// Receipts on a desk with the phone's shadow across part of the page.
+const shadowedReceipts = [
+  { photo: '032', corners: [[258, 383], [1672, 474], [1693, 2578], [212, 2533]] },
+  { photo: '041', corners: [[60, 48], [494, 66], [585, 1002], [20, 1028]] },
+  { photo: '058', corners: [[267, 197], [1505, 195], [1507, 2610], [316, 2653]] },
+  { photo: '074', corners: [[374, 418], [1924, 354], [1934, 3163], [373, 3140]] },
+  { photo: '099', corners: [[186, 155], [657, 170], [686, 1234], [166, 1242]] },
+];
+
+(cord ? it.each : it.skip.each)(shadowedReceipts)('finds the shadowed CORD receipt $photo', ({ photo, corners }) => {
+  const image = decode(readFileSync(join(cord!, photo + '.jpg')));
   try {
     expectCorners(image, findPageCore(image).corners, corners.map(([x, y]) => ({ x, y })));
   } finally {
@@ -178,7 +212,17 @@ const recordedCorners = {
   '5_2': [[1104, 1014], [2027, 982], [1980, 2719], [1048, 2723]],
   '11_1': [[797, 1358], [2230, 1256], [2361, 2669], [940, 2863]],
   '23_1': [[921, 1203], [2016, 1062], [2124, 2717], [921, 2769]],
+  '42_2': [[921, 1222], [2204, 1346], [2204, 2764], [893, 2929]],
 };
+
+(docunet ? it : it.skip)('keeps the corners of a flat page on a slatted bench', () => {
+  const image = decode(readFileSync(join(docunet!, '42_2.jpg')));
+  try {
+    expectCorners(image, findPageCore(image).corners, recordedCorners['42_2'].map(([x, y]) => ({ x, y })));
+  } finally {
+    image.dispose();
+  }
+});
 
 (docunet ? it : it.skip)('finds a real receipt framed more closely on a dark desk', () => {
   const image = decode(readFileSync(join(docunet!, '5_2.jpg')));
