@@ -175,26 +175,30 @@ function fitSide(a: Point, b: Point, left: Int32Array, right: Int32Array): Line 
   return { nx: x, ny: y, distance: x * a.x + y * a.y + offsets[floor(0.15 * offsets.length)] };
 }
 
-// A protrusion (a leg or tab touching the page) drags hull corners outward; fitted sides pull a corner back in when it matters.
+const sideSamples = 24;
+const minTrimEdge = 0.9;
+// A protrusion (a leg or tab touching the page) drags hull corners outward. The fitted sides pull a corner in only when they are edges nearly all along, which a wavy or ragged page does not give.
 const minTrim = 0.03;
-function trimCorners(quad: Quad, width: number, height: number, left: Int32Array, right: Int32Array): Quad {
+function trimCorners(quad: Quad, width: number, height: number, left: Int32Array, right: Int32Array, luma: Uint8Array): Quad {
   const fitted = quad.map((point, i) => fitSide(point, quad[(i + 1) % 4], left, right));
   const centre = { x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4, y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4 };
+  const edgeSamples = (a: Point, b: Point) => sideEdge(a, b, luma, width, height, undefined, 0, 0)?.supported ?? 0;
   return quad.map((corner, i) => {
     const moved = clampCorner(intersect(fitted[(i + 3) % 4], fitted[i]), width, height);
-    const inward = moved && hypot(moved.x - centre.x, moved.y - centre.y) < hypot(corner.x - centre.x, corner.y - centre.y);
-    return moved && inward && hypot(moved.x - corner.x, moved.y - corner.y) > minTrim * hypot(width, height) ? moved : corner;
+    if (!moved || hypot(moved.x - corner.x, moved.y - corner.y) <= minTrim * hypot(width, height)) return corner;
+    if (hypot(moved.x - centre.x, moved.y - centre.y) >= hypot(corner.x - centre.x, corner.y - centre.y)) return corner;
+    const prev = quad[(i + 3) % 4];
+    const next = quad[(i + 1) % 4];
+    const now = edgeSamples(prev, corner) + edgeSamples(corner, next);
+    const trimmed = edgeSamples(prev, moved) + edgeSamples(moved, next);
+    return trimmed > now && trimmed >= minTrimEdge * 2 * sideSamples ? moved : corner;
   }) as Quad;
 }
 
-// How far, in pixels of the 300 px copy, a side may move to a stronger edge, and how much of the page area it may then grow outward.
-const edgeSnapRange = 3;
-const outwardMargin = 0.02;
-
-function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, height: number, left: Int32Array, right: Int32Array): Quad | undefined {
-  const lines = quad.map((point, i) => sideEdge(point, quad[(i + 1) % 4], luma, width, height, edgeSnapRange)?.line);
+function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, height: number, left: Int32Array, right: Int32Array, edgesOnAllSides = false): Quad | undefined {
+  const lines = quad.map((point, i) => sideEdge(point, quad[(i + 1) % 4], luma, width, height)?.line);
   const supported = lines.filter(Boolean).length;
-  if (!supported) return;
+  if (!supported || (edgesOnAllSides && supported < 4)) return;
   const sides = lines.map((line, i) => {
     const a = quad[i];
     const b = quad[(i + 1) % 4];
@@ -205,7 +209,7 @@ function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, heig
     const { nx, ny, distance } = side;
     const halfPixel = (abs(nx) + abs(ny)) / 2;
     const outer = hull.reduce((d, p) => min(d, nx * p.x + ny * p.y - halfPixel), distance);
-    const limit = outwardMargin * quadArea(quad) / hypot(b.x - a.x, b.y - a.y);
+    const limit = 0.03 * quadArea(quad) / hypot(b.x - a.x, b.y - a.y);
     return { nx, ny, distance: max(min(distance, base.distance) - limit, outer) };
   });
   const corners: Point[] = [];
@@ -292,7 +296,8 @@ function quadChroma(quad: Quad, chroma: Int16Array, width: number, height: numbe
 
 const maxLumaSpread = 15;
 const maxChromaGap = 16;
-const maxHueGap = 40;
+const maxRedBlueGap = 40;
+const minDeskMargin = 0.02;
 
 function isEvenPageColour(current: Quad, updated: Quad, luma: Uint8Array, chroma: Int16Array, width: number, height: number, pageChroma: number): boolean {
   const { minX, maxX, minY, maxY } = bounds(updated, width, height);
@@ -428,7 +433,7 @@ function fillHoles(mask: Uint8Array, width: number, height: number): void {
   for (let i = 0; i < mask.length; i++) mask[i] = outside[i] ? 0 : 1;
 }
 
-function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: number, runs: Int32Array, mergeSplit = false): Quad | undefined {
+function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: number, runs: Int32Array, mergeSplit = false, edgesOnAllSides = false): Quad | undefined {
   const neighbors = [-width, width];
   const minimumArea = 0.15 * mask.length;
   // Print and edge pixels leave holes, so measure the final area on the fitted quad.
@@ -469,8 +474,8 @@ function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: 
     const hull = convexHull(points);
     const largest = largestQuad(hull);
     if (!largest || area < 0.35 * quadArea(largest)) return;
-    const quad = trimCorners(largest, width, height, left, right);
-    const page = refine(quad, hull, luma, width, height, left, right);
+    const quad = trimCorners(largest, width, height, left, right, luma);
+    const page = refine(quad, hull, luma, width, height, left, right, edgesOnAllSides);
     return page && quadArea(page) >= minimumArea ? page : undefined;
   }
   for (let start = 0; start < mask.length; start++) {
@@ -526,6 +531,8 @@ export function findPageCore(image: SkImage): { corners: Quad } {
 
   const luma = new Uint8Array(width * height);
   const chroma = new Int16Array(luma.length);
+  const saturation = new Uint8Array(luma.length);
+  const spreads = new Uint32Array(256);
   const paper = new Uint8Array(luma.length);
   const distance = new Uint8Array(luma.length);
   const histogram = new Uint32Array(256);
@@ -541,7 +548,10 @@ export function findPageCore(image: SkImage): { corners: Quad } {
       luma[i] = value;
       chroma[i] = r - b;
       histogram[value]++;
-      if (max(r, g, b) - min(r, g, b) <= 80) paper[i] = value;
+      const spread = max(r, g, b) - min(r, g, b);
+      saturation[i] = spread;
+      spreads[spread]++;
+      if (spread <= 80) paper[i] = value;
       if (!x || x === width - 1 || !y || y === height - 1) {
         edgeLuma.push(value);
         edgeChroma.push(r - b);
@@ -567,17 +577,14 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   for (let i = 0; i < mask.length; i++) mask[i] = paper[i] > threshold || distance[i] > contrast ? 1 : 0;
   // A coloured cover on a neutral desk: its saturated margin outlines the page, and a tab of another colour is left out.
   function colouredPage() {
-    const saturation = new Uint8Array(luma.length);
-    const spreads = new Uint32Array(256);
-    for (let i = 0, p = 0; i < saturation.length; i++, p += 4) {
-      saturation[i] = max(rgba![p], rgba![p + 1], rgba![p + 2]) - min(rgba![p], rgba![p + 1], rgba![p + 2]);
-      spreads[saturation[i]]++;
-    }
     const cutoff = otsu(spreads);
     const dominant = median(Array.from(chroma).filter((_, i) => saturation[i] > cutoff));
-    for (let i = 0; i < mask.length; i++) mask[i] = saturation[i] > cutoff && abs(chroma[i] - dominant) <= maxHueGap ? 1 : 0;
+    for (let i = 0; i < mask.length; i++) mask[i] = saturation[i] > cutoff && abs(chroma[i] - dominant) <= maxRedBlueGap ? 1 : 0;
     fillHoles(mask, width, height);
-    return largestPage(mask, luma, width, height, runs);
+    const page = largestPage(mask, luma, width, height, runs, false, true);
+    // A coloured area that reaches the frame's edge is part of something larger than a page.
+    const margin = minDeskMargin * max(width, height);
+    return page?.every(({ x, y }) => x >= margin && x <= width - margin && y >= margin && y <= height - margin) ? page : undefined;
   }
   const found = largestPage(mask, luma, width, height, runs) ?? segmentedPage(paper, threshold) ??
     segmentedPage(distance, contrast) ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??

@@ -356,5 +356,6 @@ function scoreFolder(folder: string, outPath?: string) {
 (training ? it : it.skip)('finds the page within 2% of the diagonal in every training photo', () => {
   const { lines, right, total } = scoreFolder(training!);
   console.log(lines.join('\n') + `\ntraining: ${right}/${total} within 2% of diagonal`);
+  expect(total).toBeGreaterThan(0);
   expect(right).toBe(total);
 }, 60000);
