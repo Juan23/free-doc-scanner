@@ -5,7 +5,7 @@ import { join } from 'path';
 import { AlphaType, ColorType, ImageFormat, type SkImage } from '@shopify/react-native-skia';
 
 import { prepareClean } from './cleancore';
-import { cropPage, findPage } from './crop';
+import { cropPage, findPage, type Quad } from './crop';
 import { readPage } from './scans';
 
 const mockFiles = new Map<string, Uint8Array>();
@@ -125,4 +125,65 @@ const photos = colour ? readdirSync(colour).filter(name => /\.jpe?g$/i.test(name
       mockFiles.delete(destination);
     }
   }, 15_000,
+);
+
+const coverSaturation = 0.4;
+const lumaOf = (px: Uint8Array, i: number) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+const saturationOf = (px: Uint8Array, i: number) => {
+  const peak = Math.max(px[i], px[i + 1], px[i + 2]);
+  return (peak - Math.min(px[i], px[i + 1], px[i + 2])) / Math.max(1, peak);
+};
+
+// Share of the cover's coloured paper that came out white or grey, and of its print that came out light.
+function coverLoss(page: SkImage, output: SkImage, gray: boolean) {
+  const info = { width: page.width(), height: page.height(), colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
+  const before = page.readPixels(0, 0, info) as Uint8Array;
+  const after = output.readPixels(0, 0, info) as Uint8Array;
+  let paper = 0;
+  let paperLost = 0;
+  let print = 0;
+  let printLost = 0;
+  for (let i = 0; i < before.length; i += 4) {
+    if (Math.max(before[i], before[i + 1], before[i + 2]) >= 90 && saturationOf(before, i) >= coverSaturation) {
+      paper++;
+      paperLost += Number(gray ? lumaOf(after, i) > 200 : saturationOf(after, i) < 0.2);
+    } else if (lumaOf(before, i) < 80) {
+      print++;
+      printLost += Number(lumaOf(after, i) > 160);
+    }
+  }
+  return { paperLost: paperLost / paper, printLost: printLost / print };
+}
+
+const training = process.env.TRAINING;
+const covers = training
+  ? Object.keys(JSON.parse(mockReadFileSync(join(training, 'corners.json'), 'utf8'))).filter(name => name.startsWith('book-cover'))
+  : [];
+
+(training ? it.each : it.skip.each)(covers.length ? covers : ['no covers'])(
+  'keeps the cover of %s coloured with its print under Clean and Grayscale instead of whitening it as white paper',
+  async name => {
+    const source = join(training!, name);
+    const destination = `mem://${name}`;
+    const trueCorners: Quad = JSON.parse(mockReadFileSync(join(training!, 'corners.json'), 'utf8'))[name]
+      .map(([x, y]: number[]) => ({ x, y }));
+    await cropPage(source, trueCorners, destination);
+    const page = await readPage(destination);
+    const prepared = prepareClean(page);
+    try {
+      const loss = ['clean', 'grayscale'].map(filter => {
+        const output = prepared.draw(page, 1, filter === 'grayscale', { gpu: false });
+        try {
+          return { filter, ...coverLoss(page, output, filter === 'grayscale') };
+        } finally {
+          output.dispose();
+        }
+      });
+      expect(loss.filter(({ paperLost, printLost }) => paperLost > 0.1 || printLost > 0.03)).toEqual([]);
+    } finally {
+      prepared.dispose();
+      page.dispose();
+      mockFiles.delete(destination);
+    }
+  }, 30_000,
 );
