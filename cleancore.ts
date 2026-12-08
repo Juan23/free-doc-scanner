@@ -273,7 +273,7 @@ function forNeighbours(i: number, w: number, n: number, visit: (j: number) => vo
   if (i + w < n) visit(i + w);
 }
 
-function flood(candidate: Uint8Array, w: number, seeds: number[]) {
+function flood(candidate: Uint8Array, w: number, seeds: number[], crosses?: (i: number, j: number) => boolean) {
   const reached = new Uint8Array(candidate.length);
   const queue = new Int32Array(candidate.length);
   let tail = 0;
@@ -284,7 +284,14 @@ function flood(candidate: Uint8Array, w: number, seeds: number[]) {
     }
   };
   for (const i of seeds) add(i);
-  for (let head = 0; head < tail; head++) forNeighbours(queue[head], w, reached.length, add);
+  let current = 0;
+  const visit = crosses ? (j: number) => {
+    if (candidate[j] && !reached[j] && crosses(current, j)) add(j);
+  } : add;
+  for (let head = 0; head < tail; head++) {
+    current = queue[head];
+    forNeighbours(current, w, reached.length, visit);
+  }
   return reached;
 }
 
@@ -310,8 +317,29 @@ const shadowedInk = 1.8;
 
 const lowerQuartile = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 4)];
 
+function keepBroadShadows(shade: Uint8Array, w: number) {
+  const result = new Uint8Array(shade.length);
+  const area = new Int32Array(shade.length);
+  // Blurred print can also join the paper through small changes in tone.
+  const minimum = shade.length * 0.02;
+  let size = 0;
+  const add = (i: number) => {
+    if (!shade[i]) return;
+    shade[i] = 0;
+    area[size++] = i;
+  };
+  for (let i = 0; i < shade.length; i++) {
+    if (!shade[i]) continue;
+    size = 0;
+    add(i);
+    for (let head = 0; head < size; head++) forNeighbours(area[head], w, shade.length, add);
+    if (size >= minimum) for (let j = 0; j < size; j++) result[area[j]] = 1;
+  }
+  return result;
+}
+
 // Printed grey has a hard outline to paper or ink; a soft shadow fades into the paper or comes in over the page's edge.
-function printedGrey(small: Uint8Array, smallImage: SkImage, paper: Uint8Array, radius: number, w: number, h: number, brightness: number) {
+function printedGrey(small: Uint8Array, smallImage: SkImage, paper: Uint8Array, shadedPaper: Uint8Array, radius: number, w: number, h: number, brightness: number) {
   const n = w * h;
   const levelsOf = (rgb: Uint8Array, step: number) =>
     Float32Array.from({ length: n }, (_, i) => (rgb[step * i] + rgb[step * i + 1] + rgb[step * i + 2]) / brightness);
@@ -320,7 +348,7 @@ function printedGrey(small: Uint8Array, smallImage: SkImage, paper: Uint8Array, 
   for (let i = 0; i < n; i++) {
     let flat = true;
     forNeighbours(i, w, n, j => { flat &&= Math.abs(levels[j] - levels[i]) < flatStep; });
-    grey[i] = Number(flat && levels[i] >= inkLevel && levels[i] < greyTop);
+    grey[i] = Number(!shadedPaper[i] && flat && levels[i] >= inkLevel && levels[i] < greyTop);
   }
   // Text and specks inside a grey area belong to it, not to its outline.
   const surround = flood(grey.map(v => 1 - v), w, border(w, h));
@@ -381,9 +409,16 @@ function printedGrey(small: Uint8Array, smallImage: SkImage, paper: Uint8Array, 
 function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: number) {
   const reference = paperColor(small, w, h);
   const { abs, max } = Math;
+  const radius = max(1, Math.round(max(w, h) / 115));
+  const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
+  let outside = new Uint8Array(w * h);
+  if (reference.coloured) return { paper, art: null, open: null, outside, reference };
+
   const candidate = new Uint8Array(w * h);
   const ink = new Uint8Array(w * h);
   const paperish = new Uint8Array(w * h);
+  const shade = new Uint8Array(w * h);
+  const litPaper: number[] = [];
   for (let i = 0; i < candidate.length; i++) {
     const r = small[3 * i];
     const g = small[3 * i + 1];
@@ -394,12 +429,13 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
       || (sum < reference.brightness * 0.90 && chroma > sum * 0.065));
     ink[i] = Number(chroma > sum * 0.085 || sum < reference.brightness * inkLevel);
     paperish[i] = Number(sum >= reference.brightness * paperTest && chroma < sum * 0.09);
+    const localPaper = paper[4 * i] + paper[4 * i + 1] + paper[4 * i + 2];
+    shade[i] = Number(sum >= reference.brightness * 0.23 && sum >= localPaper * 0.82 && chroma < sum * 0.10);
+    if (paperish[i] && sum >= reference.brightness * paperLevel) litPaper.push(i);
   }
   const desk = deskColors(small, candidate, w, h);
   // Requiring three corners protects photos and bands printed to the page edge.
-  // A coloured page is not whitened, so desk removal there leaves white flecks on its shaded edges.
-  let outside = new Uint8Array(w * h);
-  if (desk.length >= 3 && !reference.coloured) {
+  if (desk.length >= 3) {
     for (let i = 0; i < candidate.length; i++) {
       if (!candidate[i]) continue;
       const r = small[3 * i];
@@ -411,13 +447,19 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
     }
     outside = flood(candidate, w, border(w, h));
   }
-  const radius = max(1, Math.round(max(w, h) / 115));
-  const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
-  if (reference.coloured) return { paper, art: null, open: null, outside, reference };
 
-  const printed = printedGrey(small, smallImage, paper, radius, w, h, reference.brightness);
+  // A cast shadow joins lit paper through small changes in tone.
+  const connectedShade = flood(shade, w, litPaper, (i, j) =>
+    max(abs(small[3 * i] - small[3 * j]), abs(small[3 * i + 1] - small[3 * j + 1]),
+      abs(small[3 * i + 2] - small[3 * j + 2])) <= 10);
+  for (let i = 0; i < shade.length; i++) {
+    const sum = small[3 * i] + small[3 * i + 1] + small[3 * i + 2];
+    shade[i] = sum < reference.brightness * greyTop ? connectedShade[i] : 0;
+  }
+  const shadedPaper = keepBroadShadows(shade, w);
+  const printed = printedGrey(small, smallImage, paper, shadedPaper, radius, w, h, reference.brightness);
   for (let i = 0; i < ink.length; i++) {
-    ink[i] *= 1 - outside[i];
+    ink[i] *= 1 - (outside[i] | shadedPaper[i]);
     printed[i] *= 1 - outside[i];
     // Grey above paperTest would otherwise pass as open paper and be cleaned with it.
     paperish[i] *= 1 - printed[i];
