@@ -156,6 +156,25 @@ const benchCases = [
   }
 });
 
+const cord = process.env.CORD;
+// Receipts on a desk with the phone's shadow across part of the page (#161).
+const shadowedReceipts = [
+  { photo: '032', corners: [[262, 379], [1714, 468], [1748, 2625], [192, 2555]] },
+  { photo: '041', corners: [[61, 50], [508, 66], [602, 1015], [73, 1038]] },
+  { photo: '058', corners: [[263, 190], [1523, 190], [1534, 2618], [563, 2664]] },
+  { photo: '074', corners: [[389, 431], [1915, 374], [1956, 3137], [378, 3147]] },
+  { photo: '099', corners: [[192, 161], [657, 177], [702, 1257], [166, 1189]] },
+];
+
+(cord ? it.each : it.skip.each)(shadowedReceipts)('finds the shadowed CORD receipt $photo', ({ photo, corners }) => {
+  const image = decode(readFileSync(join(cord!, photo + '.jpg')));
+  try {
+    expectCorners(image, findPageCore(image).corners, corners.map(([x, y]) => ({ x, y })));
+  } finally {
+    image.dispose();
+  }
+});
+
 function measure(image: SkImage) {
   const start = performance.now();
   const { corners } = findPageCore(image);

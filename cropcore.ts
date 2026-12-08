@@ -349,7 +349,7 @@ function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: 
       }
     }
     if (touchesBorder) continue;
-    if (mergeSplit && size >= minimumArea * 0.15) splitParts.push({ runs: Array.from(runs.subarray(0, tail)), size });
+    if (mergeSplit && size >= minimumArea / 2) splitParts.push({ runs: Array.from(runs.subarray(0, tail)), size });
     if (size < bestSize) continue;
     const page = fitRuns(runs, tail, size);
     if (page) {
