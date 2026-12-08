@@ -151,7 +151,7 @@ const cord = process.env.CORD;
       const output = prepared.draw(page, 1, gray, { gpu: false });
       try {
         const pixels = output.readPixels(0, 0, info) as Uint8Array;
-        const shadowLuma = (left: number, right: number, top: number, bottom: number, quantile: number) => {
+        const regionLuma = (left: number, right: number, top: number, bottom: number, quantile: number) => {
           const values: number[] = [];
           for (let y = Math.round(top * height); y < bottom * height; y++) {
             for (let x = Math.round(left * width); x < right * width; x++) {
@@ -160,8 +160,12 @@ const cord = process.env.CORD;
           }
           return values.sort((a, b) => a - b)[Math.floor(values.length * quantile)];
         };
-        expect(shadowLuma(0.09, 0.19, 0.93, 0.97, 0.5)).toBeGreaterThan(220);
-        expect(shadowLuma(0.09, 0.20, 0.79, 0.85, 0.1)).toBeLessThan(110);
+        expect(regionLuma(0.09, 0.19, 0.93, 0.97, 0.5)).toBeGreaterThan(220);
+        expect(regionLuma(0.09, 0.20, 0.79, 0.85, 0.1)).toBeLessThan(110);
+        // Blank paper just above and to the right of GRANDTOTAL, then the word itself.
+        expect(regionLuma(0.335, 0.365, 0.701, 0.705, 0.5)).toBeGreaterThan(220);
+        expect(regionLuma(0.407, 0.412, 0.735, 0.742, 0.5)).toBeGreaterThan(220);
+        expect(regionLuma(0.31, 0.405, 0.71, 0.745, 0.1)).toBeLessThan(60);
       } finally {
         output.dispose();
       }

@@ -305,6 +305,7 @@ function border(w: number, h: number) {
 // Levels are shares of the paper's brightness.
 const inkLevel = 0.43;
 const paperLevel = 0.8;
+const shadePaperLevel = 0.82;
 // Grey stays a clear step under paper, so a gently shaded page has no hard outline.
 const greyTop = 0.7;
 const flatStep = 0.06;
@@ -320,7 +321,7 @@ const lowerQuartile = (values: number[]) => values.sort((a, b) => a - b)[Math.fl
 function keepBroadShadows(shade: Uint8Array, w: number) {
   const result = new Uint8Array(shade.length);
   const area = new Int32Array(shade.length);
-  // Blurred print can also join the paper through small changes in tone.
+  // Drop shaded areas under 2% of the frame, since blurred print can also blend into paper.
   const minimum = shade.length * 0.02;
   let size = 0;
   const add = (i: number) => {
@@ -412,6 +413,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   const radius = max(1, Math.round(max(w, h) / 115));
   const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
   let outside = new Uint8Array(w * h);
+  // Desk removal leaves white flecks on the shaded edges of coloured pages.
   if (reference.coloured) return { paper, art: null, open: null, outside, reference };
 
   const candidate = new Uint8Array(w * h);
@@ -427,10 +429,9 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
     const chroma = abs(r - sum * reference.red) + abs(b - sum * reference.blue);
     candidate[i] = Number(sum < reference.brightness * 0.45
       || (sum < reference.brightness * 0.90 && chroma > sum * 0.065));
-    ink[i] = Number(chroma > sum * 0.085 || sum < reference.brightness * inkLevel);
     paperish[i] = Number(sum >= reference.brightness * paperTest && chroma < sum * 0.09);
     const localPaper = paper[4 * i] + paper[4 * i + 1] + paper[4 * i + 2];
-    shade[i] = Number(sum >= reference.brightness * 0.23 && sum >= localPaper * 0.82 && chroma < sum * 0.10);
+    shade[i] = Number(sum >= reference.brightness * 0.23 && sum >= localPaper * shadePaperLevel && chroma < sum * 0.10);
     if (paperish[i] && sum >= reference.brightness * paperLevel) litPaper.push(i);
   }
   const desk = deskColors(small, candidate, w, h);
@@ -458,8 +459,26 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   }
   const shadedPaper = keepBroadShadows(shade, w);
   const printed = printedGrey(small, smallImage, paper, shadedPaper, radius, w, h, reference.brightness);
+  const inkCutoff = reference.brightness * inkLevel;
+  // Near shade dark enough to overlap the ink cutoff, use local paper to keep blurred print out of artwork.
+  const darkShade = shadedPaper.map((shaded, i) => {
+    if (!shaded) return 0;
+    const localPaper = paper[4 * i] + paper[4 * i + 1] + paper[4 * i + 2];
+    return Number(localPaper * shadePaperLevel < inkCutoff);
+  });
+  const nearShade = darkShade.includes(1)
+    ? withDisposables(own => morphChain(own(maskImage(darkShade, w, h)), [[radius, true]]))
+    : null;
   for (let i = 0; i < ink.length; i++) {
-    ink[i] *= 1 - (outside[i] | shadedPaper[i]);
+    if (!outside[i] && !shadedPaper[i]) {
+      const r = small[3 * i];
+      const b = small[3 * i + 2];
+      const sum = r + small[3 * i + 1] + b;
+      const localPaper = paper[4 * i] + paper[4 * i + 1] + paper[4 * i + 2];
+      const cutoff = nearShade?.[4 * i] ? localPaper * inkLevel : inkCutoff;
+      const chroma = abs(r - sum * reference.red) + abs(b - sum * reference.blue);
+      ink[i] = Number(chroma > sum * 0.085 || sum < cutoff);
+    }
     printed[i] *= 1 - outside[i];
     // Grey above paperTest would otherwise pass as open paper and be cleaned with it.
     paperish[i] *= 1 - printed[i];
