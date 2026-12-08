@@ -276,6 +276,7 @@ function quadChroma(quad: Quad, chroma: Int16Array, width: number, height: numbe
 
 const maxLumaSpread = 15;
 const maxChromaGap = 16;
+const maxHueGap = 40;
 
 function isEvenPageColour(current: Quad, updated: Quad, luma: Uint8Array, chroma: Int16Array, width: number, height: number, pageChroma: number): boolean {
   const { minX, maxX, minY, maxY } = bounds(updated, width, height);
@@ -509,11 +510,9 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   const luma = new Uint8Array(width * height);
   const chroma = new Int16Array(luma.length);
   const paper = new Uint8Array(luma.length);
-  const saturation = new Uint8Array(luma.length);
   const distance = new Uint8Array(luma.length);
   const histogram = new Uint32Array(256);
   const distances = new Uint32Array(256);
-  const saturations = new Uint32Array(256);
   const edgeLuma: number[] = [];
   const edgeChroma: number[] = [];
   for (let y = 0, i = 0, p = 0; y < height; y++) {
@@ -525,10 +524,7 @@ export function findPageCore(image: SkImage): { corners: Quad } {
       luma[i] = value;
       chroma[i] = r - b;
       histogram[value]++;
-      const spread = max(r, g, b) - min(r, g, b);
-      saturation[i] = spread;
-      saturations[spread]++;
-      if (spread <= 80) paper[i] = value;
+      if (max(r, g, b) - min(r, g, b) <= 80) paper[i] = value;
       if (!x || x === width - 1 || !y || y === height - 1) {
         edgeLuma.push(value);
         edgeChroma.push(r - b);
@@ -545,17 +541,30 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   const mask = new Uint8Array(luma.length);
   // Each row can start at most one run for every two pixels, rounded up.
   const runs = new Int32Array((width + width % 2) * height);
-  function segmentedPage(values: Uint8Array, threshold: number, fill = false) {
+  function segmentedPage(values: Uint8Array, threshold: number) {
     for (let i = 0; i < values.length; i++) mask[i] = values[i] > threshold ? 1 : 0;
-    if (fill) fillHoles(mask, width, height);
     return largestPage(mask, luma, width, height, runs);
   }
   const threshold = otsu(histogram);
   const contrast = otsu(distances);
   for (let i = 0; i < mask.length; i++) mask[i] = paper[i] > threshold || distance[i] > contrast ? 1 : 0;
+  // A coloured cover on a neutral desk: its saturated margin outlines the page, and a tab of another colour is left out.
+  function colouredPage() {
+    const saturation = new Uint8Array(luma.length);
+    const spreads = new Uint32Array(256);
+    for (let i = 0, p = 0; i < saturation.length; i++, p += 4) {
+      saturation[i] = max(rgba![p], rgba![p + 1], rgba![p + 2]) - min(rgba![p], rgba![p + 1], rgba![p + 2]);
+      spreads[saturation[i]]++;
+    }
+    const cutoff = otsu(spreads);
+    const dominant = median(Array.from(chroma).filter((_, i) => saturation[i] > cutoff));
+    for (let i = 0; i < mask.length; i++) mask[i] = saturation[i] > cutoff && abs(chroma[i] - dominant) <= maxHueGap ? 1 : 0;
+    fillHoles(mask, width, height);
+    return largestPage(mask, luma, width, height, runs);
+  }
   const found = largestPage(mask, luma, width, height, runs) ?? segmentedPage(paper, threshold) ??
     segmentedPage(distance, contrast) ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
-    largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true) ?? segmentedPage(saturation, otsu(saturations), true);
+    largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true) ?? colouredPage();
   if (!found) return { corners: whole };
   const page = extendShadowCorner(found, luma, chroma, width, height);
 
