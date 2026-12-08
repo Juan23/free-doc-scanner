@@ -315,18 +315,18 @@ function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: strin
 }
 
 const smartdocFramed = process.env.SMARTDOC_FRAMED;
+const training = process.env.TRAINING;
 
-(smartdocFramed ? it : it.skip)('scores SmartDoc framed photos against true corners', () => {
-  const truth = JSON.parse(readFileSync(join(smartdocFramed!, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
+function scoreFolder(folder: string, outPath?: string) {
+  const truth = JSON.parse(readFileSync(join(folder, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
   const files = Object.keys(truth).sort();
-  const outPath = process.env.OUT;
   if (outPath) mkdirSync(dirname(outPath), { recursive: true });
 
   const lines = ['file\tstatus\tmax_err_pct\tfind_ms'];
   let right = 0;
 
   for (const file of files) {
-    const image = decode(readFileSync(join(smartdocFramed!, file)));
+    const image = decode(readFileSync(join(folder, file)));
     try {
       const start = performance.now();
       const { corners } = findPageCore(image);
@@ -342,8 +342,19 @@ const smartdocFramed = process.env.SMARTDOC_FRAMED;
     }
   }
 
-  console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${files.length} within 2% of diagonal`);
   if (outPath) writeFileSync(outPath, lines.join('\n') + '\n');
-  expect(files.length).toBe(95);
+  return { lines, right, total: files.length };
+}
+
+(smartdocFramed ? it : it.skip)('scores SmartDoc framed photos against true corners', () => {
+  const { lines, right, total } = scoreFolder(smartdocFramed!, process.env.OUT);
+  console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${total} within 2% of diagonal`);
+  expect(total).toBe(95);
   expect(right).toBeGreaterThanOrEqual(88);
+}, 60000);
+
+(training ? it : it.skip)('finds the page within 2% of the diagonal in every training photo', () => {
+  const { lines, right, total } = scoreFolder(training!);
+  console.log(lines.join('\n') + `\ntraining: ${right}/${total} within 2% of diagonal`);
+  expect(right).toBe(total);
 }, 60000);
