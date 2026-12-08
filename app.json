@@ -9,7 +9,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.juan23.freedocscanner",
-      "buildNumber": "17",
+      "buildNumber": "18",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -30,7 +30,7 @@
         "android.permission.SYSTEM_ALERT_WINDOW"
       ],
       "allowBackup": false,
-      "versionCode": 17
+      "versionCode": 18
     },
     "plugins": [
       [
