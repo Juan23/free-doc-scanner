@@ -382,6 +382,35 @@ function extendShadowCorner(quad: Quad, luma: Uint8Array, chroma: Int16Array, wi
   return current;
 }
 
+// Sets every pixel not reachable from the border through unset pixels, so print inside a page stops counting as a hole.
+function fillHoles(mask: Uint8Array, width: number, height: number): void {
+  const outside = new Uint8Array(mask.length);
+  const stack = new Int32Array(mask.length);
+  let top = 0;
+  const push = (i: number) => {
+    if (mask[i] || outside[i]) return;
+    outside[i] = 1;
+    stack[top++] = i;
+  };
+  for (let x = 0; x < width; x++) {
+    push(x);
+    push((height - 1) * width + x);
+  }
+  for (let y = 0; y < height; y++) {
+    push(y * width);
+    push(y * width + width - 1);
+  }
+  while (top) {
+    const i = stack[--top];
+    const x = i % width;
+    if (x) push(i - 1);
+    if (x < width - 1) push(i + 1);
+    if (i >= width) push(i - width);
+    if (i < mask.length - width) push(i + width);
+  }
+  for (let i = 0; i < mask.length; i++) mask[i] = outside[i] ? 0 : 1;
+}
+
 function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: number, runs: Int32Array, mergeSplit = false): Quad | undefined {
   const neighbors = [-width, width];
   const minimumArea = 0.15 * mask.length;
@@ -480,9 +509,11 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   const luma = new Uint8Array(width * height);
   const chroma = new Int16Array(luma.length);
   const paper = new Uint8Array(luma.length);
+  const saturation = new Uint8Array(luma.length);
   const distance = new Uint8Array(luma.length);
   const histogram = new Uint32Array(256);
   const distances = new Uint32Array(256);
+  const saturations = new Uint32Array(256);
   const edgeLuma: number[] = [];
   const edgeChroma: number[] = [];
   for (let y = 0, i = 0, p = 0; y < height; y++) {
@@ -494,7 +525,10 @@ export function findPageCore(image: SkImage): { corners: Quad } {
       luma[i] = value;
       chroma[i] = r - b;
       histogram[value]++;
-      if (max(r, g, b) - min(r, g, b) <= 80) paper[i] = value;
+      const spread = max(r, g, b) - min(r, g, b);
+      saturation[i] = spread;
+      saturations[spread]++;
+      if (spread <= 80) paper[i] = value;
       if (!x || x === width - 1 || !y || y === height - 1) {
         edgeLuma.push(value);
         edgeChroma.push(r - b);
@@ -511,8 +545,9 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   const mask = new Uint8Array(luma.length);
   // Each row can start at most one run for every two pixels, rounded up.
   const runs = new Int32Array((width + width % 2) * height);
-  function segmentedPage(values: Uint8Array, threshold: number) {
+  function segmentedPage(values: Uint8Array, threshold: number, fill = false) {
     for (let i = 0; i < values.length; i++) mask[i] = values[i] > threshold ? 1 : 0;
+    if (fill) fillHoles(mask, width, height);
     return largestPage(mask, luma, width, height, runs);
   }
   const threshold = otsu(histogram);
@@ -520,7 +555,7 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   for (let i = 0; i < mask.length; i++) mask[i] = paper[i] > threshold || distance[i] > contrast ? 1 : 0;
   const found = largestPage(mask, luma, width, height, runs) ?? segmentedPage(paper, threshold) ??
     segmentedPage(distance, contrast) ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
-    largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true);
+    largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true) ?? segmentedPage(saturation, otsu(saturations), true);
   if (!found) return { corners: whole };
   const page = extendShadowCorner(found, luma, chroma, width, height);
 
