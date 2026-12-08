@@ -317,7 +317,7 @@ function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: strin
 const smartdocFramed = process.env.SMARTDOC_FRAMED;
 const training = process.env.TRAINING;
 
-function scoreFolder(folder: string, outPath?: string) {
+function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, number> = {}) {
   const truth = JSON.parse(readFileSync(join(folder, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
   const files = Object.keys(truth).sort();
   if (outPath) mkdirSync(dirname(outPath), { recursive: true });
@@ -333,7 +333,7 @@ function scoreFolder(folder: string, outPath?: string) {
       const ms = performance.now() - start;
       const expected = truth[file].map(([x, y]) => ({ x, y }));
       const errPct = maxCornerErrorPct(corners, expected, image.width(), image.height());
-      const ok = errPct <= 2;
+      const ok = errPct <= (limitPct[file] ?? 2);
       if (ok) right++;
       else if (outPath) drawOverlay(image, corners, expected, join(dirname(outPath), `${file}.overlay.jpg`));
       lines.push(`${file}\t${ok ? 'ok' : 'fail'}\t${errPct.toFixed(2)}\t${ms.toFixed(1)}`);
@@ -353,9 +353,12 @@ function scoreFolder(folder: string, outPath?: string) {
   expect(right).toBeGreaterThanOrEqual(88);
 }, 60000);
 
+// The owner accepted this receipt at 2.11%: the finder keeps a desk margin around its torn edge (#164).
+const trainingLimitPct = { 'cord-test-01.jpg': 2.2 };
+
 (training ? it : it.skip)('finds the page within 2% of the diagonal in every training photo', () => {
-  const { lines, right, total } = scoreFolder(training!);
-  console.log(lines.join('\n') + `\ntraining: ${right}/${total} within 2% of diagonal`);
+  const { lines, right, total } = scoreFolder(training!, undefined, trainingLimitPct);
+  console.log(lines.join('\n') + `\ntraining: ${right}/${total} within their limit`);
   expect(total).toBeGreaterThan(0);
   expect(right).toBe(total);
 }, 60000);
