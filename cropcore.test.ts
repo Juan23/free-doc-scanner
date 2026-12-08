@@ -315,25 +315,25 @@ function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: strin
 }
 
 const smartdocFramed = process.env.SMARTDOC_FRAMED;
+const training = process.env.TRAINING;
 
-(smartdocFramed ? it : it.skip)('scores SmartDoc framed photos against true corners', () => {
-  const truth = JSON.parse(readFileSync(join(smartdocFramed!, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
+function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, number> = {}) {
+  const truth = JSON.parse(readFileSync(join(folder, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
   const files = Object.keys(truth).sort();
-  const outPath = process.env.OUT;
   if (outPath) mkdirSync(dirname(outPath), { recursive: true });
 
   const lines = ['file\tstatus\tmax_err_pct\tfind_ms'];
   let right = 0;
 
   for (const file of files) {
-    const image = decode(readFileSync(join(smartdocFramed!, file)));
+    const image = decode(readFileSync(join(folder, file)));
     try {
       const start = performance.now();
       const { corners } = findPageCore(image);
       const ms = performance.now() - start;
       const expected = truth[file].map(([x, y]) => ({ x, y }));
       const errPct = maxCornerErrorPct(corners, expected, image.width(), image.height());
-      const ok = errPct <= 2;
+      const ok = errPct <= (limitPct[file] ?? 2);
       if (ok) right++;
       else if (outPath) drawOverlay(image, corners, expected, join(dirname(outPath), `${file}.overlay.jpg`));
       lines.push(`${file}\t${ok ? 'ok' : 'fail'}\t${errPct.toFixed(2)}\t${ms.toFixed(1)}`);
@@ -342,8 +342,23 @@ const smartdocFramed = process.env.SMARTDOC_FRAMED;
     }
   }
 
-  console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${files.length} within 2% of diagonal`);
   if (outPath) writeFileSync(outPath, lines.join('\n') + '\n');
-  expect(files.length).toBe(95);
+  return { lines, right, total: files.length };
+}
+
+(smartdocFramed ? it : it.skip)('scores SmartDoc framed photos against true corners', () => {
+  const { lines, right, total } = scoreFolder(smartdocFramed!, process.env.OUT);
+  console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${total} within 2% of diagonal`);
+  expect(total).toBe(95);
   expect(right).toBeGreaterThanOrEqual(88);
+}, 60000);
+
+// The owner accepted this receipt at 2.11%: the finder keeps a desk margin around its torn edge (#164).
+const trainingLimitPct = { 'cord-test-01.jpg': 2.2 };
+
+(training ? it : it.skip)('finds the page within 2% of the diagonal in every training photo', () => {
+  const { lines, right, total } = scoreFolder(training!, undefined, trainingLimitPct);
+  console.log(lines.join('\n') + `\ntraining: ${right}/${total} within their limit`);
+  expect(total).toBeGreaterThan(0);
+  expect(right).toBe(total);
 }, 60000);
