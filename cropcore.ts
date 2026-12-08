@@ -123,10 +123,6 @@ function sideEdge(a: Point, b: Point, luma: Uint8Array, width: number, height: n
   return line ? { line, supported: bestSupported, score: best } : undefined;
 }
 
-function strongestSide(a: Point, b: Point, luma: Uint8Array, width: number, height: number): Line | undefined {
-  return sideEdge(a, b, luma, width, height)?.line;
-}
-
 function intersect(a: Line, b: Line): Point | undefined {
   const determinant = a.nx * b.ny - a.ny * b.nx;
   if (abs(determinant) < 1e-6) return;
@@ -134,6 +130,11 @@ function intersect(a: Line, b: Line): Point | undefined {
     x: (a.distance * b.ny - b.distance * a.ny) / determinant,
     y: (a.nx * b.distance - b.nx * a.distance) / determinant,
   };
+}
+
+function clampCorner(point: Point | undefined, width: number, height: number): Point | undefined {
+  if (!point || point.x < -3 || point.x > width + 3 || point.y < -3 || point.y > height + 3) return;
+  return { x: min(width, max(0, point.x)), y: min(height, max(0, point.y)) };
 }
 
 function sideLine(a: Point, b: Point): Line {
@@ -175,7 +176,7 @@ function fitSide(a: Point, b: Point, left: Int32Array, right: Int32Array): Line 
 }
 
 function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, height: number, left: Int32Array, right: Int32Array): Quad | undefined {
-  const lines = quad.map((point, i) => strongestSide(point, quad[(i + 1) % 4], luma, width, height));
+  const lines = quad.map((point, i) => sideEdge(point, quad[(i + 1) % 4], luma, width, height)?.line);
   const supported = lines.filter(Boolean).length;
   if (!supported) return;
   const sides = lines.map((line, i) => {
@@ -195,12 +196,10 @@ function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, heig
   for (let i = 0; i < 4; i++) {
     const a = sides[(i + 3) % 4];
     const b = sides[i];
-    const determinant = a.nx * b.ny - a.ny * b.nx;
-    if (determinant <= 0) return;
-    const x = (a.distance * b.ny - b.distance * a.ny) / determinant;
-    const y = (a.nx * b.distance - b.nx * a.distance) / determinant;
-    if (x < -3 || x > width + 3 || y < -3 || y > height + 3) return;
-    corners.push({ x: min(width, max(0, x)), y: min(height, max(0, y)) });
+    if (a.nx * b.ny - a.ny * b.nx <= 0) return;
+    const corner = clampCorner(intersect(a, b), width, height);
+    if (!corner) return;
+    corners.push(corner);
   }
   return [corners[0], corners[1], corners[2], corners[3]];
 }
@@ -209,7 +208,84 @@ function quadArea(quad: Quad): number {
   return (cross(quad[0], quad[1], quad[2]) + cross(quad[0], quad[2], quad[3])) / 2;
 }
 
-function extendShadowCorner(quad: Quad, luma: Uint8Array, width: number, height: number): Quad {
+function hasSurfaceStep(a: Point, b: Point, line: Line, luma: Uint8Array, width: number, height: number, sign: number): boolean {
+  const { nx, ny, distance } = sideLine(a, b);
+  const offset = line.distance - distance;
+  const inside: number[] = [];
+  const nearOut: number[] = [];
+  const farOut: number[] = [];
+  for (let step = 2; step <= 23; step++) {
+    const t = step / 25;
+    const x = a.x + (b.x - a.x) * t + nx * offset;
+    const y = a.y + (b.y - a.y) * t + ny * offset;
+    const ix = round(x + 5 * nx);
+    const iy = round(y + 5 * ny);
+    const nx1 = round(x - 6 * nx);
+    const ny1 = round(y - 6 * ny);
+    if (ix < 0 || ix >= width || iy < 0 || iy >= height || nx1 < 0 || nx1 >= width || ny1 < 0 || ny1 >= height) continue;
+    inside.push(luma[iy * width + ix]);
+    nearOut.push(luma[ny1 * width + nx1]);
+    const nx2 = round(x - 10 * nx);
+    const ny2 = round(y - 10 * ny);
+    if (nx2 >= 0 && nx2 < width && ny2 >= 0 && ny2 < height) farOut.push(luma[ny2 * width + nx2]);
+  }
+  if (inside.length < 8) return false;
+  const inMed = median(inside);
+  if ((inMed - median(nearOut)) * sign < 10) return false;
+  return farOut.length < 8 || (inMed - median(farOut)) * sign >= 10;
+}
+
+function inQuad(quad: Quad, x: number, y: number): boolean {
+  for (let i = 0; i < 4; i++) {
+    const a = quad[i];
+    const b = quad[(i + 1) % 4];
+    if ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) < 0) return false;
+  }
+  return true;
+}
+
+function quadChroma(quad: Quad, chroma: Int16Array, width: number, height: number): number {
+  const minX = max(0, floor(min(quad[0].x, quad[1].x, quad[2].x, quad[3].x)));
+  const maxX = min(width - 1, round(max(quad[0].x, quad[1].x, quad[2].x, quad[3].x)));
+  const minY = max(0, floor(min(quad[0].y, quad[1].y, quad[2].y, quad[3].y)));
+  const maxY = min(height - 1, round(max(quad[0].y, quad[1].y, quad[2].y, quad[3].y)));
+  const values: number[] = [];
+  for (let y = minY; y <= maxY; y += 3) {
+    for (let x = minX; x <= maxX; x += 3) {
+      if (inQuad(quad, x, y)) values.push(chroma[y * width + x]);
+    }
+  }
+  return values.length ? median(values) : 0;
+}
+
+function isAddedPaper(current: Quad, updated: Quad, luma: Uint8Array, chroma: Int16Array, width: number, height: number, pageChroma: number): boolean {
+  const minX = max(0, floor(min(updated[0].x, updated[1].x, updated[2].x, updated[3].x)));
+  const maxX = min(width - 1, round(max(updated[0].x, updated[1].x, updated[2].x, updated[3].x)));
+  const minY = max(0, floor(min(updated[0].y, updated[1].y, updated[2].y, updated[3].y)));
+  const maxY = min(height - 1, round(max(updated[0].y, updated[1].y, updated[2].y, updated[3].y)));
+  const addedLuma: number[] = [];
+  const addedChroma: number[] = [];
+  for (let y = minY; y <= maxY; y += 2) {
+    for (let x = minX; x <= maxX; x += 2) {
+      if (!inQuad(updated, x, y) || inQuad(current, x, y)) continue;
+      const i = y * width + x;
+      addedLuma.push(luma[i]);
+      addedChroma.push(chroma[i]);
+    }
+  }
+  if (addedLuma.length < 12) return false;
+  const medLuma = median(addedLuma);
+  const mad = median(addedLuma.map((v) => abs(v - medLuma)));
+  return mad <= 15 && abs(median(addedChroma) - pageChroma) <= 16;
+}
+
+function extendShadowCorner(quad: Quad, luma: Uint8Array, chroma: Int16Array, width: number, height: number): Quad {
+  // Opposite sides have opposing normals, so dot products near -1 are nearly parallel.
+  const parallelDot = -0.98;
+  const closeDot = -0.96;
+  const nearParallelDot = -0.95;
+  const minDotGain = 0.02;
+
   let pos = 0;
   let neg = 0;
   for (let i = 0; i < 4; i++) {
@@ -221,6 +297,7 @@ function extendShadowCorner(quad: Quad, luma: Uint8Array, width: number, height:
   const sign = pos >= neg ? 1 : -1;
   const diag = hypot(width, height);
   let current: Quad = quad;
+  let pageChroma = quadChroma(current, chroma, width, height);
 
   for (let i = 0; i < 4; i++) {
     const prev = current[(i + 3) % 4];
@@ -242,9 +319,9 @@ function extendShadowCorner(quad: Quad, luma: Uint8Array, width: number, height:
       const oldB = dir === 0 ? other : curr;
       const oldClose = sideLine(oldA, oldB);
       const oldDot = oldClose.nx * oppLine.nx + oldClose.ny * oppLine.ny;
-      // Only extend a corner whose closing side is skewed relative to the opposite side.
-      if (oldDot <= -0.98) continue;
-      const oldScore = sideEdge(oldA, oldB, luma, width, height, 5, sign, 15)?.score ?? 0;
+      const oldEdge = sideEdge(oldA, oldB, luma, width, height, 5, sign, 15);
+      if (oldDot <= parallelDot && oldEdge) continue;
+      const oldScore = oldEdge?.score ?? 0;
 
       for (let s = round(0.04 * diag); s <= diag * 0.5; s += 3) {
         const px = curr.x + ux * s;
@@ -255,35 +332,36 @@ function extendShadowCorner(quad: Quad, luma: Uint8Array, width: number, height:
         const b = dir === 0 ? other : pred;
         const closeBase = sideLine(a, b);
         const newDot = closeBase.nx * oppLine.nx + closeBase.ny * oppLine.ny;
-        if (newDot > -0.96 || newDot >= oldDot - 0.02) continue;
+        if (oldDot <= parallelDot ? newDot >= oldDot : newDot > closeDot || newDot >= oldDot - minDotGain) continue;
 
         const close = sideEdge(a, b, luma, width, height, 12, sign, 15);
-        if (!close || (oldDot <= -0.95 && close.score <= oldScore)) continue;
+        if (!close || (oldDot <= nearParallelDot && close.score <= oldScore)) continue;
+        if (!hasSurfaceStep(a, b, close.line, luma, width, height, sign)) continue;
 
         const extA = dir === 0 ? curr : pred;
         const extB = dir === 0 ? pred : curr;
-        const fullA = dir === 0 ? anchor : pred;
-        const fullB = dir === 0 ? pred : anchor;
-        const ext = sideEdge(extA, extB, luma, width, height, 12, sign, 15) ??
-          (close.supported >= 20 ? sideEdge(fullA, fullB, luma, width, height, 12, sign, 15) : undefined);
+        const ext = sideEdge(extA, extB, luma, width, height, 12, sign, 10);
         if (!ext) continue;
 
         const total = close.score + 0.5 * ext.score;
         if (total <= bestScore) continue;
-        const newCurr = intersect(dir === 0 ? ext.line : close.line, dir === 0 ? close.line : ext.line);
-        const newOther = intersect(close.line, dir === 0 ? sideLine(next, opp) : sideLine(opp, prev));
+        const newCurr = clampCorner(intersect(dir === 0 ? ext.line : close.line, dir === 0 ? close.line : ext.line), width, height);
+        const newOther = clampCorner(intersect(close.line, dir === 0 ? sideLine(next, opp) : sideLine(opp, prev)), width, height);
         if (!newCurr || !newOther) continue;
-        if ([newCurr, newOther].some((p) => p.x < -3 || p.x > width + 3 || p.y < -3 || p.y > height + 3)) continue;
 
         const updated: Quad = [...current] as Quad;
-        updated[i] = { x: min(width, max(0, newCurr.x)), y: min(height, max(0, newCurr.y)) };
-        updated[dir === 0 ? (i + 1) % 4 : (i + 3) % 4] = { x: min(width, max(0, newOther.x)), y: min(height, max(0, newOther.y)) };
+        updated[i] = newCurr;
+        updated[dir === 0 ? (i + 1) % 4 : (i + 3) % 4] = newOther;
         if (quadArea(updated) <= quadArea(current) * 1.01) continue;
+        if (!isAddedPaper(current, updated, luma, chroma, width, height, pageChroma)) continue;
         bestScore = total;
         bestQuad = updated;
       }
     }
-    if (bestQuad) current = bestQuad;
+    if (bestQuad) {
+      current = bestQuad;
+      pageChroma = quadChroma(current, chroma, width, height);
+    }
   }
   return current;
 }
@@ -384,6 +462,7 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   if (!rgba) return { corners: whole };
 
   const luma = new Uint8Array(width * height);
+  const chroma = new Int16Array(luma.length);
   const paper = new Uint8Array(luma.length);
   const distance = new Uint8Array(luma.length);
   const histogram = new Uint32Array(256);
@@ -397,6 +476,7 @@ export function findPageCore(image: SkImage): { corners: Quad } {
       const b = rgba[p + 2];
       const value = (54 * r + 183 * g + 19 * b) >> 8;
       luma[i] = value;
+      chroma[i] = r - b;
       histogram[value]++;
       if (max(r, g, b) - min(r, g, b) <= 80) paper[i] = value;
       if (!x || x === width - 1 || !y || y === height - 1) {
@@ -407,8 +487,8 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   }
   const backgroundLuma = median(edgeLuma);
   const backgroundChroma = median(edgeChroma);
-  for (let i = 0, p = 0; i < distance.length; i++, p += 4) {
-    const value = min(255, (abs(luma[i] - backgroundLuma) >> 1) + 2 * abs(rgba[p] - rgba[p + 2] - backgroundChroma));
+  for (let i = 0; i < distance.length; i++) {
+    const value = min(255, (abs(luma[i] - backgroundLuma) >> 1) + 2 * abs(chroma[i] - backgroundChroma));
     distance[i] = value;
     distances[value]++;
   }
@@ -426,7 +506,7 @@ export function findPageCore(image: SkImage): { corners: Quad } {
     segmentedPage(distance, contrast) ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
     largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true);
   if (!found) return { corners: whole };
-  const page = extendShadowCorner(found, luma, width, height);
+  const page = extendShadowCorner(found, luma, chroma, width, height);
 
   let start = 0;
   for (let i = 1; i < 4; i++) {

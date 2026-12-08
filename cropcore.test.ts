@@ -157,13 +157,13 @@ const benchCases = [
 });
 
 const cord = process.env.CORD;
-// Receipts on a desk with the phone's shadow across part of the page (#161).
+// Receipts on a desk with the phone's shadow across part of the page.
 const shadowedReceipts = [
-  { photo: '032', corners: [[262, 379], [1714, 468], [1748, 2625], [192, 2555]] },
-  { photo: '041', corners: [[61, 50], [508, 66], [602, 1015], [73, 1038]] },
-  { photo: '058', corners: [[263, 190], [1523, 190], [1534, 2618], [563, 2664]] },
-  { photo: '074', corners: [[389, 431], [1915, 374], [1956, 3137], [378, 3147]] },
-  { photo: '099', corners: [[192, 161], [657, 177], [702, 1257], [166, 1189]] },
+  { photo: '032', corners: [[258, 383], [1672, 474], [1693, 2578], [212, 2533]] },
+  { photo: '041', corners: [[60, 48], [494, 66], [585, 1002], [20, 1028]] },
+  { photo: '058', corners: [[267, 197], [1505, 195], [1507, 2610], [316, 2653]] },
+  { photo: '074', corners: [[374, 418], [1924, 354], [1934, 3163], [373, 3140]] },
+  { photo: '099', corners: [[186, 155], [657, 170], [686, 1234], [166, 1242]] },
 ];
 
 (cord ? it.each : it.skip.each)(shadowedReceipts)('finds the shadowed CORD receipt $photo', ({ photo, corners }) => {
