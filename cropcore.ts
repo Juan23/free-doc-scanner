@@ -175,13 +175,15 @@ function fitSide(a: Point, b: Point, left: Int32Array, right: Int32Array): Line 
   return { nx: x, ny: y, distance: x * a.x + y * a.y + offsets[floor(0.15 * offsets.length)] };
 }
 
-// A protrusion (a leg or tab touching the page) drags hull corners outward; fitted sides can only pull a corner back in.
+// A protrusion (a leg or tab touching the page) drags hull corners outward; fitted sides pull a corner back in when it matters.
+const minTrim = 0.03;
 function trimCorners(quad: Quad, width: number, height: number, left: Int32Array, right: Int32Array): Quad {
   const fitted = quad.map((point, i) => fitSide(point, quad[(i + 1) % 4], left, right));
   const centre = { x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4, y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4 };
   return quad.map((corner, i) => {
     const moved = clampCorner(intersect(fitted[(i + 3) % 4], fitted[i]), width, height);
-    return moved && hypot(moved.x - centre.x, moved.y - centre.y) < hypot(corner.x - centre.x, corner.y - centre.y) ? moved : corner;
+    const inward = moved && hypot(moved.x - centre.x, moved.y - centre.y) < hypot(corner.x - centre.x, corner.y - centre.y);
+    return moved && inward && hypot(moved.x - corner.x, moved.y - corner.y) > minTrim * hypot(width, height) ? moved : corner;
   }) as Quad;
 }
 
