@@ -160,8 +160,6 @@ function brightestNear(px: Uint8Array, width: number, height: number): Float32Ar
   return result;
 }
 
-// Share of the cover's coloured paper that came out white or grey, of its print that came out light,
-// and of the pale lines and soft tones inside its white boxes that lost over half their contrast.
 function coverLoss(page: SkImage, output: SkImage, gray: boolean) {
   const width = page.width();
   const height = page.height();
@@ -190,7 +188,7 @@ function coverLoss(page: SkImage, output: SkImage, gray: boolean) {
       detailLost += Number(brightestAfter[p] - lumaOf(after, i) < (brightestBefore[p] - luma) / 2);
     }
   }
-  return { paperLost: paperLost / paper, printLost: printLost / print, detailLost: detailLost / detail };
+  return { paper, print, detail, paperLost: paperLost / paper, printLost: printLost / print, detailLost: detailLost / detail };
 }
 
 const training = process.env.TRAINING;
@@ -217,7 +215,8 @@ const covers = training
           output.dispose();
         }
       });
-      expect(loss.filter(({ paperLost, printLost, detailLost }) => paperLost > 0.1 || printLost > 0.03 || detailLost > 0.1)).toEqual([]);
+      expect(loss.filter(({ paper, print, detail, paperLost, printLost, detailLost }) =>
+        !(paper > 0 && print > 0 && detail > 0) || paperLost > 0.1 || printLost > 0.03 || detailLost > 0.1)).toEqual([]);
     } finally {
       prepared.dispose();
       page.dispose();
