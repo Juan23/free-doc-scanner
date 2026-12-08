@@ -155,37 +155,57 @@ function maskImage(mask: Uint8Array, width: number, height: number): SkImage {
   }
 }
 
-// Cool light on white paper reaches 0.104 on real photos; a green receipt reads 0.42.
-const strongColour = 0.2;
+// Cool light on white paper stays under 0.27 saturation, but warm light passes 0.4: only the warm-hue check in dominantColour keeps it off this path.
+const strongSaturation = 0.4;
+// A coloured page's colour reaches only part of the frame once white boxes and pictures sit on it.
+const strongShare = 0.35;
+// The cover's dotted and solid purple differ a little in hue, so one colour spans both.
+const strongHueSpread = 0.08;
+
+type Colour = { red: number; blue: number; brightness: number; peak: number };
+
+function dominantColour(colours: Colour[], tolerance: number, needed: number) {
+  const middle = Math.floor(colours.length / 2);
+  const red = colours.map(c => c.red).sort((a, b) => a - b)[middle];
+  const blue = colours.map(c => c.blue).sort((a, b) => a - b)[middle];
+  const green = 1 - red - blue;
+  // Warm light on white paper can produce the same hue as orange paper.
+  if (red > green && green > blue) return null;
+  const matching = colours.filter(c => Math.abs(c.red - red) + Math.abs(c.blue - blue) < tolerance);
+  if (matching.length <= needed) return null;
+  const brightness = matching.reduce((sum, c) => sum + c.brightness, 0) / matching.length;
+  const peak = matching.map(c => c.peak).sort((a, b) => a - b)[Math.floor(matching.length / 2)];
+  return { brightness, red, blue, peak, tinted: true };
+}
+
+function whitePoint(colours: Colour[]) {
+  const peaks = colours.map(c => c.peak).sort((a, b) => a - b);
+  return peaks[Math.floor(0.95 * (peaks.length - 1))] ?? 0;
+}
 
 function colouredPaper(small: Uint8Array, w: number, h: number) {
-  const colours: { red: number; blue: number; brightness: number; peak: number }[] = [];
+  const colours: (Colour & { saturation: number })[] = [];
   for (let y = 0; y < h; y += 4) {
     for (let x = 0; x < w; x += 4) {
       const i = 3 * (y * w + x);
       const brightness = small[i] + small[i + 1] + small[i + 2];
       const peak = Math.max(small[i], small[i + 1], small[i + 2]);
+      const saturation = (peak - Math.min(small[i], small[i + 1], small[i + 2])) / peak;
       // The strongest channel, not the sum, marks paper: saturated paper has two dark channels.
-      if (peak >= 90) colours.push({ red: small[i] / brightness, blue: small[i + 2] / brightness, brightness, peak });
+      if (peak >= 90) colours.push({ red: small[i] / brightness, blue: small[i + 2] / brightness, brightness, peak, saturation });
     }
   }
+  const frame = Math.ceil(w / 4) * Math.ceil(h / 4);
   // The tint needs to cover most of the frame so a cast on a page surrounded by desk stays correctable.
-  const majority = 0.6 * Math.ceil(w / 4) * Math.ceil(h / 4);
+  const majority = 0.6 * frame;
   if (colours.length <= majority) return null;
-  const middle = Math.floor(colours.length / 2);
-  const red = colours.map(c => c.red).sort((a, b) => a - b)[middle];
-  const blue = colours.map(c => c.blue).sort((a, b) => a - b)[middle];
-  const tint = Math.abs(red - 1 / 3) + Math.abs(blue - 1 / 3);
-  if (tint <= 0.075) return null;
-  const green = 1 - red - blue;
-  // Warm light on white paper can produce the same hue as orange paper.
-  if (red > green && green > blue) return null;
-  const matching = colours.filter(c => Math.abs(c.red - red) + Math.abs(c.blue - blue) < 0.05);
-  if (matching.length <= majority) return null;
-  const brightness = matching.reduce((sum, c) => sum + c.brightness, 0) / matching.length;
-  const peak = matching.map(c => c.peak).sort((a, b) => a - b)[Math.floor(matching.length / 2)];
+  const strong = dominantColour(colours.filter(c => c.saturation >= strongSaturation), strongHueSpread, strongShare * frame);
+  // Pale lines in the white boxes on a cover clip if the gain comes from the colour alone, so the boxes' own white sets it.
+  if (strong) return { ...strong, peak: Math.max(strong.peak, whitePoint(colours.filter(c => c.saturation < strongSaturation))), coloured: true };
   // Pale tints are left to white balance: a pale page and white paper under cool light read the same.
-  return { brightness, red, blue, peak, coloured: tint >= strongColour, tinted: true };
+  const pale = dominantColour(colours, 0.05, majority);
+  if (!pale || Math.abs(pale.red - 1 / 3) + Math.abs(pale.blue - 1 / 3) <= 0.075) return null;
+  return { ...pale, coloured: false };
 }
 
 function paperColor(small: Uint8Array, w: number, h: number) {
