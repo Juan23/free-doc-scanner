@@ -208,33 +208,6 @@ function quadArea(quad: Quad): number {
   return (cross(quad[0], quad[1], quad[2]) + cross(quad[0], quad[2], quad[3])) / 2;
 }
 
-function hasSurfaceStep(a: Point, b: Point, line: Line, luma: Uint8Array, width: number, height: number, sign: number): boolean {
-  const { nx, ny, distance } = sideLine(a, b);
-  const offset = line.distance - distance;
-  const inside: number[] = [];
-  const nearOut: number[] = [];
-  const farOut: number[] = [];
-  for (let step = 2; step <= 23; step++) {
-    const t = step / 25;
-    const x = a.x + (b.x - a.x) * t + nx * offset;
-    const y = a.y + (b.y - a.y) * t + ny * offset;
-    const ix = round(x + 5 * nx);
-    const iy = round(y + 5 * ny);
-    const nx1 = round(x - 6 * nx);
-    const ny1 = round(y - 6 * ny);
-    if (ix < 0 || ix >= width || iy < 0 || iy >= height || nx1 < 0 || nx1 >= width || ny1 < 0 || ny1 >= height) continue;
-    inside.push(luma[iy * width + ix]);
-    nearOut.push(luma[ny1 * width + nx1]);
-    const nx2 = round(x - 10 * nx);
-    const ny2 = round(y - 10 * ny);
-    if (nx2 >= 0 && nx2 < width && ny2 >= 0 && ny2 < height) farOut.push(luma[ny2 * width + nx2]);
-  }
-  if (inside.length < 8) return false;
-  const inMed = median(inside);
-  if ((inMed - median(nearOut)) * sign < 10) return false;
-  return farOut.length < 8 || (inMed - median(farOut)) * sign >= 10;
-}
-
 function inQuad(quad: Quad, x: number, y: number): boolean {
   for (let i = 0; i < 4; i++) {
     const a = quad[i];
@@ -244,11 +217,54 @@ function inQuad(quad: Quad, x: number, y: number): boolean {
   return true;
 }
 
+const surfaceInside = 5;
+const surfaceNear = 6;
+const surfaceFar = 10;
+const minSurfaceStep = 10;
+
+function hasSurfaceStep(a: Point, b: Point, line: Line, luma: Uint8Array, width: number, height: number, sign: number): boolean {
+  const { nx, ny, distance } = sideLine(a, b);
+  const offset = line.distance - distance;
+  const inside: number[] = [];
+  const near: number[] = [];
+  const far: number[] = [];
+  const sample = (x: number, y: number) => {
+    const px = round(x);
+    const py = round(y);
+    return px >= 0 && px < width && py >= 0 && py < height ? luma[py * width + px] : undefined;
+  };
+  for (let step = 2; step <= 23; step++) {
+    const t = step / 25;
+    const x = a.x + (b.x - a.x) * t + nx * offset;
+    const y = a.y + (b.y - a.y) * t + ny * offset;
+    const inner = sample(x + surfaceInside * nx, y + surfaceInside * ny);
+    const outer = sample(x - surfaceNear * nx, y - surfaceNear * ny);
+    if (inner === undefined || outer === undefined) continue;
+    inside.push(inner);
+    near.push(outer);
+    const farther = sample(x - surfaceFar * nx, y - surfaceFar * ny);
+    if (farther !== undefined) far.push(farther);
+  }
+  if (inside.length < 8) return false;
+  const paper = median(inside);
+  if ((paper - median(near)) * sign < minSurfaceStep) return false;
+  // A thin dark crack (a plank gap) lies between two like surfaces, so the step must hold further out too.
+  return far.length < 8 || (paper - median(far)) * sign >= minSurfaceStep;
+}
+
+function bounds(quad: Quad, width: number, height: number) {
+  const xs = quad.map((p) => p.x);
+  const ys = quad.map((p) => p.y);
+  return {
+    minX: max(0, floor(min(...xs))),
+    maxX: min(width - 1, round(max(...xs))),
+    minY: max(0, floor(min(...ys))),
+    maxY: min(height - 1, round(max(...ys))),
+  };
+}
+
 function quadChroma(quad: Quad, chroma: Int16Array, width: number, height: number): number {
-  const minX = max(0, floor(min(quad[0].x, quad[1].x, quad[2].x, quad[3].x)));
-  const maxX = min(width - 1, round(max(quad[0].x, quad[1].x, quad[2].x, quad[3].x)));
-  const minY = max(0, floor(min(quad[0].y, quad[1].y, quad[2].y, quad[3].y)));
-  const maxY = min(height - 1, round(max(quad[0].y, quad[1].y, quad[2].y, quad[3].y)));
+  const { minX, maxX, minY, maxY } = bounds(quad, width, height);
   const values: number[] = [];
   for (let y = minY; y <= maxY; y += 3) {
     for (let x = minX; x <= maxX; x += 3) {
@@ -258,11 +274,11 @@ function quadChroma(quad: Quad, chroma: Int16Array, width: number, height: numbe
   return values.length ? median(values) : 0;
 }
 
-function isAddedPaper(current: Quad, updated: Quad, luma: Uint8Array, chroma: Int16Array, width: number, height: number, pageChroma: number): boolean {
-  const minX = max(0, floor(min(updated[0].x, updated[1].x, updated[2].x, updated[3].x)));
-  const maxX = min(width - 1, round(max(updated[0].x, updated[1].x, updated[2].x, updated[3].x)));
-  const minY = max(0, floor(min(updated[0].y, updated[1].y, updated[2].y, updated[3].y)));
-  const maxY = min(height - 1, round(max(updated[0].y, updated[1].y, updated[2].y, updated[3].y)));
+const maxLumaSpread = 15;
+const maxChromaGap = 16;
+
+function isEvenPageColour(current: Quad, updated: Quad, luma: Uint8Array, chroma: Int16Array, width: number, height: number, pageChroma: number): boolean {
+  const { minX, maxX, minY, maxY } = bounds(updated, width, height);
   const addedLuma: number[] = [];
   const addedChroma: number[] = [];
   for (let y = minY; y <= maxY; y += 2) {
@@ -276,7 +292,7 @@ function isAddedPaper(current: Quad, updated: Quad, luma: Uint8Array, chroma: In
   if (addedLuma.length < 12) return false;
   const medLuma = median(addedLuma);
   const mad = median(addedLuma.map((v) => abs(v - medLuma)));
-  return mad <= 15 && abs(median(addedChroma) - pageChroma) <= 16;
+  return mad <= maxLumaSpread && abs(median(addedChroma) - pageChroma) <= maxChromaGap;
 }
 
 function extendShadowCorner(quad: Quad, luma: Uint8Array, chroma: Int16Array, width: number, height: number): Quad {
@@ -353,7 +369,7 @@ function extendShadowCorner(quad: Quad, luma: Uint8Array, chroma: Int16Array, wi
         updated[i] = newCurr;
         updated[dir === 0 ? (i + 1) % 4 : (i + 3) % 4] = newOther;
         if (quadArea(updated) <= quadArea(current) * 1.01) continue;
-        if (!isAddedPaper(current, updated, luma, chroma, width, height, pageChroma)) continue;
+        if (!isEvenPageColour(current, updated, luma, chroma, width, height, pageChroma)) continue;
         bestScore = total;
         bestQuad = updated;
       }

@@ -212,7 +212,17 @@ const recordedCorners = {
   '5_2': [[1104, 1014], [2027, 982], [1980, 2719], [1048, 2723]],
   '11_1': [[797, 1358], [2230, 1256], [2361, 2669], [940, 2863]],
   '23_1': [[921, 1203], [2016, 1062], [2124, 2717], [921, 2769]],
+  '42_2': [[921, 1222], [2204, 1346], [2204, 2764], [893, 2929]],
 };
+
+(docunet ? it : it.skip)('keeps the corners of a flat page on a slatted bench', () => {
+  const image = decode(readFileSync(join(docunet!, '42_2.jpg')));
+  try {
+    expectCorners(image, findPageCore(image).corners, recordedCorners['42_2'].map(([x, y]) => ({ x, y })));
+  } finally {
+    image.dispose();
+  }
+});
 
 (docunet ? it : it.skip)('finds a real receipt framed more closely on a dark desk', () => {
   const image = decode(readFileSync(join(docunet!, '5_2.jpg')));
