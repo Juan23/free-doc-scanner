@@ -128,31 +128,69 @@ const photos = colour ? readdirSync(colour).filter(name => /\.jpe?g$/i.test(name
 );
 
 const coverSaturation = 0.4;
+const detailRadius = 3;
+// Pale detail is a pixel at least this much darker than the brightest pixel near it, in a box of white paper.
+const detailContrast = 30;
+const whiteBoxLuma = 170;
+
 const lumaOf = (px: Uint8Array, i: number) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
 const saturationOf = (px: Uint8Array, i: number) => {
   const peak = Math.max(px[i], px[i + 1], px[i + 2]);
   return (peak - Math.min(px[i], px[i + 1], px[i + 2])) / Math.max(1, peak);
 };
 
-// Share of the cover's coloured paper that came out white or grey, and of its print that came out light.
+function brightestNear(px: Uint8Array, width: number, height: number): Float32Array {
+  const luma = Float32Array.from({ length: width * height }, (_, p) => lumaOf(px, 4 * p));
+  const across = new Float32Array(luma.length);
+  const result = new Float32Array(luma.length);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let best = 0;
+      for (let k = Math.max(0, x - detailRadius); k <= Math.min(width - 1, x + detailRadius); k++) best = Math.max(best, luma[y * width + k]);
+      across[y * width + x] = best;
+    }
+  }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let best = 0;
+      for (let k = Math.max(0, y - detailRadius); k <= Math.min(height - 1, y + detailRadius); k++) best = Math.max(best, across[k * width + x]);
+      result[y * width + x] = best;
+    }
+  }
+  return result;
+}
+
+// Share of the cover's coloured paper that came out white or grey, of its print that came out light,
+// and of the pale lines and soft tones inside its white boxes that lost over half their contrast.
 function coverLoss(page: SkImage, output: SkImage, gray: boolean) {
-  const info = { width: page.width(), height: page.height(), colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
+  const width = page.width();
+  const height = page.height();
+  const info = { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
   const before = page.readPixels(0, 0, info) as Uint8Array;
   const after = output.readPixels(0, 0, info) as Uint8Array;
+  const brightestBefore = brightestNear(before, width, height);
+  const brightestAfter = brightestNear(after, width, height);
   let paper = 0;
   let paperLost = 0;
   let print = 0;
   let printLost = 0;
-  for (let i = 0; i < before.length; i += 4) {
+  let detail = 0;
+  let detailLost = 0;
+  for (let p = 0; p < width * height; p++) {
+    const i = 4 * p;
+    const luma = lumaOf(before, i);
     if (Math.max(before[i], before[i + 1], before[i + 2]) >= 90 && saturationOf(before, i) >= coverSaturation) {
       paper++;
       paperLost += Number(gray ? lumaOf(after, i) > 200 : saturationOf(after, i) < 0.2);
-    } else if (lumaOf(before, i) < 80) {
+    } else if (luma < 80) {
       print++;
       printLost += Number(lumaOf(after, i) > 160);
+    } else if (saturationOf(before, i) < 0.15 && brightestBefore[p] >= whiteBoxLuma && brightestBefore[p] - luma >= detailContrast) {
+      detail++;
+      detailLost += Number(brightestAfter[p] - lumaOf(after, i) < (brightestBefore[p] - luma) / 2);
     }
   }
-  return { paperLost: paperLost / paper, printLost: printLost / print };
+  return { paperLost: paperLost / paper, printLost: printLost / print, detailLost: detailLost / detail };
 }
 
 const training = process.env.TRAINING;
@@ -161,7 +199,7 @@ const covers = training
   : [];
 
 (training ? it.each : it.skip.each)(covers.length ? covers : ['no covers'])(
-  'keeps the cover of %s coloured with its print under Clean and Grayscale instead of whitening it as white paper',
+  'keeps the cover of %s coloured with its print and the pale detail in its white boxes under Clean and Grayscale',
   async name => {
     const source = join(training!, name);
     const destination = `mem://${name}`;
@@ -179,11 +217,11 @@ const covers = training
           output.dispose();
         }
       });
-      expect(loss.filter(({ paperLost, printLost }) => paperLost > 0.1 || printLost > 0.03)).toEqual([]);
+      expect(loss.filter(({ paperLost, printLost, detailLost }) => paperLost > 0.1 || printLost > 0.03 || detailLost > 0.1)).toEqual([]);
     } finally {
       prepared.dispose();
       page.dispose();
       mockFiles.delete(destination);
     }
-  }, 30_000,
+  }, 60_000,
 );

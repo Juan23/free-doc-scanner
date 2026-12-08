@@ -160,7 +160,7 @@ const strongSaturation = 0.4;
 // A coloured page's colour reaches only part of the frame once white boxes and pictures sit on it.
 const strongShare = 0.35;
 
-type Colour = { red: number; blue: number; brightness: number; peak: number };
+type Colour = { red: number; blue: number; brightness: number };
 
 function dominantColour(colours: Colour[], tolerance: number, needed: number) {
   const middle = Math.floor(colours.length / 2);
@@ -172,12 +172,18 @@ function dominantColour(colours: Colour[], tolerance: number, needed: number) {
   const matching = colours.filter(c => Math.abs(c.red - red) + Math.abs(c.blue - blue) < tolerance);
   if (matching.length <= needed) return null;
   const brightness = matching.reduce((sum, c) => sum + c.brightness, 0) / matching.length;
-  const peak = matching.map(c => c.peak).sort((a, b) => a - b)[Math.floor(matching.length / 2)];
-  return { brightness, red, blue, peak, tinted: true };
+  return { brightness, red, blue, tinted: true };
+}
+
+const whitePercentile = 0.95;
+
+function whitePoint(colours: { peak: number }[]) {
+  const peaks = colours.map(c => c.peak).sort((a, b) => a - b);
+  return peaks[Math.floor(whitePercentile * (peaks.length - 1))];
 }
 
 function colouredPaper(small: Uint8Array, w: number, h: number) {
-  const colours: (Colour & { saturation: number })[] = [];
+  const colours: (Colour & { peak: number; saturation: number })[] = [];
   for (let y = 0; y < h; y += 4) {
     for (let x = 0; x < w; x += 4) {
       const i = 3 * (y * w + x);
@@ -193,14 +199,15 @@ function colouredPaper(small: Uint8Array, w: number, h: number) {
   const majority = 0.6 * frame;
   if (colours.length <= majority) return null;
   const strong = dominantColour(colours.filter(c => c.saturation >= strongSaturation), 0.08, strongShare * frame);
-  if (strong) return { ...strong, coloured: true };
+  // The page's own white sets the gain: a gain from the colour alone clips pale lines in the white boxes on it.
+  if (strong) return { ...strong, peak: whitePoint(colours), coloured: true };
   const middle = Math.floor(colours.length / 2);
   const tint = Math.abs(colours.map(c => c.red).sort((a, b) => a - b)[middle] - 1 / 3)
     + Math.abs(colours.map(c => c.blue).sort((a, b) => a - b)[middle] - 1 / 3);
   if (tint <= 0.075) return null;
   // Pale tints are left to white balance: a pale page and white paper under cool light read the same.
   const pale = dominantColour(colours, 0.05, majority);
-  return pale && { ...pale, coloured: false };
+  return pale && { ...pale, peak: 0, coloured: false };
 }
 
 function paperColor(small: Uint8Array, w: number, h: number) {
