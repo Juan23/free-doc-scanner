@@ -134,6 +134,49 @@ const detailContrast = 30;
 const whiteBoxLuma = 170;
 
 const lumaOf = (px: Uint8Array, i: number) => 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+
+const cord = process.env.CORD;
+(cord ? it : it.skip)('whitens the dark core of a phone shadow without washing out the receipt text', async () => {
+  const source = join(cord!, '032.jpg');
+  const destination = 'mem://shadow-receipt.jpg';
+  const { corners } = await findPage(source);
+  await cropPage(source, corners, destination);
+  const page = await readPage(destination);
+  const prepared = prepareClean(page);
+  try {
+    const width = page.width();
+    const height = page.height();
+    const info = { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
+    for (const gray of [false, true]) {
+      const output = prepared.draw(page, 1, gray, { gpu: false });
+      try {
+        const pixels = output.readPixels(0, 0, info) as Uint8Array;
+        const regionLuma = (left: number, right: number, top: number, bottom: number, quantile: number) => {
+          const values: number[] = [];
+          for (let y = Math.round(top * height); y < bottom * height; y++) {
+            for (let x = Math.round(left * width); x < right * width; x++) {
+              values.push(lumaOf(pixels, 4 * (y * width + x)));
+            }
+          }
+          return values.sort((a, b) => a - b)[Math.floor(values.length * quantile)];
+        };
+        expect(regionLuma(0.09, 0.19, 0.93, 0.97, 0.5)).toBeGreaterThan(220);
+        expect(regionLuma(0.09, 0.20, 0.79, 0.85, 0.1)).toBeLessThan(110);
+        // Blank paper just above and to the right of GRANDTOTAL, then the word itself.
+        expect(regionLuma(0.335, 0.365, 0.701, 0.705, 0.5)).toBeGreaterThan(220);
+        expect(regionLuma(0.407, 0.412, 0.735, 0.742, 0.5)).toBeGreaterThan(220);
+        expect(regionLuma(0.31, 0.405, 0.71, 0.745, 0.1)).toBeLessThan(60);
+      } finally {
+        output.dispose();
+      }
+    }
+  } finally {
+    prepared.dispose();
+    page.dispose();
+    mockFiles.delete(destination);
+  }
+}, 15_000);
+
 const saturationOf = (px: Uint8Array, i: number) => {
   const peak = Math.max(px[i], px[i + 1], px[i + 2]);
   return (peak - Math.min(px[i], px[i + 1], px[i + 2])) / Math.max(1, peak);
