@@ -175,8 +175,22 @@ function fitSide(a: Point, b: Point, left: Int32Array, right: Int32Array): Line 
   return { nx: x, ny: y, distance: x * a.x + y * a.y + offsets[floor(0.15 * offsets.length)] };
 }
 
+// A protrusion (a leg or tab touching the page) drags hull corners outward; fitted sides can only pull a corner back in.
+function trimCorners(quad: Quad, width: number, height: number, left: Int32Array, right: Int32Array): Quad {
+  const fitted = quad.map((point, i) => fitSide(point, quad[(i + 1) % 4], left, right));
+  const centre = { x: (quad[0].x + quad[1].x + quad[2].x + quad[3].x) / 4, y: (quad[0].y + quad[1].y + quad[2].y + quad[3].y) / 4 };
+  return quad.map((corner, i) => {
+    const moved = clampCorner(intersect(fitted[(i + 3) % 4], fitted[i]), width, height);
+    return moved && hypot(moved.x - centre.x, moved.y - centre.y) < hypot(corner.x - centre.x, corner.y - centre.y) ? moved : corner;
+  }) as Quad;
+}
+
+// How far, in pixels of the 300 px copy, a side may move to a stronger edge, and how much of the page area it may then grow outward.
+const edgeSnapRange = 3;
+const outwardMargin = 0.02;
+
 function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, height: number, left: Int32Array, right: Int32Array): Quad | undefined {
-  const lines = quad.map((point, i) => sideEdge(point, quad[(i + 1) % 4], luma, width, height)?.line);
+  const lines = quad.map((point, i) => sideEdge(point, quad[(i + 1) % 4], luma, width, height, edgeSnapRange)?.line);
   const supported = lines.filter(Boolean).length;
   if (!supported) return;
   const sides = lines.map((line, i) => {
@@ -189,7 +203,7 @@ function refine(quad: Quad, hull: Point[], luma: Uint8Array, width: number, heig
     const { nx, ny, distance } = side;
     const halfPixel = (abs(nx) + abs(ny)) / 2;
     const outer = hull.reduce((d, p) => min(d, nx * p.x + ny * p.y - halfPixel), distance);
-    const limit = 0.03 * quadArea(quad) / hypot(b.x - a.x, b.y - a.y);
+    const limit = outwardMargin * quadArea(quad) / hypot(b.x - a.x, b.y - a.y);
     return { nx, ny, distance: max(min(distance, base.distance) - limit, outer) };
   });
   const corners: Point[] = [];
@@ -451,8 +465,9 @@ function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: 
       if (right[y] > left[y]) points.push({ x: right[y] + 0.5, y: y + 0.5 });
     }
     const hull = convexHull(points);
-    const quad = largestQuad(hull);
-    if (!quad || area < 0.35 * quadArea(quad)) return;
+    const largest = largestQuad(hull);
+    if (!largest || area < 0.35 * quadArea(largest)) return;
+    const quad = trimCorners(largest, width, height, left, right);
     const page = refine(quad, hull, luma, width, height, left, right);
     return page && quadArea(page) >= minimumArea ? page : undefined;
   }
