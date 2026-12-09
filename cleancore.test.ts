@@ -402,3 +402,19 @@ it('keeps a pale thin line at Clean Normal', () => {
     photo.dispose();
   }
 });
+
+it('keeps Clean Normal from fading pale grey print ten percent darker than the paper', () => {
+  const photo = drawnPhoto(600, 800, (canvas, kit) => {
+    canvas.clear(kit.Color(230, 230, 230));
+    drawLines(canvas, kit, '120 Park Avenue, New York', [260, 286, 312], [207, 207, 207], 22, 60);
+  });
+  try {
+    cleaned(photo, output => {
+      const paper = pixel(output, 300, 160)[0];
+      expect(paper).toBeGreaterThanOrEqual(250);
+      expect(paper - darkestLuma(output, 240, 320)).toBeGreaterThanOrEqual(20);
+    });
+  } finally {
+    photo.dispose();
+  }
+});

@@ -552,7 +552,7 @@ export function prepareClean(image: SkImage): PreparedClean {
   const masks = new Uint16Array(w * h * 4);
   const { red, blue, brightness } = reference;
   // On tinted paper the closing fills gaps between bright pictures with their colour, which turns the paper there cyan.
-  const cap = reference.tinted ? [red, 1 - red - blue, blue].map(share => share * brightness * 1.1) : [255, 255, 255];
+  const cap = reference.tinted ? [red, 1 - red - blue, blue].map(share => share * brightness * 1.05) : [255, 255, 255];
   for (let i = 0; i < outside.length; i++) {
     // One gain for the whole coloured page: a local paper estimate takes bright pictures for paper and rings them.
     for (let c = 0; c < 3; c++) {
@@ -579,7 +579,7 @@ export function prepareClean(image: SkImage): PreparedClean {
       const outH = source.height();
       const amount = Math.max(0, Math.min(2, strength));
       const black = 0.13 + 0.09 * amount;
-      const white = 0.98 - 0.06 * amount;
+      const white = 1.00 - 0.03 * amount;
       return withDisposables(own => {
         const offscreen = gpu ? Skia.Surface.MakeOffscreen(outW, outH) : null;
         const surface = offscreen ?? Skia.Surface.Make(outW, outH);
