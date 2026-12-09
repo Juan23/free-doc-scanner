@@ -579,7 +579,8 @@ export function prepareClean(image: SkImage): PreparedClean {
       const outH = source.height();
       const amount = Math.max(0, Math.min(2, strength));
       const black = 0.13 + 0.09 * amount;
-      const white = 1.00 - 0.03 * amount;
+      // Normal keeps print 8 to 15% under the paper; Strong still whitens grey paper as hard as before.
+      const white = 1 - 0.03 * Math.min(amount, 1) - 0.11 * Math.max(0, amount - 1);
       return withDisposables(own => {
         const offscreen = gpu ? Skia.Surface.MakeOffscreen(outW, outH) : null;
         const surface = offscreen ?? Skia.Surface.Make(outW, outH);
