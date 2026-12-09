@@ -74,9 +74,9 @@ function drawLines(canvas: KitCanvas, kit: Kit, text: string, ys: number[], [r, 
   paint.delete();
 }
 
-function cleaned(photo: SkImage, check: (output: SkImage) => void, gray = false) {
+function cleaned(photo: SkImage, check: (output: SkImage) => void, gray = false, strength = 1) {
   const prepared = prepareClean(photo);
-  const output = prepared.draw(photo, 1, gray, { gpu: false });
+  const output = prepared.draw(photo, strength, gray, { gpu: false });
   try {
     check(output);
   } finally {
@@ -403,11 +403,15 @@ it('keeps a pale thin line at Clean Normal', () => {
   }
 });
 
-it('keeps Clean Normal from fading pale grey print ten percent darker than the paper', () => {
-  const photo = drawnPhoto(600, 800, (canvas, kit) => {
+function palePrintPhoto() {
+  return drawnPhoto(600, 800, (canvas, kit) => {
     canvas.clear(kit.Color(230, 230, 230));
     drawLines(canvas, kit, '120 Park Avenue, New York', [260, 286, 312], [207, 207, 207], 22, 60);
   });
+}
+
+it('keeps Clean Normal from fading pale grey print ten percent darker than the paper', () => {
+  const photo = palePrintPhoto();
   try {
     cleaned(photo, output => {
       const paper = pixel(output, 300, 160)[0];
@@ -420,17 +424,12 @@ it('keeps Clean Normal from fading pale grey print ten percent darker than the p
 });
 
 it('whitens at Clean Strong the pale grey that Normal keeps as print', () => {
-  const photo = drawnPhoto(600, 800, (canvas, kit) => {
-    canvas.clear(kit.Color(230, 230, 230));
-    drawLines(canvas, kit, '120 Park Avenue, New York', [260, 286, 312], [207, 207, 207], 22, 60);
-  });
-  const prepared = prepareClean(photo);
-  const output = prepared.draw(photo, 2, false, { gpu: false });
+  const photo = palePrintPhoto();
   try {
-    expect(pixel(output, 300, 160)[0] - darkestLuma(output, 240, 320)).toBeLessThan(8);
+    cleaned(photo, output => {
+      expect(pixel(output, 300, 160)[0] - darkestLuma(output, 240, 320)).toBeLessThan(8);
+    }, false, 2);
   } finally {
-    output.dispose();
-    prepared.dispose();
     photo.dispose();
   }
 });
