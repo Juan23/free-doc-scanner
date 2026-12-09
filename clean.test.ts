@@ -221,7 +221,7 @@ it('lightens faded marks progressively through a fractional strength', () => {
   const photo = decode(faintPage());
   const prepared = prepareClean(photo);
   try {
-    const [light, half, normal] = [0, 0.5, 1].map((strength) => {
+    const [normal, between, strong] = [1, 1.5, 2].map((strength) => {
       const image = prepared.draw(photo, strength, false, { gpu: false });
       try {
         return readPixels(image)[(415 * W + 154) * 4];
@@ -229,8 +229,8 @@ it('lightens faded marks progressively through a fractional strength', () => {
         image.dispose();
       }
     });
-    expect(light).toBeLessThan(half);
-    expect(half).toBeLessThan(normal);
+    expect(normal).toBeLessThan(between);
+    expect(between).toBeLessThan(strong);
   } finally {
     prepared.dispose();
     photo.dispose();
