@@ -185,13 +185,26 @@ it('deletes the cache temp file without touching the picked folder when the writ
   expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(false);
 });
 
-it('deletes the partial output and temp file when copying into the picked folder fails', async () => {
+it('deletes only the cache temp file without deleting in the picked folder when copying fails', async () => {
   pickFolder();
   mockFs.failCopy = true;
   await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).rejects.toThrow('copy failed');
-  expect(mockFs.deleted).toEqual(['file:///picked/Scan X.pdf', 'file:///cache/DocumentScanner/Scan X.pdf']);
-  expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(false);
+  expect(mockFs.deleted).toEqual(['file:///cache/DocumentScanner/Scan X.pdf']);
   expect(mockFs.existing.has('file:///cache/DocumentScanner/Scan X.pdf')).toBe(false);
+});
+
+it('on iOS keeps a PDF that appears at the chosen name during the build and saves under another name', async () => {
+  pickFolder();
+  const sentinel = new Uint8Array([9, 8, 7]);
+  mockFs.onRead = () => {
+    mockFs.existing.add('file:///picked/Scan X.pdf');
+    mockFs.written.set('file:///picked/Scan X.pdf', sentinel);
+  };
+  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X')).toBe('saved');
+  expect(mockFs.written.get('file:///picked/Scan X.pdf')).toBe(sentinel);
+  expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(true);
+  expect(mockFs.finished.has('file:///picked/Scan X (2).pdf')).toBe(true);
+  expect(mockFs.deleted).toEqual(['file:///cache/DocumentScanner/Scan X (2).pdf']);
 });
 
 it('streams page 1 to the cache temp file before reading page 2, leaving the picked folder untouched until complete', async () => {

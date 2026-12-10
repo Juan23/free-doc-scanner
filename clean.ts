@@ -348,10 +348,7 @@ async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => vo
   const createdOriginal = await keepOriginal(uri);
   const photoUri = originalOf(uri);
   if (filter.kind === 'original') {
-    if (!createdOriginal) {
-      invalidateRecord();
-      await copyPage(photoUri, uri);
-    }
+    if (!createdOriginal) await copyPage(photoUri, uri, invalidateRecord);
     return;
   }
 
@@ -362,8 +359,7 @@ async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => vo
         prepared.draw(image, filter.strength, filter.kind === 'gray', { gpu }),
       );
       try {
-        invalidateRecord();
-        await replacePage(uri, filtered);
+        await replacePage(uri, filtered, invalidateRecord);
       } finally {
         filtered.dispose();
       }

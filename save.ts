@@ -162,8 +162,9 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     throw e;
   }
   let fileName = `${name}.pdf`;
+  let n = 2;
   // Android SAF directory URIs cannot be probed by path; collisions are handled on copy below.
-  for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
+  for (; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
     fileName = `${name} (${n}).pdf`;
   }
   const cacheDir = new Directory(Paths.cache, 'DocumentScanner');
@@ -181,27 +182,19 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     await writePdf(pages, write, onPage);
     handle?.close();
     handle = undefined;
-    try {
-      for (let n = 2; ; n++) {
-        try {
-          await tmp.copy(dir);
-          break;
-        } catch (e) {
-          const { code, message } = e as { code?: string; message?: string };
-          if (Platform.OS === 'android' && /already exists/i.test(`${code} ${message}`)) {
-            fileName = `${name} (${n}).pdf`;
-            tmp.rename(fileName);
-            continue;
-          }
-          throw e;
-        }
-      }
-    } catch (e) {
+    for (; ; n++) {
       try {
-        const out = new File(dir, fileName);
-        if (out.exists) out.delete();
-      } catch {}
-      throw e;
+        await tmp.copy(dir);
+        break;
+      } catch (e) {
+        const { code, message } = e as { code?: string; message?: string };
+        if (/already exists/i.test(`${code} ${message}`)) {
+          fileName = `${name} (${n}).pdf`;
+          tmp.rename(fileName);
+          continue;
+        }
+        throw e;
+      }
     }
   } finally {
     try {

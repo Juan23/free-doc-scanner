@@ -453,10 +453,29 @@ it('keeps the earlier filter record and page when a page cannot be filtered', as
   expect(mockFiles.get(PAGE1)).toBe(broken);
 });
 
-it('does not skip a page on the next call with the old filter if cleanPage fails after invalidating its record', async () => {
+it('keeps the old filter record when the staging write fails, and drops it once the move starts', async () => {
   mockFiles.set(PAGE1, photographedPage());
   const oldFilter: Filter = { kind: 'gray', strength: 1 };
   expect(await cleanPages([PAGE1], oldFilter)).toBe(0);
+  const pageBefore = mockFiles.get(PAGE1)!;
+
+  const failWrite = jest.spyOn(File.prototype, 'write').mockRejectedValue(new Error('disk full'));
+  try {
+    expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(1);
+  } finally {
+    failWrite.mockRestore();
+  }
+  expect(pageFilter(PAGE1)).toEqual(oldFilter);
+  expect(mockFiles.get(PAGE1)).toBe(pageBefore);
+
+  const failCopy = jest.spyOn(File.prototype, 'copy').mockRejectedValue(new Error('disk full'));
+  try {
+    expect(await cleanPages([PAGE1], { kind: 'original', strength: 1 })).toBe(1);
+  } finally {
+    failCopy.mockRestore();
+  }
+  expect(pageFilter(PAGE1)).toEqual(oldFilter);
+  expect(mockFiles.get(PAGE1)).toBe(pageBefore);
 
   const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk full'));
   try {

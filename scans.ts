@@ -59,19 +59,21 @@ export async function keepOriginal(uri: string): Promise<boolean> {
 }
 
 /** Copies the page at `from` over the page at `to`, as a page write, so a crash mid-copy can't leave a broken page. */
-export async function copyPage(from: string, to: string): Promise<void> {
+export async function copyPage(from: string, to: string, beforeMove?: () => void): Promise<void> {
   const tmp = new File(`${to}.tmp`);
   await new File(from).copy(tmp, { overwrite: true });
+  beforeMove?.();
   await tmp.move(new File(to), { overwrite: true });
 }
 
 /** Replaces the page at `uri` with `image` as a JPEG. Swapping in a finished file means a crash mid-write can't leave a broken page. */
-export async function replacePage(uri: string, image: SkImage): Promise<void> {
+export async function replacePage(uri: string, image: SkImage, beforeMove?: () => void): Promise<void> {
   const bytes = image.encodeToBytes(ImageFormat.JPEG, 90);
   // Native Skia returns null when encoding fails, whatever the type says.
   if (!bytes?.length) throw new Error('could not encode page');
   const tmp = new File(`${uri}.tmp`);
   await tmp.write(bytes);
+  beforeMove?.();
   await tmp.move(new File(uri), { overwrite: true });
 }
 

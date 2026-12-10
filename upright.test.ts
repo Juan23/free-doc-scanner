@@ -553,6 +553,25 @@ it('keeps the untouched original when moving the rotated page fails', async () =
   expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
 });
 
+it('keeps a complete .tmp when moving the rotated page fails after deleting the destination', async () => {
+  mockFiles.set(PAGE, marked());
+  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest) {
+    if (dest.uri === PAGE) {
+      mockFiles.delete(dest.uri);
+      throw new Error('move failed');
+    }
+  });
+  try {
+    await expect(rotatePage(PAGE, 1)).rejects.toThrow('move failed');
+  } finally {
+    spy.mockRestore();
+  }
+  const surviving = mockFiles.get(PAGE) ?? mockFiles.get(`${PAGE}.tmp`);
+  expect(surviving).toBeDefined();
+  expect([decode(surviving!).width(), decode(surviving!).height()]).toEqual([200, 300]);
+  expect(isRed(surviving!, 180, 20)).toBe(true);
+});
+
 // The closer look costs a second copy and pass, and could overrule a page the first reading is sure of.
 it('reads a page sure to be upright only once', () => {
   const image = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(largeLetter(0, 40)))!;
