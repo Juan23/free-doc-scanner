@@ -115,7 +115,7 @@ jest.mock('expo-file-system', () => {
   const FileMode = { ReadOnly: 'r', WriteOnly: 'w', Append: 'wa', Truncate: 'wt', ReadWrite: 'rw' };
   return { File, Directory, FileMode, Paths: { cache: { uri: 'file:///cache' } } };
 });
-// buildPdf is covered with real pdf-lib in buildPdf.test.ts; here JpegEmbedder only supplies image dimensions.
+// buildPdf is covered in buildPdf.test.ts; here JpegEmbedder is stubbed to a 1 px RGB image.
 jest.mock('pdf-lib', () => ({
   JpegEmbedder: { for: async () => ({ width: 1, height: 1, bitsPerComponent: 8, colorSpace: 'DeviceRGB' }) },
 }));

@@ -218,15 +218,16 @@ function releaseSource(entry: CachedSource): void {
   if (--entry.refs === 0) entry.image.dispose();
 }
 
-type PreparedPreview = { source: CachedSource; prepared: AnalysisEntry };
+type PreparedPreview = { source: CachedSource; analysis: AnalysisEntry };
 
 async function loadPreview(photoUri: string, targetW: number): Promise<PreparedPreview> {
+  const keptFor = (key: string | null) => key !== null && lastPreviewSource?.key === key && lastPreviewSource.width === targetW;
   const key = analysisKey(photoUri);
-  if (key !== null && lastPreviewSource?.key === key && lastPreviewSource.width === targetW) {
+  if (key !== null && keptFor(key)) {
     const prepared = getCachedPrepared(key);
     if (prepared) {
-      lastPreviewSource.refs++;
-      return { source: lastPreviewSource, prepared };
+      lastPreviewSource!.refs++;
+      return { source: lastPreviewSource!, analysis: prepared };
     }
   }
   const { image, key: readKey } = await readKeyed(photoUri);
@@ -235,9 +236,9 @@ async function loadPreview(photoUri: string, targetW: number): Promise<PreparedP
   try {
     prepared = acquirePrepared(readKey, image);
     let source: CachedSource;
-    if (readKey !== null && lastPreviewSource?.key === readKey && lastPreviewSource.width === targetW) {
-      lastPreviewSource.refs++;
-      source = lastPreviewSource;
+    if (keptFor(readKey)) {
+      lastPreviewSource!.refs++;
+      source = lastPreviewSource!;
     } else {
       const outW = Math.min(image.width(), targetW);
       const copy = outW === image.width() ? image : copyAtWidth(image, outW);
@@ -249,7 +250,7 @@ async function loadPreview(photoUri: string, targetW: number): Promise<PreparedP
         lastPreviewSource = source;
       }
     }
-    return { source, prepared };
+    return { source, analysis: prepared };
   } catch (e) {
     if (prepared) releasePrepared(prepared);
     throw e;
@@ -266,7 +267,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   let stopped = false;
   const run = async () => {
     try {
-      const { source, prepared } = await ready;
+      const { source, analysis } = await ready;
       while (next && !stopped) {
         await yieldToLoop();
         if (stopped) break;
@@ -276,7 +277,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
           if (!quiet) show(shrunkCopy(source.image, source.image.width(), source.image.height()));
           continue;
         }
-        if (!quiet) show(drawPreview(prepared.prepared, source.image, filter));
+        if (!quiet) show(drawPreview(analysis.prepared, source.image, filter));
       }
     } catch {
       if (!stopped) {
@@ -299,9 +300,9 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
     if (stopped) return;
     stopped = true;
     ready.then(
-      ({ source, prepared }) => {
+      ({ source, analysis }) => {
         releaseSource(source);
-        releasePrepared(prepared);
+        releasePrepared(analysis);
       },
       () => {},
     );
@@ -336,6 +337,8 @@ let timesBackgrounded = 0;
 AppState.addEventListener('change', state => {
   if (state === 'background') timesBackgrounded++;
 });
+
+export const backgroundCount = () => timesBackgrounded;
 
 async function cleanPage(uri: string, filter: Filter): Promise<void> {
   const createdOriginal = await keepOriginal(uri);

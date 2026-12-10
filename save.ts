@@ -191,6 +191,7 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
         fileName = `${name} (${n}).pdf`;
       }
       out = dir.createFile(fileName, 'application/pdf');
+      // SAF content:// files open write-only but not read-write.
       handle = out.open(FileMode.WriteOnly);
     }
     await handle.writeBytes(chunk);

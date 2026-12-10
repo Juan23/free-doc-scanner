@@ -1,6 +1,7 @@
 import { AlphaType, ColorType, FilterMode, ImageFormat, MipmapMode, Skia, TileMode, type SkImage } from '@shopify/react-native-skia';
 import { File } from 'expo-file-system';
 
+import { pageFilter } from './clean';
 import { originalOf, readPage } from './scans';
 
 // Text is looked for on a copy this long, where body text is still 5-10 px high.
@@ -495,19 +496,6 @@ async function encodeTurned(uri: string, turns: number): Promise<Uint8Array> {
   }
 }
 
-// Read f<N>.json directly so upright.ts does not pull in clean.ts and its React Native AppState listener.
-function isOriginalFilter(uri: string): boolean {
-  const record = uri.replace(/p(\d+)\.jpg$/, 'f$1.json');
-  if (record === uri) return false;
-  try {
-    const file = new File(record);
-    if (!file.exists) return false;
-    return JSON.parse(file.textSync())?.kind === 'original';
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Turns the stored page JPEG at `uri` clockwise by `quarterTurns` × 90°, replacing it and its
  * untouched original alike so a later filter change keeps the turn.
@@ -525,7 +513,7 @@ export async function rotatePage(uri: string, quarterTurns: number): Promise<voi
       originalBytes = await encodeTurned(original, turns);
       await originalTmp.write(originalBytes);
     }
-    const pageBytes = originalBytes && isOriginalFilter(uri) ? originalBytes : await encodeTurned(uri, turns);
+    const pageBytes = originalBytes && pageFilter(uri)?.kind === 'original' ? originalBytes : await encodeTurned(uri, turns);
     await pageTmp.write(pageBytes);
 
     // Move only after both .tmp files are written, so a read or encode error leaves the pair as it was.

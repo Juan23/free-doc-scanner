@@ -2,6 +2,7 @@ import { AlphaType, ColorType, ImageFormat, Skia, TileMode, type SkImage, type S
 import { File } from 'expo-file-system';
 import { AppState } from 'react-native';
 
+import { backgroundCount } from './clean';
 import { findPageCore } from './cropcore';
 import { decodePage, readPage } from './scans';
 import { readUpright, turnedImage } from './upright';
@@ -144,11 +145,6 @@ export async function cropPage(uri: string, corners: Quad, dest: string): Promis
   await writeCrop(decodePage(photo), photo, corners, dest);
 }
 
-let timesBackgrounded = 0;
-AppState.addEventListener('change', (state) => {
-  if (state === 'background') timesBackgrounded++;
-});
-
 async function writeCrop(decoded: SkImage, photo: Uint8Array, corners: Quad, dest: string): Promise<void> {
   let image: SkImage | undefined = decoded;
   let page: SkImage | undefined;
@@ -226,14 +222,16 @@ async function straightened(image: SkImage, corners: Quad): Promise<SkImage> {
     };
     if (AppState.currentState !== 'background') {
       // Metal can reject GPU work when iOS backgrounds the app during a draw.
-      const backgroundsBefore = timesBackgrounded;
+      const backgroundsBefore = backgroundCount();
       try {
         const page = draw(true);
         // A background during the synchronous draw is reported only once the event loop runs.
         await new Promise((r) => setTimeout(r, 0));
-        if (timesBackgrounded === backgroundsBefore) return page;
+        if (backgroundCount() === backgroundsBefore) return page;
         page.dispose();
-      } catch {}
+      } catch {
+        // A GPU surface, draw or readback that fails is redone on raster.
+      }
     }
     return draw(false);
   } finally {

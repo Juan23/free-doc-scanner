@@ -45,7 +45,7 @@ export function heldPhoto(uri: string): string {
   return original !== uri && new File(original).exists ? original : uri;
 }
 
-/** Keeps the page at `uri` as its untouched original, once: an original already there stays. */
+/** Keeps the page at `uri` as its untouched original, once: an original already there stays. Returns true when it made the copy. */
 export async function keepOriginal(uri: string): Promise<boolean> {
   const original = originalOf(uri);
   if (original === uri || new File(original).exists) return false;
