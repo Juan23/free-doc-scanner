@@ -488,8 +488,10 @@ it('uses raster when the app is in the background or backgrounds during the GPU 
     AppState.currentState = 'active';
     make.mockClear();
     offscreen.mockImplementationOnce((w, h) => {
-      AppState.currentState = 'background';
-      onChange('background');
+      setTimeout(() => {
+        AppState.currentState = 'background';
+        onChange('background');
+      }, 0);
       return realOffscreen.call(Skia.Surface, w, h);
     });
     await cropPage('file:///cache/photo.jpg', tilted, 'file:///cache/interrupted.jpg');

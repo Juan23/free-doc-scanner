@@ -158,7 +158,7 @@ async function writeCrop(decoded: SkImage, photo: Uint8Array, corners: Quad, des
     if (wholePhoto) {
       page = image;
     } else {
-      page = straightened(image, corners);
+      page = await straightened(image, corners);
       image.dispose();
       image = undefined;
     }
@@ -189,7 +189,7 @@ function uprightTurns(page: SkImage): number {
   }
 }
 
-function straightened(image: SkImage, corners: Quad): SkImage {
+async function straightened(image: SkImage, corners: Quad): Promise<SkImage> {
   const [tl, tr, br, bl] = corners;
   const length = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
   const across = Math.max(length(tl, tr), length(bl, br));
@@ -229,6 +229,8 @@ function straightened(image: SkImage, corners: Quad): SkImage {
       const backgroundsBefore = timesBackgrounded;
       try {
         const page = draw(true);
+        // A background during the synchronous draw is reported only once the event loop runs.
+        await new Promise((r) => setTimeout(r, 0));
         if (timesBackgrounded === backgroundsBefore) return page;
         page.dispose();
       } catch {}

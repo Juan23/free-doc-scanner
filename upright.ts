@@ -502,8 +502,7 @@ function isOriginalFilter(uri: string): boolean {
   try {
     const file = new File(record);
     if (!file.exists) return false;
-    const f = JSON.parse(file.textSync());
-    return f?.kind === 'original' && typeof f.strength === 'number' && f.strength >= 0 && f.strength <= 2;
+    return JSON.parse(file.textSync())?.kind === 'original';
   } catch {
     return false;
   }
