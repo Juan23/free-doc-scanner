@@ -520,9 +520,11 @@ export async function rotatePage(uri: string, quarterTurns: number): Promise<voi
     if (originalTmp) await originalTmp.move(new File(original), { overwrite: true });
     await pageTmp.move(new File(uri), { overwrite: true });
   } catch (e) {
-    for (const tmp of [originalTmp, pageTmp]) {
+    // File.move updates a moved File's uri to its destination, so delete fresh .tmp handles.
+    for (const path of hasOriginal ? [`${original}.tmp`, `${uri}.tmp`] : [`${uri}.tmp`]) {
       try {
-        if (tmp?.exists) tmp.delete();
+        const tmp = new File(path);
+        if (tmp.exists) tmp.delete();
       } catch {}
     }
     throw e;

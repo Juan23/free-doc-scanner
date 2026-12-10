@@ -251,16 +251,18 @@ function croppedImage(image: SkImage, crop: SkRect): SkImage {
 }
 
 function edgeCrop(image: SkImage) {
-  const w = image.width();
-  const h = image.height();
-  const top = edgeTrim(image, w, h, false, false);
-  const right = edgeTrim(image, w, h, true, true);
-  const bottom = edgeTrim(image, w, h, false, true);
-  const left = edgeTrim(image, w, h, true, false);
-  if (top || right || bottom || left) return Skia.XYWHRect(left, top, w - left - right, h - top - bottom);
+  const top = edgeTrim(image, false, false);
+  const right = edgeTrim(image, true, true);
+  const bottom = edgeTrim(image, false, true);
+  const left = edgeTrim(image, true, false);
+  if (top || right || bottom || left) {
+    return Skia.XYWHRect(left, top, image.width() - left - right, image.height() - top - bottom);
+  }
 }
 
-function edgeTrim(image: SkImage, w: number, h: number, vertical: boolean, far: boolean): number {
+function edgeTrim(image: SkImage, vertical: boolean, far: boolean): number {
+  const w = image.width();
+  const h = image.height();
   const along = vertical ? h : w;
   const across = vertical ? w : h;
   const start = Math.ceil(along * 0.05);

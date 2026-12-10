@@ -221,9 +221,10 @@ function releaseSource(entry: CachedSource): void {
 type PreparedPreview = { source: CachedSource; analysis: AnalysisEntry };
 
 async function loadPreview(photoUri: string, targetW: number): Promise<PreparedPreview> {
-  const keptFor = (key: string | null) => key !== null && lastPreviewSource?.key === key && lastPreviewSource.width === targetW;
+  const keptFor = (key: string | null): key is string =>
+    key !== null && lastPreviewSource?.key === key && lastPreviewSource.width === targetW;
   const key = analysisKey(photoUri);
-  if (key !== null && keptFor(key)) {
+  if (keptFor(key)) {
     const prepared = getCachedPrepared(key);
     if (prepared) {
       lastPreviewSource!.refs++;
@@ -340,11 +341,17 @@ AppState.addEventListener('change', state => {
 
 export const backgroundCount = () => timesBackgrounded;
 
-async function cleanPage(uri: string, filter: Filter): Promise<void> {
+const alreadyAt = (uri: string, filter: Filter) =>
+  sameFilter(pageFilter(uri), filter) && (filter.kind === 'original' || new File(originalOf(uri)).exists);
+
+async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => void): Promise<void> {
   const createdOriginal = await keepOriginal(uri);
   const photoUri = originalOf(uri);
   if (filter.kind === 'original') {
-    if (!createdOriginal) await copyPage(photoUri, uri);
+    if (!createdOriginal) {
+      invalidateRecord();
+      await copyPage(photoUri, uri);
+    }
     return;
   }
 
@@ -355,6 +362,7 @@ async function cleanPage(uri: string, filter: Filter): Promise<void> {
         prepared.draw(image, filter.strength, filter.kind === 'gray', { gpu }),
       );
       try {
+        invalidateRecord();
         await replacePage(uri, filtered);
       } finally {
         filtered.dispose();
@@ -385,10 +393,11 @@ export async function cleanPages(
       await yieldToLoop();
       // Resolve the record first so a page whose filter cannot be recorded for its URI is left as it was.
       const record = filterRecord(uri);
-      if (sameFilter(pageFilter(uri), filter) && (filter.kind === 'original' || new File(originalOf(uri)).exists)) {
-        continue;
-      }
-      await cleanPage(uri, filter);
+      if (alreadyAt(uri, filter)) continue;
+      // Delete the old record right before changing the page so a crash cannot leave a stale record behind.
+      await cleanPage(uri, filter, () => {
+        if (record.exists) record.delete();
+      });
       record.writeSync(JSON.stringify(filter));
     } catch {
       failed++;

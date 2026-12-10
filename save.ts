@@ -37,7 +37,11 @@ function ascii(text: string): Uint8Array {
 
 const pdfNum = (n: number) => (Math.abs(n) < 1e-6 ? '0' : String(Number(n.toFixed(4))));
 
-async function writePdf(
+/**
+ * One PDF page per page JPEG, in order: A4 turned to the image's shape, the image centred. An image
+ * over twice as tall as wide (a receipt) gets A4's width on a taller page, so its text is not shrunk.
+ */
+export async function writePdf(
   pages: string[],
   write: (chunk: Uint8Array) => Promise<void> | void,
   onPage?: PageProgress,
@@ -125,30 +129,6 @@ async function writePdf(
   await emitAscii(rows.join(''));
 }
 
-/**
- * One PDF page per page JPEG, in order: A4 turned to the image's shape, the image centred. An image
- * over twice as tall as wide (a receipt) gets A4's width on a taller page, so its text is not shrunk.
- */
-export async function buildPdf(pages: string[], onPage?: PageProgress): Promise<Uint8Array> {
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  await writePdf(
-    pages,
-    (chunk) => {
-      chunks.push(chunk);
-      total += chunk.length;
-    },
-    onPage,
-  );
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
-}
-
 function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
   const data = Skia.Data.fromBytes(jpeg);
   const image = Skia.Image.MakeImageFromEncoded(data);
@@ -181,32 +161,55 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     if (/cancel/i.test(`${code} ${message}`)) return 'cancelled';
     throw e;
   }
-  let out: File | undefined;
+  let fileName = `${name}.pdf`;
+  // Android SAF directory URIs cannot be probed by path; collisions are handled on copy below.
+  for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
+    fileName = `${name} (${n}).pdf`;
+  }
+  const cacheDir = new Directory(Paths.cache, 'DocumentScanner');
+  cacheDir.create({ idempotent: true });
+  const tmp = new File(cacheDir, fileName);
   let handle: FileHandle | undefined;
   const write = async (chunk: Uint8Array) => {
     if (!handle) {
-      let fileName = `${name}.pdf`;
-      // Android's SAF provider renames a taken name itself; iOS would fail or overwrite.
-      for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
-        fileName = `${name} (${n}).pdf`;
-      }
-      out = dir.createFile(fileName, 'application/pdf');
-      // SAF content:// files open write-only but not read-write.
-      handle = out.open(FileMode.WriteOnly);
+      tmp.create({ overwrite: true });
+      handle = tmp.open(FileMode.WriteOnly);
     }
     await handle.writeBytes(chunk);
   };
   try {
     await writePdf(pages, write, onPage);
     handle?.close();
-  } catch (e) {
+    handle = undefined;
+    try {
+      for (let n = 2; ; n++) {
+        try {
+          await tmp.copy(dir);
+          break;
+        } catch (e) {
+          const { code, message } = e as { code?: string; message?: string };
+          if (Platform.OS === 'android' && /already exists/i.test(`${code} ${message}`)) {
+            fileName = `${name} (${n}).pdf`;
+            tmp.rename(fileName);
+            continue;
+          }
+          throw e;
+        }
+      }
+    } catch (e) {
+      try {
+        const out = new File(dir, fileName);
+        if (out.exists) out.delete();
+      } catch {}
+      throw e;
+    }
+  } finally {
     try {
       handle?.close();
     } catch {}
     try {
-      out?.delete();
+      if (tmp.exists) tmp.delete();
     } catch {}
-    throw e;
   }
   return 'saved';
 }

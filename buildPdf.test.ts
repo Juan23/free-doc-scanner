@@ -5,7 +5,7 @@
 import { ImageFormat, Skia } from '@shopify/react-native-skia';
 import { decodePDFRawStream, PDFDocument, PDFName, PDFNumber, PDFRawStream, type PDFPage } from 'pdf-lib';
 
-import { buildPdf } from './save';
+import { writePdf } from './save';
 
 const mockFiles = new Map<string, Uint8Array>();
 
@@ -25,6 +25,26 @@ jest.mock('expo-file-system', () => {
   return { File, Directory: class {}, Paths: {} };
 });
 jest.mock('expo-media-library', () => ({}));
+
+async function buildPdf(pages: string[], onPage?: (page: number, total: number) => void): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  await writePdf(
+    pages,
+    (chunk) => {
+      chunks.push(chunk);
+      total += chunk.length;
+    },
+    onPage,
+  );
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
 
 function page(uri: string, w: number, h: number): Uint8Array {
   const surface = Skia.Surface.Make(w, h)!;

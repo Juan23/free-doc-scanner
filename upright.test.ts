@@ -3,6 +3,7 @@
  */
 /// <reference types="jest" />
 import { ImageFormat, Skia, TileMode } from '@shopify/react-native-skia';
+import { File } from 'expo-file-system';
 
 import { cropPage } from './crop';
 import { readUpright, rotatePage } from './upright';
@@ -44,6 +45,7 @@ jest.mock('expo-file-system', () => {
       if (mockFiles.has(dest.uri) && !options?.overwrite) throw new Error('destination exists');
       mockFiles.set(dest.uri, mockFiles.get(this.uri)!);
       mockFiles.delete(this.uri);
+      this.uri = dest.uri;
     }
   }
   return { File };
@@ -530,6 +532,24 @@ it('rejects a page it cannot read, leaving the pair as it was', async () => {
   await expect(rotatePage(PAGE, 1)).rejects.toThrow();
   expect(mockFiles.get(PAGE)).toBe(broken);
   expect(mockFiles.get(ORIGINAL)).toBe(original);
+  expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
+});
+
+it('keeps the untouched original when moving the rotated page fails', async () => {
+  const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
+  mockFiles.set(PAGE, marked());
+  mockFiles.set(ORIGINAL, marked());
+  const move = File.prototype.move;
+  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest, options) {
+    if (dest.uri === PAGE) throw new Error('disk full');
+    return move.call(this, dest, options);
+  });
+  try {
+    await expect(rotatePage(PAGE, 1)).rejects.toThrow('disk full');
+  } finally {
+    spy.mockRestore();
+  }
+  expect(mockFiles.has(ORIGINAL)).toBe(true);
   expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
 });
 
