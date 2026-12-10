@@ -520,6 +520,13 @@ export async function rotatePage(uri: string, quarterTurns: number): Promise<voi
     if (originalTmp) await originalTmp.move(new File(original), { overwrite: true });
     await pageTmp.move(new File(uri), { overwrite: true });
   } catch (e) {
+    // Move the rotated page too when the original is already gone so listing restores a matching pair.
+    if (hasOriginal && !new File(original).exists && new File(`${original}.tmp`).exists) {
+      try {
+        const tmp = new File(`${uri}.tmp`);
+        if (tmp.exists) await tmp.move(new File(uri), { overwrite: true });
+      } catch {}
+    }
     // Keep a .tmp whose target is already gone so listing puts the complete replacement back.
     for (const target of hasOriginal ? [original, uri] : [uri]) {
       try {
