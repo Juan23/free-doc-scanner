@@ -59,17 +59,6 @@ jest.mock('expo-file-system', () => {
       mockFs.existing.add(this.uri);
       mockFs.written.set(this.uri, new Uint8Array());
     }
-    rename(newName: string) {
-      const parent = this.uri.slice(0, this.uri.lastIndexOf('/'));
-      const next = `${parent}/${newName}`;
-      const data = mockFs.written.get(this.uri);
-      if (data) {
-        mockFs.written.set(next, data);
-        mockFs.written.delete(this.uri);
-      }
-      if (mockFs.existing.delete(this.uri)) mockFs.existing.add(next);
-      this.uri = next;
-    }
     async bytes() {
       mockFs.onRead?.(this.uri);
       await mockTick();
@@ -113,20 +102,11 @@ jest.mock('expo-file-system', () => {
         },
       };
     }
-    async copy(dest: File | Directory) {
+    async copy(dest: File) {
       await mockTick();
-      const target =
-        dest instanceof Directory ? `${dest.uri}/${this.uri.slice(this.uri.lastIndexOf('/') + 1)}` : dest.uri;
-      if (dest instanceof Directory && mockFs.existing.has(target)) {
-        throw Object.assign(new Error('Le fichier existe déjà'), { code: 'ERR_UNEXPECTED' });
-      }
-      if (mockFs.failDestWrite) {
-        mockFs.existing.add(target);
-        throw new Error('disk full');
-      }
-      mockFs.written.set(target, mockFs.written.get(this.uri)!);
-      mockFs.existing.add(target);
-      mockFs.finished.add(target);
+      mockFs.written.set(dest.uri, mockFs.written.get(this.uri)!);
+      mockFs.existing.add(dest.uri);
+      mockFs.finished.add(dest.uri);
     }
     delete() {
       remove(this.uri);
@@ -191,6 +171,15 @@ it('writes <name>.pdf into the picked folder and resolves only after the bytes l
   const bytes = mockFs.written.get('file:///picked/Scan X.pdf')!;
   expect(Buffer.from(bytes.subarray(0, 5)).toString('ascii')).toBe('%PDF-');
   expect(Buffer.from(bytes).includes(Buffer.from([1, 2]))).toBe(true);
+});
+
+it('copies a PDF longer than one copy chunk whole into the picked folder', async () => {
+  pickFolder();
+  mockFs.written.set('file:///cache/a.jpg', new Uint8Array(1.5 * 1024 * 1024).fill(7));
+  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X')).toBe('saved');
+  const bytes = mockFs.written.get('file:///picked/Scan X.pdf')!;
+  expect(bytes.length).toBeGreaterThan(1.5 * 1024 * 1024);
+  expect(Buffer.from(bytes.subarray(-6)).toString('ascii')).toBe('%%EOF\n');
 });
 
 it('deletes the cache temp file without touching the picked folder when the write fails', async () => {

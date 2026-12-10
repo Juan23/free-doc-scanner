@@ -180,7 +180,7 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     handle = undefined;
 
     let fileName = `${name}.pdf`;
-    // Android's SAF provider renames a taken name itself; iOS would fail or overwrite.
+    // Android's SAF provider renames a taken name itself; iOS would fail.
     for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
       fileName = `${name} (${n}).pdf`;
     }
