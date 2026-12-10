@@ -46,21 +46,22 @@ export function heldPhoto(uri: string): string {
 }
 
 /** Keeps the page at `uri` as its untouched original, once: an original already there stays. */
-export async function keepOriginal(uri: string): Promise<void> {
+export async function keepOriginal(uri: string): Promise<boolean> {
   const original = originalOf(uri);
-  if (original === uri || new File(original).exists) return;
+  if (original === uri || new File(original).exists) return false;
   // Nothing is there to move the copy over, so it goes through .part: listing drops a copy cut
   // short instead of keeping half a photo as the original.
   const part = new File(`${original}.part`);
-  await part.write(await new File(uri).bytes());
+  await new File(uri).copy(part, { overwrite: true });
   // No overwrite: an original that appeared meanwhile is older, so it wins.
   await part.move(new File(original));
+  return true;
 }
 
 /** Copies the page at `from` over the page at `to`, as a page write, so a crash mid-copy can't leave a broken page. */
 export async function copyPage(from: string, to: string): Promise<void> {
   const tmp = new File(`${to}.tmp`);
-  await tmp.write(await new File(from).bytes());
+  await new File(from).copy(tmp, { overwrite: true });
   await tmp.move(new File(to), { overwrite: true });
 }
 

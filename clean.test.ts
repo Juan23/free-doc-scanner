@@ -77,6 +77,12 @@ jest.mock('expo-file-system', () => {
     delete() {
       mockFiles.delete(this.uri);
     }
+    async copy(dest: File, options?: { overwrite?: boolean }) {
+      const b = mockFiles.get(this.uri);
+      if (!b) throw new Error('not found');
+      if (mockFiles.has(dest.uri) && !options?.overwrite) throw new Error('destination exists');
+      mockFiles.set(dest.uri, b);
+    }
     async move(dest: File, options?: { overwrite?: boolean }) {
       if (mockFiles.has(dest.uri) && !options?.overwrite) throw new Error('destination exists');
       mockFiles.set(dest.uri, mockFiles.get(this.uri)!);
@@ -288,6 +294,57 @@ it('puts back the untouched photo for Original', async () => {
   await cleanPages([PAGE], { kind: 'original', strength: 1 });
 
   expect(mockFiles.get(PAGE)).toEqual(photo);
+}, 30000);
+
+it('Original on a new page keeps the original natively and writes no page copy', async () => {
+  const photo = photographedPage();
+  mockFiles.set(PAGE1, photo);
+  const bytes = jest.spyOn(File.prototype, 'bytes');
+  const write = jest.spyOn(File.prototype, 'write');
+  const copy = jest.spyOn(File.prototype, 'copy');
+  try {
+    expect(await cleanPages([PAGE1], { kind: 'original', strength: 1 })).toBe(0);
+
+    expect(mockFiles.get('file:///doc/scans/1/o1.jpg')).toEqual(photo);
+    expect(mockFiles.get(PAGE1)).toEqual(photo);
+    expect(pageFilter(PAGE1)).toEqual({ kind: 'original', strength: 1 });
+    expect(bytes).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(copy).toHaveBeenCalledTimes(1);
+  } finally {
+    bytes.mockRestore();
+    write.mockRestore();
+    copy.mockRestore();
+  }
+}, 30000);
+
+it('skips a page already at the chosen filter without rewriting it or its record', async () => {
+  mockFiles.set(PAGE1, photographedPage());
+  const filter: Filter = { kind: 'clean', strength: 1 };
+  expect(await cleanPages([PAGE1], filter)).toBe(0);
+
+  const bytes = jest.spyOn(File.prototype, 'bytes');
+  const write = jest.spyOn(File.prototype, 'write');
+  const writeSync = jest.spyOn(File.prototype, 'writeSync');
+  const progress = jest.fn();
+  try {
+    expect(await cleanPages([PAGE1], filter, progress)).toBe(0);
+
+    expect(progress).toHaveBeenCalledWith(1, 1);
+    expect(bytes).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(writeSync).not.toHaveBeenCalled();
+
+    // Without an untouched original, Clean must not skip the page.
+    mockFiles.delete('file:///doc/scans/1/o1.jpg');
+    expect(await cleanPages([PAGE1], filter)).toBe(0);
+    expect(mockFiles.has('file:///doc/scans/1/o1.jpg')).toBe(true);
+    expect(write).toHaveBeenCalledTimes(1);
+  } finally {
+    bytes.mockRestore();
+    write.mockRestore();
+    writeSync.mockRestore();
+  }
 }, 30000);
 
 it('reports each page once, in order, before cleaning it', async () => {
@@ -717,6 +774,60 @@ describe('the strength slider\'s live preview', () => {
     } finally {
       prepared.dispose();
       for (const image of [source, direct, ...shown]) image.dispose();
+    }
+  }, 30000);
+
+  it('reuses the screen-width source across runs on the same unchanged photo with no extra read', async () => {
+    mockFiles.set(PAGE1, photographedPage());
+    const bytes = jest.spyOn(File.prototype, 'bytes');
+    const shown: SkImage[] = [];
+    try {
+      const first = strengthPreview(PAGE1, 300, (image) => image && shown.push(image));
+      await first.finish({ kind: 'clean', strength: 1 });
+      expect(bytes).toHaveBeenCalledTimes(1);
+
+      const second = strengthPreview(PAGE1, 300, (image) => image && shown.push(image));
+      await second.finish({ kind: 'clean', strength: 1.5 });
+      expect(bytes).toHaveBeenCalledTimes(1);
+      expect(shown.length).toBe(2);
+      expect(shown[1].width()).toBe(300);
+    } finally {
+      bytes.mockRestore();
+      for (const image of shown) image.dispose();
+    }
+  }, 30000);
+
+  it('disposes the full-size photo once ready and keeps drawing after cache eviction', async () => {
+    const photo = photographedPage();
+    const otherPages = [2, 3, 4].map((n) => `file:///doc/scans/1/p${n}.jpg`);
+    mockFiles.set(PAGE1, photo);
+    for (const p of otherPages) mockFiles.set(p, photo);
+
+    const makeImage = Skia.Image.MakeImageFromEncoded.bind(Skia.Image);
+    let fullDispose: jest.SpyInstance | undefined;
+    const decodeSpy = jest.spyOn(Skia.Image, 'MakeImageFromEncoded').mockImplementationOnce((data) => {
+      const img = makeImage(data);
+      if (img) fullDispose = jest.spyOn(img, 'dispose');
+      return img;
+    });
+    const shown: SkImage[] = [];
+    const live = strengthPreview(PAGE1, 300, (image) => image && shown.push(image));
+    try {
+      live.preview({ kind: 'clean', strength: 1 });
+      while (shown.length < 1) await settle();
+      expect(fullDispose).toHaveBeenCalledTimes(1);
+
+      // Three other pages evict PAGE1 from the 3-entry analysis cache.
+      expect(await cleanPages(otherPages, { kind: 'clean', strength: 1 })).toBe(0);
+
+      await live.finish({ kind: 'gray', strength: 2 });
+      expect(shown.length).toBe(2);
+      expect(shown[1].width()).toBe(300);
+    } finally {
+      live.stop();
+      fullDispose?.mockRestore();
+      decodeSpy.mockRestore();
+      for (const image of shown) image.dispose();
     }
   }, 30000);
 });

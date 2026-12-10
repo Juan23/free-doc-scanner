@@ -74,9 +74,13 @@ function copyAtWidth(image: SkImage, width: number): SkImage {
   return shrunkCopy(image, outW, Math.max(1, Math.round((outW * image.height()) / image.width())));
 }
 
+const sameFilter = (a: Filter | null, b: Filter) =>
+  a !== null && a.kind === b.kind && a.strength === b.strength;
+
 const ANALYSIS_CACHE_SIZE = 3;
-// Ordered oldest to newest; the cache owns its entries and disposes one only on eviction.
-const analysisCache = new Map<string, PreparedClean>();
+type AnalysisEntry = { prepared: PreparedClean; refs: number };
+// Ordered oldest to newest; entries are reference-counted so eviction does not dispose one in use.
+const analysisCache = new Map<string, AnalysisEntry>();
 
 function analysisKey(uri: string): string | null {
   try {
@@ -94,32 +98,43 @@ async function readKeyed(photoUri: string): Promise<{ image: SkImage; key: strin
   return { image, key: key === analysisKey(photoUri) ? key : null };
 }
 
-function getPrepared(key: string | null, image: SkImage): { prepared: PreparedClean; cached: boolean } {
+function releasePrepared(entry: AnalysisEntry): void {
+  if (--entry.refs === 0) entry.prepared.dispose();
+}
+
+function getCachedPrepared(key: string): AnalysisEntry | null {
+  const hit = analysisCache.get(key);
+  if (!hit) return null;
+  analysisCache.delete(key);
+  analysisCache.set(key, hit);
+  hit.refs++;
+  return hit;
+}
+
+function acquirePrepared(key: string | null, image: SkImage): AnalysisEntry {
   if (key !== null) {
-    const hit = analysisCache.get(key);
-    if (hit) {
-      analysisCache.delete(key);
-      analysisCache.set(key, hit);
-      return { prepared: hit, cached: true };
-    }
+    const hit = getCachedPrepared(key);
+    if (hit) return hit;
   }
-  const prepared = prepareClean(image);
-  if (key === null) return { prepared, cached: false };
+  const entry: AnalysisEntry = { prepared: prepareClean(image), refs: 1 };
+  if (key === null) return entry;
   if (analysisCache.size >= ANALYSIS_CACHE_SIZE) {
     const oldest = analysisCache.keys().next().value!;
-    analysisCache.get(oldest)!.dispose();
+    const evicted = analysisCache.get(oldest)!;
     analysisCache.delete(oldest);
+    releasePrepared(evicted);
   }
-  analysisCache.set(key, prepared);
-  return { prepared, cached: true };
+  entry.refs++;
+  analysisCache.set(key, entry);
+  return entry;
 }
 
 function withPrepared<T>(key: string | null, photo: SkImage, draw: (prepared: PreparedClean) => T): T {
-  const { prepared, cached } = getPrepared(key, photo);
+  const entry = acquirePrepared(key, photo);
   try {
-    return draw(prepared);
+    return draw(entry.prepared);
   } finally {
-    if (!cached) prepared.dispose();
+    releasePrepared(entry);
   }
 }
 
@@ -145,7 +160,7 @@ export function pageFilter(uri: string): Filter | null {
 /** The filter every page in `uris` was last given; null when they differ, any has none, or the list is empty. */
 export function sharedFilter(uris: string[]): Filter | null {
   const [first, ...rest] = uris.map(pageFilter);
-  return first && rest.every((f) => f && f.kind === first.kind && f.strength === first.strength) ? first : null;
+  return first && rest.every((f) => sameFilter(f, first)) ? first : null;
 }
 
 const PREVIEW_FILTERS: Filter[] = [ORIGINAL, NORMAL, { kind: 'gray', strength: 1 }];
@@ -196,36 +211,72 @@ export async function filterPreviews(
   return previews as Record<Filter['kind'], SkImage>;
 }
 
-export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void) {
-  const photo = readKeyed(heldPhoto(uri)).then(({ image, key }) => {
-    const outW = Math.min(image.width(), Math.max(1, Math.round(width)));
-    if (outW === image.width()) return { image, source: image, key };
-    try {
-      return { image, source: copyAtWidth(image, outW), key };
-    } catch (e) {
-      image.dispose();
-      throw e;
+type CachedSource = { key: string | null; width: number; image: SkImage; refs: number };
+let lastPreviewSource: CachedSource | null = null;
+
+function releaseSource(entry: CachedSource): void {
+  if (--entry.refs === 0) entry.image.dispose();
+}
+
+type PreparedPreview = { source: CachedSource; prepared: AnalysisEntry };
+
+async function loadPreview(photoUri: string, targetW: number): Promise<PreparedPreview> {
+  const key = analysisKey(photoUri);
+  if (key !== null && lastPreviewSource?.key === key && lastPreviewSource.width === targetW) {
+    const prepared = getCachedPrepared(key);
+    if (prepared) {
+      lastPreviewSource.refs++;
+      return { source: lastPreviewSource, prepared };
     }
-  });
+  }
+  const { image, key: readKey } = await readKeyed(photoUri);
+  let disposeImage = true;
+  let prepared: AnalysisEntry | null = null;
+  try {
+    prepared = acquirePrepared(readKey, image);
+    let source: CachedSource;
+    if (readKey !== null && lastPreviewSource?.key === readKey && lastPreviewSource.width === targetW) {
+      lastPreviewSource.refs++;
+      source = lastPreviewSource;
+    } else {
+      const outW = Math.min(image.width(), targetW);
+      const copy = outW === image.width() ? image : copyAtWidth(image, outW);
+      if (copy === image) disposeImage = false;
+      source = { key: readKey, width: targetW, image: copy, refs: 1 };
+      if (readKey !== null) {
+        if (lastPreviewSource) releaseSource(lastPreviewSource);
+        source.refs++;
+        lastPreviewSource = source;
+      }
+    }
+    return { source, prepared };
+  } catch (e) {
+    if (prepared) releasePrepared(prepared);
+    throw e;
+  } finally {
+    if (disposeImage) image.dispose();
+  }
+}
+
+export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void) {
+  const ready = loadPreview(heldPhoto(uri), Math.max(1, Math.round(width)));
   let next: Filter | null = null;
   let quiet = false;
   let running: Promise<void> | null = null;
   let stopped = false;
   const run = async () => {
     try {
-      const { image, source, key } = await photo;
+      const { source, prepared } = await ready;
       while (next && !stopped) {
         await yieldToLoop();
         if (stopped) break;
         const filter = next;
         next = null;
         if (filter.kind === 'original') {
-          if (!quiet) show(shrunkCopy(source, source.width(), source.height()));
+          if (!quiet) show(shrunkCopy(source.image, source.image.width(), source.image.height()));
           continue;
         }
-        withPrepared(key, image, (prepared) => {
-          if (!quiet) show(drawPreview(prepared, source, filter));
-        });
+        if (!quiet) show(drawPreview(prepared.prepared, source.image, filter));
       }
     } catch {
       if (!stopped) {
@@ -247,10 +298,10 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   const stop = () => {
     if (stopped) return;
     stopped = true;
-    photo.then(
-      ({ image, source }) => {
-        if (source !== image) source.dispose();
-        image.dispose();
+    ready.then(
+      ({ source, prepared }) => {
+        releaseSource(source);
+        releasePrepared(prepared);
       },
       () => {},
     );
@@ -261,7 +312,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
     stop,
     isStopped: () => stopped,
     async finish(filter: Filter) {
-      if (!lastAsked || lastAsked.kind !== filter.kind || lastAsked.strength !== filter.strength) queue(filter);
+      if (!sameFilter(lastAsked, filter)) queue(filter);
       await running;
       stop();
     },
@@ -287,10 +338,10 @@ AppState.addEventListener('change', state => {
 });
 
 async function cleanPage(uri: string, filter: Filter): Promise<void> {
-  await keepOriginal(uri);
+  const createdOriginal = await keepOriginal(uri);
   const photoUri = originalOf(uri);
   if (filter.kind === 'original') {
-    await copyPage(photoUri, uri);
+    if (!createdOriginal) await copyPage(photoUri, uri);
     return;
   }
 
@@ -331,6 +382,9 @@ export async function cleanPages(
       await yieldToLoop();
       // Resolve the record first so a page whose filter cannot be recorded for its URI is left as it was.
       const record = filterRecord(uri);
+      if (sameFilter(pageFilter(uri), filter) && (filter.kind === 'original' || new File(originalOf(uri)).exists)) {
+        continue;
+      }
       await cleanPage(uri, filter);
       record.writeSync(JSON.stringify(filter));
     } catch {
