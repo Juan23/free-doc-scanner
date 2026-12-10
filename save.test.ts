@@ -8,6 +8,7 @@ import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } f
 // In-memory file system. Writes and copies finish on a later tick, like the native module.
 const mockFs = {
   existing: new Set<string>(),
+  dirs: new Set<string>(),
   finished: new Set<string>(),
   written: new Map<string, Uint8Array>(),
   opened: [] as { uri: string; mode: string; closed: boolean }[],
@@ -24,6 +25,7 @@ const mockFs = {
 
 function resetFs() {
   mockFs.existing.clear();
+  mockFs.dirs.clear();
   mockFs.finished.clear();
   mockFs.written.clear();
   mockFs.opened.length = 0;
@@ -45,6 +47,7 @@ jest.mock('expo-file-system', () => {
     mockFs.deleted.push(uri);
     if (mockFs.failDelete) throw new Error('delete failed');
     mockFs.existing.delete(uri);
+    mockFs.dirs.delete(uri);
   };
   class File {
     uri: string;
@@ -119,18 +122,28 @@ jest.mock('expo-file-system', () => {
       this.uri = join(parts);
     }
     get exists() {
-      return mockFs.existing.has(this.uri);
+      mockFs.probed.push(this.uri);
+      return mockFs.dirs.has(this.uri);
     }
     delete() {
       remove(this.uri);
     }
     create() {
-      mockFs.existing.add(this.uri);
+      mockFs.dirs.add(this.uri);
     }
     createFile(name: string, mime: string) {
       const uri = mockFs.safUri ?? `${this.uri}/${name}`;
       if (!mockFs.safUri && mockFs.existing.has(uri)) {
         throw Object.assign(new Error('Le fichier existe déjà'), { code: 'ERR_UNEXPECTED' });
+      }
+      if (!mockFs.safUri && mockFs.dirs.has(uri)) {
+        mockFs.dirs.delete(uri);
+        for (const entry of [...mockFs.existing]) {
+          if (entry.startsWith(`${uri}/`)) {
+            mockFs.existing.delete(entry);
+            mockFs.written.delete(entry);
+          }
+        }
       }
       const file = new File(uri);
       mockFs.existing.add(file.uri);
@@ -271,6 +284,16 @@ it('on iOS picks "(2)" when <name>.pdf is taken', async () => {
   expect(mockFs.finished.has('file:///picked/Scan X (2).pdf')).toBe(true);
 });
 
+it('on iOS keeps a subfolder named <name>.pdf and saves as "(2)"', async () => {
+  pickFolder();
+  mockFs.dirs.add('file:///picked/Scan X.pdf');
+  mockFs.existing.add('file:///picked/Scan X.pdf/inside.txt');
+  await savePdf(['file:///cache/a.jpg'], 'Scan X');
+  expect(mockFs.dirs.has('file:///picked/Scan X.pdf')).toBe(true);
+  expect(mockFs.existing.has('file:///picked/Scan X.pdf/inside.txt')).toBe(true);
+  expect(mockFs.finished.has('file:///picked/Scan X (2).pdf')).toBe(true);
+});
+
 it('on Android does not probe for a taken name and lets createFile handle it', async () => {
   Platform.OS = 'android';
   pickFolder();
@@ -362,11 +385,11 @@ it('returns denied without permission', async () => {
 it('clearScannerCache deletes the DocumentScanner and Camera folders and never throws', () => {
   clearScannerCache();
   expect(mockFs.deleted).toEqual([]);
-  mockFs.existing.add('file:///cache/DocumentScanner');
-  mockFs.existing.add('file:///cache/Camera');
+  mockFs.dirs.add('file:///cache/DocumentScanner');
+  mockFs.dirs.add('file:///cache/Camera');
   clearScannerCache();
   expect(mockFs.deleted).toEqual(['file:///cache/DocumentScanner', 'file:///cache/Camera']);
-  mockFs.existing.add('file:///cache/DocumentScanner');
+  mockFs.dirs.add('file:///cache/DocumentScanner');
   mockFs.failDelete = true;
   expect(() => clearScannerCache()).not.toThrow();
 });
