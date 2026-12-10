@@ -10,8 +10,10 @@ const mockFs = {
   existing: new Set<string>(),
   finished: new Set<string>(),
   written: new Map<string, Uint8Array>(),
+  opened: [] as { uri: string; mode: string; closed: boolean }[],
   created: [] as { name: string; mime: string; file: unknown }[],
   deleted: [] as string[],
+  onRead: null as ((uri: string) => void) | null,
   failRead: false,
   failWrite: false,
   failDelete: false,
@@ -21,8 +23,10 @@ function resetFs() {
   mockFs.existing.clear();
   mockFs.finished.clear();
   mockFs.written.clear();
+  mockFs.opened.length = 0;
   mockFs.created.length = 0;
   mockFs.deleted.length = 0;
+  mockFs.onRead = null;
   mockFs.failRead = false;
   mockFs.failWrite = false;
   mockFs.failDelete = false;
@@ -45,16 +49,37 @@ jest.mock('expo-file-system', () => {
       return mockFs.existing.has(this.uri);
     }
     async bytes() {
+      mockFs.onRead?.(this.uri);
       await mockTick();
       if (mockFs.failRead) throw new Error('read failed');
-      return new Uint8Array([1, 2]);
+      return mockFs.written.get(this.uri) ?? new Uint8Array([1, 2]);
     }
-    async write(data: Uint8Array) {
-      await mockTick();
-      if (mockFs.failWrite) throw new Error('disk full');
-      mockFs.written.set(this.uri, data);
-      mockFs.existing.add(this.uri);
-      mockFs.finished.add(this.uri);
+    open(mode: string) {
+      const entry = { uri: this.uri, mode, closed: false };
+      mockFs.opened.push(entry);
+      const chunks: Uint8Array[] = [];
+      const concat = () => {
+        const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+        let off = 0;
+        for (const c of chunks) {
+          out.set(c, off);
+          off += c.length;
+        }
+        return out;
+      };
+      return {
+        writeBytes: async (data: Uint8Array) => {
+          await mockTick();
+          if (mockFs.failWrite) throw new Error('disk full');
+          chunks.push(data);
+          mockFs.written.set(this.uri, concat());
+          mockFs.existing.add(this.uri);
+        },
+        close: () => {
+          entry.closed = true;
+          mockFs.finished.add(this.uri);
+        },
+      };
     }
     async copy(dest: File) {
       await mockTick();
@@ -87,18 +112,12 @@ jest.mock('expo-file-system', () => {
       return file;
     }
   }
-  return { File, Directory, Paths: { cache: { uri: 'file:///cache' } } };
+  const FileMode = { ReadOnly: 'r', WriteOnly: 'w', Append: 'wa', Truncate: 'wt', ReadWrite: 'rw' };
+  return { File, Directory, FileMode, Paths: { cache: { uri: 'file:///cache' } } };
 });
-// buildPdf is covered with real pdf-lib in buildPdf.test.ts; here it only has to yield bytes.
+// buildPdf is covered with real pdf-lib in buildPdf.test.ts; here JpegEmbedder only supplies image dimensions.
 jest.mock('pdf-lib', () => ({
-  JpegEmbedder: { for: async () => ({ width: 1, height: 1 }) },
-  PDFDocument: {
-    create: async () => ({
-      embedJpg: async () => ({ width: 1, height: 1 }),
-      addPage: () => ({ drawImage: () => {} }),
-      save: async () => new Uint8Array([1, 2]),
-    }),
-  },
+  JpegEmbedder: { for: async () => ({ width: 1, height: 1, bitsPerComponent: 8, colorSpace: 'DeviceRGB' }) },
 }));
 // A 1 px page is never shrunk, so the Skia side of buildPdf never runs here.
 jest.mock('@shopify/react-native-skia', () => ({}));
@@ -125,14 +144,31 @@ it('writes <name>.pdf into the picked folder and resolves only after the bytes l
     expect.objectContaining({ name: 'Scan X.pdf', mime: 'application/pdf' }),
   ]);
   expect(mockFs.finished.has('file:///picked/Scan X.pdf')).toBe(true);
-  expect(mockFs.written.get('file:///picked/Scan X.pdf')).toEqual(new Uint8Array([1, 2]));
+  const bytes = mockFs.written.get('file:///picked/Scan X.pdf')!;
+  expect(Buffer.from(bytes.subarray(0, 5)).toString('ascii')).toBe('%PDF-');
+  expect(Buffer.from(bytes).includes(Buffer.from([1, 2]))).toBe(true);
 });
 
 it('deletes the half-written PDF and rejects when the write fails', async () => {
   pickFolder();
   mockFs.failWrite = true;
   await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).rejects.toThrow('disk full');
+  expect(mockFs.opened).toEqual([{ uri: 'file:///picked/Scan X.pdf', mode: 'w', closed: true }]);
   expect(mockFs.deleted).toEqual(['file:///picked/Scan X.pdf']);
+});
+
+it('writes the first page image to the PDF handle before reading the second page', async () => {
+  pickFolder();
+  mockFs.written.set('file:///cache/p1.jpg', new Uint8Array([11, 22, 33]));
+  mockFs.written.set('file:///cache/p2.jpg', new Uint8Array([44, 55, 66]));
+  let writtenBeforePage2: Uint8Array | undefined;
+  mockFs.onRead = (uri) => {
+    if (uri === 'file:///cache/p2.jpg') writtenBeforePage2 = mockFs.written.get('file:///picked/Scan X.pdf');
+  };
+  expect(await savePdf(['file:///cache/p1.jpg', 'file:///cache/p2.jpg'], 'Scan X')).toBe('saved');
+  expect(writtenBeforePage2).toBeDefined();
+  expect(Buffer.from(writtenBeforePage2!).includes(Buffer.from([11, 22, 33]))).toBe(true);
+  expect(mockFs.opened).toEqual([{ uri: 'file:///picked/Scan X.pdf', mode: 'w', closed: true }]);
 });
 
 it('does not create the PDF file when building the PDF fails', async () => {

@@ -3,7 +3,7 @@
  */
 /// <reference types="jest" />
 import { ImageFormat, Skia } from '@shopify/react-native-skia';
-import { decodePDFRawStream, PDFArray, PDFDocument, PDFName, PDFNumber, PDFRawStream, type PDFPage } from 'pdf-lib';
+import { decodePDFRawStream, PDFDocument, PDFName, PDFNumber, PDFRawStream, type PDFPage } from 'pdf-lib';
 
 import { buildPdf } from './save';
 
@@ -34,11 +34,11 @@ function page(uri: string, w: number, h: number): Uint8Array {
   return bytes;
 }
 
-/** Where the page draws its image, [width, height, x, y]: pdf-lib moves, turns, then scales. */
+/** Where the page draws its image, [width, height, x, y]. */
 function drawn(p: PDFPage): number[] {
-  const text = String.fromCharCode(...decodePDFRawStream((p.node.Contents() as PDFArray).lookup(0, PDFRawStream)).decode());
-  const [move, , scale] = [...text.matchAll(/(\S+) (\S+) (\S+) (\S+) (\S+) (\S+) cm/g)].map((m) => m.slice(1).map(Number));
-  return [scale[0], scale[3], move[4], move[5]];
+  const text = String.fromCharCode(...decodePDFRawStream(p.node.Contents() as PDFRawStream).decode());
+  const [, w, , , h, x, y] = text.match(/(\S+) (\S+) (\S+) (\S+) (\S+) (\S+) cm/)!;
+  return [w, h, x, y].map(Number);
 }
 
 const near = (...ns: number[]) => ns.map((n) => expect.closeTo(n, 2));
