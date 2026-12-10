@@ -149,6 +149,8 @@ function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
   return bytes;
 }
 
+const COPY_CHUNK = 1024 * 1024;
+
 /** Asks the user for a folder and writes the pages there as `<name>.pdf`, never overwriting. */
 export async function savePdf(pages: string[], name: string, onPage?: PageProgress): Promise<'saved' | 'cancelled'> {
   let dir: Directory;
@@ -161,15 +163,9 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     if (/cancel/i.test(`${code} ${message}`)) return 'cancelled';
     throw e;
   }
-  let fileName = `${name}.pdf`;
-  let n = 2;
-  // Android SAF directory URIs cannot be probed by path; collisions are handled on copy below.
-  for (; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
-    fileName = `${name} (${n}).pdf`;
-  }
   const cacheDir = new Directory(Paths.cache, 'DocumentScanner');
   cacheDir.create({ idempotent: true });
-  const tmp = new File(cacheDir, fileName);
+  const tmp = new File(cacheDir, `${name}.pdf`);
   let handle: FileHandle | undefined;
   const write = async (chunk: Uint8Array) => {
     if (!handle) {
@@ -182,19 +178,38 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     await writePdf(pages, write, onPage);
     handle?.close();
     handle = undefined;
-    for (; ; n++) {
-      try {
-        await tmp.copy(dir);
-        break;
-      } catch (e) {
-        const { code, message } = e as { code?: string; message?: string };
-        if (/already exists/i.test(`${code} ${message}`)) {
-          fileName = `${name} (${n}).pdf`;
-          tmp.rename(fileName);
-          continue;
-        }
-        throw e;
+
+    let fileName = `${name}.pdf`;
+    // Android's SAF provider renames a taken name itself; iOS would fail or overwrite.
+    for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
+      fileName = `${name} (${n}).pdf`;
+    }
+    const out = dir.createFile(fileName, 'application/pdf');
+    let src: FileHandle | undefined;
+    let dst: FileHandle | undefined;
+    try {
+      src = tmp.open(FileMode.ReadOnly);
+      dst = out.open(FileMode.WriteOnly);
+      for (;;) {
+        const chunk = await src.readBytes(COPY_CHUNK);
+        if (!chunk.length) break;
+        await dst.writeBytes(chunk);
       }
+      src.close();
+      src = undefined;
+      dst.close();
+      dst = undefined;
+    } catch (e) {
+      try {
+        src?.close();
+      } catch {}
+      try {
+        dst?.close();
+      } catch {}
+      try {
+        out.delete();
+      } catch {}
+      throw e;
     }
   } finally {
     try {
