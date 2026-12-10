@@ -522,17 +522,16 @@ it('does not rewrite a page turned by whole turns', async () => {
   expect(mockFiles.get(PAGE)).toBe(page);
 });
 
-it('rejects a page it cannot read, leaving the pair as it was', async () => {
+it.each([
+  ['page', 'p1.jpg'],
+  ['original', 'o1.jpg'],
+])('rejects a %s it cannot read, leaving the pair as it was', async (_, name) => {
   const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
-  const original = marked();
-  const broken = new Uint8Array([1, 2, 3]);
-  mockFiles.set(PAGE, broken);
-  mockFiles.set(ORIGINAL, original);
+  const files = new Map([PAGE, ORIGINAL].map((uri) => [uri, uri.endsWith(name) ? new Uint8Array([1, 2, 3]) : marked()]));
+  for (const [uri, bytes] of files) mockFiles.set(uri, bytes);
 
   await expect(rotatePage(PAGE, 1)).rejects.toThrow();
-  expect(mockFiles.get(PAGE)).toBe(broken);
-  expect(mockFiles.get(ORIGINAL)).toBe(original);
-  expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
+  expect(new Map(mockFiles)).toEqual(files);
 });
 
 it('keeps the untouched original when moving the rotated page fails', async () => {
@@ -570,6 +569,36 @@ it('keeps a complete .tmp when moving the rotated page fails after deleting the 
   expect(surviving).toBeDefined();
   expect([decode(surviving!).width(), decode(surviving!).height()]).toEqual([200, 300]);
   expect(isRed(surviving!, 180, 20)).toBe(true);
+});
+
+// A move that deletes its target and then fails would leave the page and original at different angles.
+it.each([
+  ['the original fails after deleting its target', 'o1.jpg', true],
+  ['the page fails after the original moved', 'p1.jpg', false],
+])('finishes the turn on both files when moving %s once', async (_, failing, deletesTarget) => {
+  const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
+  mockFiles.set(PAGE, marked());
+  mockFiles.set(ORIGINAL, marked());
+  const move = File.prototype.move;
+  let failed = false;
+  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest, options) {
+    if (!failed && dest.uri.endsWith(failing)) {
+      failed = true;
+      if (deletesTarget) mockFiles.delete(dest.uri);
+      throw new Error('move failed');
+    }
+    return move.call(this, dest, options);
+  });
+  try {
+    await rotatePage(PAGE, 1);
+  } finally {
+    spy.mockRestore();
+  }
+  expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
+  for (const file of [mockFiles.get(PAGE)!, mockFiles.get(ORIGINAL)!]) {
+    expect([decode(file).width(), decode(file).height()]).toEqual([200, 300]);
+    expect(isRed(file, 180, 20)).toBe(true);
+  }
 });
 
 // The closer look costs a second copy and pass, and could overrule a page the first reading is sure of.
