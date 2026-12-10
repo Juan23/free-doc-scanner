@@ -45,32 +45,35 @@ export function heldPhoto(uri: string): string {
   return original !== uri && new File(original).exists ? original : uri;
 }
 
-/** Keeps the page at `uri` as its untouched original, once: an original already there stays. */
-export async function keepOriginal(uri: string): Promise<void> {
+/** Keeps the page at `uri` as its untouched original, once: an original already there stays. Returns true when it made the copy. */
+export async function keepOriginal(uri: string): Promise<boolean> {
   const original = originalOf(uri);
-  if (original === uri || new File(original).exists) return;
+  if (original === uri || new File(original).exists) return false;
   // Nothing is there to move the copy over, so it goes through .part: listing drops a copy cut
   // short instead of keeping half a photo as the original.
   const part = new File(`${original}.part`);
-  await part.write(await new File(uri).bytes());
+  await new File(uri).copy(part, { overwrite: true });
   // No overwrite: an original that appeared meanwhile is older, so it wins.
   await part.move(new File(original));
+  return true;
 }
 
 /** Copies the page at `from` over the page at `to`, as a page write, so a crash mid-copy can't leave a broken page. */
-export async function copyPage(from: string, to: string): Promise<void> {
+export async function copyPage(from: string, to: string, beforeMove?: () => void): Promise<void> {
   const tmp = new File(`${to}.tmp`);
-  await tmp.write(await new File(from).bytes());
+  await new File(from).copy(tmp, { overwrite: true });
+  beforeMove?.();
   await tmp.move(new File(to), { overwrite: true });
 }
 
 /** Replaces the page at `uri` with `image` as a JPEG. Swapping in a finished file means a crash mid-write can't leave a broken page. */
-export async function replacePage(uri: string, image: SkImage): Promise<void> {
+export async function replacePage(uri: string, image: SkImage, beforeMove?: () => void): Promise<void> {
   const bytes = image.encodeToBytes(ImageFormat.JPEG, 90);
   // Native Skia returns null when encoding fails, whatever the type says.
   if (!bytes?.length) throw new Error('could not encode page');
   const tmp = new File(`${uri}.tmp`);
   await tmp.write(bytes);
+  beforeMove?.();
   await tmp.move(new File(uri), { overwrite: true });
 }
 

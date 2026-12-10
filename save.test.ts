@@ -10,22 +10,32 @@ const mockFs = {
   existing: new Set<string>(),
   finished: new Set<string>(),
   written: new Map<string, Uint8Array>(),
+  opened: [] as { uri: string; mode: string; closed: boolean }[],
   created: [] as { name: string; mime: string; file: unknown }[],
   deleted: [] as string[],
+  probed: [] as string[],
+  onRead: null as ((uri: string) => void) | null,
   failRead: false,
   failWrite: false,
+  failDestWrite: false,
   failDelete: false,
+  safUri: null as string | null,
 };
 
 function resetFs() {
   mockFs.existing.clear();
   mockFs.finished.clear();
   mockFs.written.clear();
+  mockFs.opened.length = 0;
   mockFs.created.length = 0;
   mockFs.deleted.length = 0;
+  mockFs.probed.length = 0;
+  mockFs.onRead = null;
   mockFs.failRead = false;
   mockFs.failWrite = false;
+  mockFs.failDestWrite = false;
   mockFs.failDelete = false;
+  mockFs.safUri = null;
 }
 
 jest.mock('expo-file-system', () => {
@@ -42,19 +52,55 @@ jest.mock('expo-file-system', () => {
       this.uri = join(parts);
     }
     get exists() {
+      mockFs.probed.push(this.uri);
       return mockFs.existing.has(this.uri);
     }
+    create() {
+      mockFs.existing.add(this.uri);
+      mockFs.written.set(this.uri, new Uint8Array());
+    }
     async bytes() {
+      mockFs.onRead?.(this.uri);
       await mockTick();
       if (mockFs.failRead) throw new Error('read failed');
-      return new Uint8Array([1, 2]);
+      return mockFs.written.get(this.uri) ?? new Uint8Array([1, 2]);
     }
-    async write(data: Uint8Array) {
-      await mockTick();
-      if (mockFs.failWrite) throw new Error('disk full');
-      mockFs.written.set(this.uri, data);
-      mockFs.existing.add(this.uri);
-      mockFs.finished.add(this.uri);
+    open(mode: string) {
+      const entry = { uri: this.uri, mode, closed: false };
+      mockFs.opened.push(entry);
+      const chunks: Uint8Array[] = [];
+      let offset = 0;
+      const concat = () => {
+        const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
+        let off = 0;
+        for (const c of chunks) {
+          out.set(c, off);
+          off += c.length;
+        }
+        return out;
+      };
+      return {
+        readBytes: async (length: number) => {
+          await mockTick();
+          const data = mockFs.written.get(this.uri) ?? new Uint8Array();
+          const slice = data.subarray(offset, offset + length);
+          offset += slice.length;
+          return slice;
+        },
+        writeBytes: async (data: Uint8Array) => {
+          await mockTick();
+          if (mockFs.failWrite || (mockFs.failDestWrite && !this.uri.startsWith('file:///cache/'))) {
+            throw new Error('disk full');
+          }
+          chunks.push(data);
+          mockFs.written.set(this.uri, concat());
+          mockFs.existing.add(this.uri);
+        },
+        close: () => {
+          entry.closed = true;
+          if (mode === 'w') mockFs.finished.add(this.uri);
+        },
+      };
     }
     async copy(dest: File) {
       await mockTick();
@@ -82,25 +128,24 @@ jest.mock('expo-file-system', () => {
       mockFs.existing.add(this.uri);
     }
     createFile(name: string, mime: string) {
-      const file = new File(this.uri, name);
+      const uri = mockFs.safUri ?? `${this.uri}/${name}`;
+      if (!mockFs.safUri && mockFs.existing.has(uri)) {
+        throw Object.assign(new Error('Le fichier existe déjà'), { code: 'ERR_UNEXPECTED' });
+      }
+      const file = new File(uri);
+      mockFs.existing.add(file.uri);
       mockFs.created.push({ name, mime, file });
       return file;
     }
   }
-  return { File, Directory, Paths: { cache: { uri: 'file:///cache' } } };
+  const FileMode = { ReadOnly: 'r', WriteOnly: 'w', Append: 'wa', Truncate: 'wt', ReadWrite: 'rw' };
+  return { File, Directory, FileMode, Paths: { cache: { uri: 'file:///cache' } } };
 });
-// buildPdf is covered with real pdf-lib in buildPdf.test.ts; here it only has to yield bytes.
+// writePdf is covered in buildPdf.test.ts; here JpegEmbedder is stubbed to a 1 px RGB image.
 jest.mock('pdf-lib', () => ({
-  JpegEmbedder: { for: async () => ({ width: 1, height: 1 }) },
-  PDFDocument: {
-    create: async () => ({
-      embedJpg: async () => ({ width: 1, height: 1 }),
-      addPage: () => ({ drawImage: () => {} }),
-      save: async () => new Uint8Array([1, 2]),
-    }),
-  },
+  JpegEmbedder: { for: async () => ({ width: 1, height: 1, bitsPerComponent: 8, colorSpace: 'DeviceRGB' }) },
 }));
-// A 1 px page is never shrunk, so the Skia side of buildPdf never runs here.
+// A 1 px page is never shrunk, so the Skia side of writePdf never runs here.
 jest.mock('@shopify/react-native-skia', () => ({}));
 jest.mock('./clean', () => ({}));
 jest.mock('expo-media-library', () => ({
@@ -121,25 +166,88 @@ beforeEach(() => {
 it('writes <name>.pdf into the picked folder and resolves only after the bytes land', async () => {
   pickFolder();
   expect(await savePdf(['file:///cache/a.jpg'], 'Scan X')).toBe('saved');
-  expect(mockFs.created).toEqual([
-    expect.objectContaining({ name: 'Scan X.pdf', mime: 'application/pdf' }),
-  ]);
   expect(mockFs.finished.has('file:///picked/Scan X.pdf')).toBe(true);
-  expect(mockFs.written.get('file:///picked/Scan X.pdf')).toEqual(new Uint8Array([1, 2]));
+  expect(mockFs.existing.has('file:///cache/DocumentScanner/Scan X.pdf')).toBe(false);
+  const bytes = mockFs.written.get('file:///picked/Scan X.pdf')!;
+  expect(Buffer.from(bytes.subarray(0, 5)).toString('ascii')).toBe('%PDF-');
+  expect(Buffer.from(bytes).includes(Buffer.from([1, 2]))).toBe(true);
 });
 
-it('deletes the half-written PDF and rejects when the write fails', async () => {
+it('copies a PDF longer than one copy chunk whole into the picked folder', async () => {
+  pickFolder();
+  mockFs.written.set('file:///cache/a.jpg', new Uint8Array(1.5 * 1024 * 1024).fill(7));
+  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X')).toBe('saved');
+  const bytes = mockFs.written.get('file:///picked/Scan X.pdf')!;
+  expect(bytes.length).toBeGreaterThan(1.5 * 1024 * 1024);
+  expect(Buffer.from(bytes.subarray(-6)).toString('ascii')).toBe('%%EOF\n');
+});
+
+it('deletes the cache temp file without touching the picked folder when the write fails', async () => {
   pickFolder();
   mockFs.failWrite = true;
   await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).rejects.toThrow('disk full');
-  expect(mockFs.deleted).toEqual(['file:///picked/Scan X.pdf']);
+  expect(mockFs.opened).toEqual([{ uri: 'file:///cache/DocumentScanner/Scan X.pdf', mode: 'w', closed: true }]);
+  expect(mockFs.deleted).toEqual(['file:///cache/DocumentScanner/Scan X.pdf']);
+  expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(false);
+});
+
+it('deletes the created destination file and cache temp when copying to the picked folder fails', async () => {
+  Platform.OS = 'android';
+  pickFolder();
+  mockFs.safUri = 'content://picked/doc-42';
+  mockFs.failDestWrite = true;
+  await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).rejects.toThrow('disk full');
+  expect(mockFs.existing.has('content://picked/doc-42')).toBe(false);
+  expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(false);
+  expect(mockFs.existing.has('file:///cache/DocumentScanner/Scan X.pdf')).toBe(false);
+  expect(mockFs.deleted).toEqual(['content://picked/doc-42', 'file:///cache/DocumentScanner/Scan X.pdf']);
+  expect(mockFs.opened.every((o) => o.closed)).toBe(true);
+});
+
+it('on iOS keeps a PDF that appears at the chosen name during the build and saves under another name', async () => {
+  pickFolder();
+  const sentinel = new Uint8Array([9, 8, 7]);
+  mockFs.onRead = () => {
+    mockFs.existing.add('file:///picked/Scan X.pdf');
+    mockFs.written.set('file:///picked/Scan X.pdf', sentinel);
+  };
+  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X')).toBe('saved');
+  expect(mockFs.written.get('file:///picked/Scan X.pdf')).toBe(sentinel);
+  expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(true);
+  expect(mockFs.finished.has('file:///picked/Scan X (2).pdf')).toBe(true);
+  expect(mockFs.deleted).toEqual(['file:///cache/DocumentScanner/Scan X.pdf']);
+});
+
+it('streams page 1 to the cache temp file before reading page 2, leaving the picked folder untouched until complete', async () => {
+  pickFolder();
+  mockFs.written.set('file:///cache/p1.jpg', new Uint8Array([11, 22, 33]));
+  mockFs.written.set('file:///cache/p2.jpg', new Uint8Array([44, 55, 66]));
+  let writtenBeforePage2: Uint8Array | undefined;
+  let pickedExistedBeforePage2 = false;
+  mockFs.onRead = (uri) => {
+    if (uri === 'file:///cache/p2.jpg') {
+      writtenBeforePage2 = mockFs.written.get('file:///cache/DocumentScanner/Scan X.pdf');
+      pickedExistedBeforePage2 = mockFs.existing.has('file:///picked/Scan X.pdf');
+    }
+  };
+  expect(await savePdf(['file:///cache/p1.jpg', 'file:///cache/p2.jpg'], 'Scan X')).toBe('saved');
+  expect(pickedExistedBeforePage2).toBe(false);
+  expect(writtenBeforePage2).toBeDefined();
+  expect(Buffer.from(writtenBeforePage2!).includes(Buffer.from([11, 22, 33]))).toBe(true);
+  expect(mockFs.opened).toEqual([
+    { uri: 'file:///cache/DocumentScanner/Scan X.pdf', mode: 'w', closed: true },
+    { uri: 'file:///cache/DocumentScanner/Scan X.pdf', mode: 'r', closed: true },
+    { uri: 'file:///picked/Scan X.pdf', mode: 'w', closed: true },
+  ]);
+  expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(true);
 });
 
 it('does not create the PDF file when building the PDF fails', async () => {
   pickFolder();
   mockFs.failRead = true;
   await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).rejects.toThrow('read failed');
-  expect(mockFs.created).toEqual([]);
+  expect(mockFs.opened).toEqual([]);
+  expect(mockFs.existing.has('file:///picked/Scan X.pdf')).toBe(false);
 });
 
 it('rethrows a picker error that is not a cancel', async () => {
@@ -160,15 +268,18 @@ it('on iOS picks "(2)" when <name>.pdf is taken', async () => {
   pickFolder();
   mockFs.existing.add('file:///picked/Scan X.pdf');
   await savePdf(['file:///cache/a.jpg'], 'Scan X');
-  expect(mockFs.created[0]).toEqual(expect.objectContaining({ name: 'Scan X (2).pdf' }));
+  expect(mockFs.finished.has('file:///picked/Scan X (2).pdf')).toBe(true);
 });
 
-it('on Android does not probe for a taken name', async () => {
+it('on Android does not probe for a taken name and lets createFile handle it', async () => {
   Platform.OS = 'android';
   pickFolder();
   mockFs.existing.add('file:///picked/Scan X.pdf');
+  mockFs.safUri = 'content://picked/Scan X (1).pdf';
   await savePdf(['file:///cache/a.jpg'], 'Scan X');
-  expect(mockFs.created[0]).toEqual(expect.objectContaining({ name: 'Scan X.pdf' }));
+  expect(mockFs.probed.filter((u) => u.startsWith('file:///picked/'))).toEqual([]);
+  expect(mockFs.created).toEqual([expect.objectContaining({ name: 'Scan X.pdf', mime: 'application/pdf' })]);
+  expect(mockFs.finished.has('content://picked/Scan X (1).pdf')).toBe(true);
 });
 
 it('returns cancelled when the picker is cancelled', async () => {

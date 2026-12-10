@@ -3,6 +3,7 @@
  */
 /// <reference types="jest" />
 import { ImageFormat, Skia, TileMode } from '@shopify/react-native-skia';
+import { File } from 'expo-file-system';
 
 import { cropPage } from './crop';
 import { readUpright, rotatePage } from './upright';
@@ -29,13 +30,22 @@ jest.mock('expo-file-system', () => {
       if (!b) throw new Error('not found');
       return b;
     }
+    textSync() {
+      const b = mockFiles.get(this.uri);
+      if (!b) throw new Error('not found');
+      return String.fromCharCode(...b);
+    }
     async write(b: Uint8Array) {
       mockFiles.set(this.uri, b);
+    }
+    delete() {
+      mockFiles.delete(this.uri);
     }
     async move(dest: File, options?: { overwrite?: boolean }) {
       if (mockFiles.has(dest.uri) && !options?.overwrite) throw new Error('destination exists');
       mockFiles.set(dest.uri, mockFiles.get(this.uri)!);
       mockFiles.delete(this.uri);
+      this.uri = dest.uri;
     }
   }
   return { File };
@@ -447,17 +457,59 @@ it.each([
   expect(isRed(page, 20, 20)).toBe(false);
 });
 
-it('turns the untouched original along with the page', async () => {
+it('turns the untouched original along with the page, keeping at most one decoded image alive', async () => {
   const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
   mockFiles.set(PAGE, marked());
   mockFiles.set(ORIGINAL, marked());
+  let live = 0;
+  let peak = 0;
+  const origDecode = Skia.Image.MakeImageFromEncoded.bind(Skia.Image);
+  const decodeSpy = jest.spyOn(Skia.Image, 'MakeImageFromEncoded').mockImplementation((data) => {
+    const img = origDecode(data);
+    if (img) {
+      peak = Math.max(peak, ++live);
+      const origDispose = img.dispose.bind(img);
+      img.dispose = () => {
+        live--;
+        origDispose();
+      };
+    }
+    return img;
+  });
 
-  await rotatePage(PAGE, 1);
+  try {
+    await rotatePage(PAGE, 1);
 
+    expect([peak, live]).toEqual([1, 0]);
+  } finally {
+    decodeSpy.mockRestore();
+  }
   expect([decode(mockFiles.get(PAGE)!).width(), decode(mockFiles.get(PAGE)!).height()]).toEqual([200, 300]);
   expect(isRed(mockFiles.get(PAGE)!, 180, 20)).toBe(true);
   expect([decode(mockFiles.get(ORIGINAL)!).width(), decode(mockFiles.get(ORIGINAL)!).height()]).toEqual([200, 300]);
   expect(isRed(mockFiles.get(ORIGINAL)!, 180, 20)).toBe(true);
+}, 30000);
+
+it('decodes only once when rotating a page whose filter is Original, leaving page and original byte-identical', async () => {
+  const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
+  const FILTER = 'file:///doc/scans/1/f1.json';
+  const bytes = marked();
+  mockFiles.set(PAGE, bytes);
+  mockFiles.set(ORIGINAL, bytes);
+  mockFiles.set(FILTER, Uint8Array.from(JSON.stringify({ kind: 'original', strength: 1 }), (c) => c.charCodeAt(0)));
+  const decoded = jest.spyOn(Skia.Image, 'MakeImageFromEncoded');
+
+  try {
+    await rotatePage(PAGE, 1);
+
+    expect(decoded).toHaveBeenCalledTimes(1);
+  } finally {
+    decoded.mockRestore();
+  }
+  expect([...mockFiles.keys()].sort()).toEqual([FILTER, ORIGINAL, PAGE]);
+  expect(mockFiles.get(PAGE)).toEqual(mockFiles.get(ORIGINAL));
+  expect([decode(mockFiles.get(PAGE)!).width(), decode(mockFiles.get(PAGE)!).height()]).toEqual([200, 300]);
+  expect(isRed(mockFiles.get(PAGE)!, 180, 20)).toBe(true);
 }, 30000);
 
 it('does not rewrite a page turned by whole turns', async () => {
@@ -470,12 +522,54 @@ it('does not rewrite a page turned by whole turns', async () => {
   expect(mockFiles.get(PAGE)).toBe(page);
 });
 
-it('rejects a page it cannot read, leaving it as it is', async () => {
+it('rejects a page it cannot read, leaving the pair as it was', async () => {
+  const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
+  const original = marked();
   const broken = new Uint8Array([1, 2, 3]);
   mockFiles.set(PAGE, broken);
+  mockFiles.set(ORIGINAL, original);
 
   await expect(rotatePage(PAGE, 1)).rejects.toThrow();
   expect(mockFiles.get(PAGE)).toBe(broken);
+  expect(mockFiles.get(ORIGINAL)).toBe(original);
+  expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
+});
+
+it('keeps the untouched original when moving the rotated page fails', async () => {
+  const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
+  mockFiles.set(PAGE, marked());
+  mockFiles.set(ORIGINAL, marked());
+  const move = File.prototype.move;
+  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest, options) {
+    if (dest.uri === PAGE) throw new Error('disk full');
+    return move.call(this, dest, options);
+  });
+  try {
+    await expect(rotatePage(PAGE, 1)).rejects.toThrow('disk full');
+  } finally {
+    spy.mockRestore();
+  }
+  expect(mockFiles.has(ORIGINAL)).toBe(true);
+  expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
+});
+
+it('keeps a complete .tmp when moving the rotated page fails after deleting the destination', async () => {
+  mockFiles.set(PAGE, marked());
+  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest) {
+    if (dest.uri === PAGE) {
+      mockFiles.delete(dest.uri);
+      throw new Error('move failed');
+    }
+  });
+  try {
+    await expect(rotatePage(PAGE, 1)).rejects.toThrow('move failed');
+  } finally {
+    spy.mockRestore();
+  }
+  const surviving = mockFiles.get(PAGE) ?? mockFiles.get(`${PAGE}.tmp`);
+  expect(surviving).toBeDefined();
+  expect([decode(surviving!).width(), decode(surviving!).height()]).toEqual([200, 300]);
+  expect(isRed(surviving!, 180, 20)).toBe(true);
 });
 
 // The closer look costs a second copy and pass, and could overrule a page the first reading is sure of.

@@ -3,6 +3,7 @@
  */
 /// <reference types="jest" />
 import { ImageFormat, Skia, type SkCanvas, type SkPaint } from '@shopify/react-native-skia';
+import { AppState } from 'react-native';
 
 import { cropPage, findPage, isConvex, pageAspect, reviewPhoto, type Quad } from './crop';
 import * as scansModule from './scans';
@@ -14,6 +15,11 @@ const mockFiles = new Map<string, Uint8Array>();
 jest.mock('@shopify/react-native-skia', () =>
   jest.requireActual('@shopify/react-native-skia/lib/module/mock').Mock((globalThis as any).CanvasKit),
 );
+
+jest.mock('react-native/Libraries/AppState/AppState', () => ({
+  __esModule: true,
+  default: { currentState: 'active', addEventListener: jest.fn() },
+}));
 
 jest.mock('expo-file-system', () => {
   class File {
@@ -442,3 +448,59 @@ it('frees the photo once, before reading the cropped page', async () => {
   expect(freedBeforeRead).toBe(true);
   expect(photoFreed!.mock.calls.length).toBe(1);
 }, 60000);
+
+it('tries an offscreen GPU surface and falls back to raster when MakeOffscreen returns null or throws', async () => {
+  mockFiles.set('file:///cache/photo.jpg', photo(tilted, 'rgb(92,70,52)'));
+  await cropPage('file:///cache/photo.jpg', tilted, 'file:///cache/expected.jpg');
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen')
+    .mockReturnValueOnce(null)
+    .mockImplementationOnce(() => {
+      throw new Error('no gpu');
+    });
+  try {
+    await cropPage('file:///cache/photo.jpg', tilted, 'file:///cache/null.jpg');
+    await cropPage('file:///cache/photo.jpg', tilted, 'file:///cache/throw.jpg');
+    expect(offscreen).toHaveBeenCalledTimes(2);
+  } finally {
+    offscreen.mockRestore();
+  }
+
+  expect(mockFiles.get('file:///cache/null.jpg')).toEqual(mockFiles.get('file:///cache/expected.jpg'));
+  expect(mockFiles.get('file:///cache/throw.jpg')).toEqual(mockFiles.get('file:///cache/expected.jpg'));
+}, 30000);
+
+it('uses raster when the app is in the background or backgrounds during the GPU draw', async () => {
+  mockFiles.set('file:///cache/photo.jpg', photo(tilted, 'rgb(92,70,52)'));
+  const [[, onChange]] = jest.mocked(AppState.addEventListener).mock.calls;
+  const realOffscreen = Skia.Surface.MakeOffscreen;
+  const offscreen = jest.spyOn(Skia.Surface, 'MakeOffscreen');
+  const make = jest.spyOn(Skia.Surface, 'Make');
+  try {
+    await cropPage('file:///cache/photo.jpg', tilted, 'file:///cache/expected.jpg');
+    const normalMakes = make.mock.calls.length;
+
+    offscreen.mockClear();
+    AppState.currentState = 'background';
+    await cropPage('file:///cache/photo.jpg', tilted, 'file:///cache/bg.jpg');
+    expect(offscreen).not.toHaveBeenCalled();
+    expect(mockFiles.get('file:///cache/bg.jpg')).toEqual(mockFiles.get('file:///cache/expected.jpg'));
+
+    AppState.currentState = 'active';
+    make.mockClear();
+    offscreen.mockImplementationOnce((w, h) => {
+      setTimeout(() => {
+        AppState.currentState = 'background';
+        onChange('background');
+      }, 0);
+      return realOffscreen.call(Skia.Surface, w, h);
+    });
+    await cropPage('file:///cache/photo.jpg', tilted, 'file:///cache/interrupted.jpg');
+    expect(offscreen).toHaveBeenCalledTimes(1);
+    expect(make).toHaveBeenCalledTimes(normalMakes + 1);
+    expect(mockFiles.get('file:///cache/interrupted.jpg')).toEqual(mockFiles.get('file:///cache/expected.jpg'));
+  } finally {
+    offscreen.mockRestore();
+    make.mockRestore();
+    AppState.currentState = 'active';
+  }
+}, 30000);

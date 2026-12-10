@@ -1,7 +1,8 @@
-import { AlphaType, ColorType, FilterMode, MipmapMode, Skia, TileMode, type SkImage } from '@shopify/react-native-skia';
+import { AlphaType, ColorType, FilterMode, ImageFormat, MipmapMode, Skia, TileMode, type SkImage } from '@shopify/react-native-skia';
 import { File } from 'expo-file-system';
 
-import { originalOf, readPage, replacePage } from './scans';
+import { pageFilter } from './clean';
+import { originalOf, readPage } from './scans';
 
 // Text is looked for on a copy this long, where body text is still 5-10 px high.
 const SMALL_LONG_SIDE = 1000;
@@ -477,11 +478,19 @@ export function turnedImage(image: SkImage, turns: number): SkImage {
   return turned;
 }
 
-/** Turns `image` clockwise by 1-3 quarter turns and stores it over the page at `uri`. */
-async function storeTurned(image: SkImage, turns: number, uri: string): Promise<void> {
-  const turned = turnedImage(image, turns);
+async function encodeTurned(uri: string, turns: number): Promise<Uint8Array> {
+  let turned: SkImage;
+  const image = await readPage(uri);
   try {
-    await replacePage(uri, turned);
+    turned = turnedImage(image, turns);
+  } finally {
+    image.dispose();
+  }
+  try {
+    const bytes = turned.encodeToBytes(ImageFormat.JPEG, 90);
+    // Native Skia returns null when encoding fails, whatever the type says.
+    if (!bytes?.length) throw new Error('could not encode page');
+    return bytes;
   } finally {
     turned.dispose();
   }
@@ -494,19 +503,30 @@ async function storeTurned(image: SkImage, turns: number, uri: string): Promise<
 export async function rotatePage(uri: string, quarterTurns: number): Promise<void> {
   const turns = ((quarterTurns % 4) + 4) % 4;
   if (!turns) return;
-  const image = await readPage(uri);
+  const original = originalOf(uri);
+  const hasOriginal = original !== uri && new File(original).exists;
+  const originalTmp = hasOriginal ? new File(`${original}.tmp`) : null;
+  const pageTmp = new File(`${uri}.tmp`);
   try {
-    const original = originalOf(uri);
-    const hasOriginal = original !== uri && new File(original).exists;
-    // Read both before writing either, so a page that can't be read leaves the pair as it was.
-    const originalImage = hasOriginal ? await readPage(original) : null;
-    try {
-      if (originalImage) await storeTurned(originalImage, turns, original);
-      await storeTurned(image, turns, uri);
-    } finally {
-      originalImage?.dispose();
+    let originalBytes: Uint8Array | null = null;
+    if (originalTmp) {
+      originalBytes = await encodeTurned(original, turns);
+      await originalTmp.write(originalBytes);
     }
-  } finally {
-    image.dispose();
+    const pageBytes = originalBytes && pageFilter(uri)?.kind === 'original' ? originalBytes : await encodeTurned(uri, turns);
+    await pageTmp.write(pageBytes);
+
+    // Move only after both .tmp files are written, so a read or encode error leaves the pair as it was.
+    if (originalTmp) await originalTmp.move(new File(original), { overwrite: true });
+    await pageTmp.move(new File(uri), { overwrite: true });
+  } catch (e) {
+    // Keep a .tmp whose target is already gone so listing puts the complete replacement back.
+    for (const target of hasOriginal ? [original, uri] : [uri]) {
+      try {
+        const tmp = new File(`${target}.tmp`);
+        if (tmp.exists && new File(target).exists) tmp.delete();
+      } catch {}
+    }
+    throw e;
   }
 }

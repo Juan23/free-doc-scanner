@@ -1,6 +1,8 @@
-import { AlphaType, ColorType, ImageFormat, Skia, TileMode, type SkCanvas, type SkImage, type SkSurface } from '@shopify/react-native-skia';
+import { AlphaType, ColorType, ImageFormat, Skia, TileMode, type SkImage, type SkRect } from '@shopify/react-native-skia';
 import { File } from 'expo-file-system';
+import { AppState } from 'react-native';
 
+import { backgroundCount } from './clean';
 import { findPageCore } from './cropcore';
 import { decodePage, readPage } from './scans';
 import { readUpright, turnedImage } from './upright';
@@ -145,7 +147,6 @@ export async function cropPage(uri: string, corners: Quad, dest: string): Promis
 
 async function writeCrop(decoded: SkImage, photo: Uint8Array, corners: Quad, dest: string): Promise<void> {
   let image: SkImage | undefined = decoded;
-  let surface: SkSurface | undefined;
   let page: SkImage | undefined;
   let upright: SkImage | undefined;
   try {
@@ -153,28 +154,25 @@ async function writeCrop(decoded: SkImage, photo: Uint8Array, corners: Quad, des
     if (wholePhoto) {
       page = image;
     } else {
-      surface = straightened(image, corners);
+      page = await straightened(image, corners);
       image.dispose();
       image = undefined;
-      page = surface.makeImageSnapshot();
     }
     const turns = uprightTurns(page);
-    if (surface) {
+    if (!wholePhoto) {
       // The orientation reader's small copies depend on the size of the full perspective draw.
-      const crop = edgeCrop(surface);
+      const crop = edgeCrop(page);
       if (crop) {
+        const trimmed = croppedImage(page, crop);
         page.dispose();
-        page = undefined;
-        page = surface.makeImageSnapshot(crop);
+        page = trimmed;
       }
-      surface.dispose();
-      surface = undefined;
     }
     if (!turns && wholePhoto && isPlainJpeg(photo)) return await new File(dest).write(photo);
     upright = turns ? turnedImage(page, turns) : page;
     await writeJpeg(dest, upright.encodeToBytes(ImageFormat.JPEG, 90));
   } finally {
-    for (const o of new Set([image, surface, page, upright])) o?.dispose();
+    for (const o of new Set([image, page, upright])) o?.dispose();
   }
 }
 
@@ -187,7 +185,7 @@ function uprightTurns(page: SkImage): number {
   }
 }
 
-function straightened(image: SkImage, corners: Quad): SkSurface {
+async function straightened(image: SkImage, corners: Quad): Promise<SkImage> {
   const [tl, tr, br, bl] = corners;
   const length = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
   const across = Math.max(length(tl, tr), length(bl, br));
@@ -203,30 +201,68 @@ function straightened(image: SkImage, corners: Quad): SkSurface {
   const shader = image.makeShaderCubic(TileMode.Clamp, TileMode.Clamp, 0, 1 / 2, matrix);
   const paint = Skia.Paint();
   paint.setShader(shader);
-  const surface = Skia.Surface.Make(w, h)!;
   try {
-    surface.getCanvas().drawPaint(paint);
-    return surface;
-  } catch (error) {
-    surface.dispose();
-    throw error;
+    const draw = (gpu: boolean): SkImage => {
+      const surface = gpu ? Skia.Surface.MakeOffscreen(w, h) : Skia.Surface.Make(w, h);
+      if (!surface) throw new Error('could not create crop surface');
+      try {
+        surface.getCanvas().drawPaint(paint);
+        const snapshot = surface.makeImageSnapshot();
+        if (!gpu) return snapshot;
+        try {
+          const raster = snapshot.makeNonTextureImage();
+          if (!raster) throw new Error('could not read cropped page');
+          return raster;
+        } finally {
+          snapshot.dispose();
+        }
+      } finally {
+        surface.dispose();
+      }
+    };
+    if (AppState.currentState !== 'background') {
+      // Metal can reject GPU work when iOS backgrounds the app during a draw.
+      const backgroundsBefore = backgroundCount();
+      try {
+        const page = draw(true);
+        // A background during the synchronous draw is reported only once the event loop runs.
+        await new Promise((r) => setTimeout(r, 0));
+        if (backgroundCount() === backgroundsBefore) return page;
+        page.dispose();
+      } catch {
+        // A GPU surface, draw or readback that fails is redone on raster.
+      }
+    }
+    return draw(false);
   } finally {
     for (const o of [matrix, shader, paint]) o.dispose();
   }
 }
 
-function edgeCrop(surface: SkSurface) {
-  const canvas = surface.getCanvas();
-  const w = surface.width();
-  const h = surface.height();
-  const top = edgeTrim(canvas, w, h, false, false);
-  const right = edgeTrim(canvas, w, h, true, true);
-  const bottom = edgeTrim(canvas, w, h, false, true);
-  const left = edgeTrim(canvas, w, h, true, false);
-  if (top || right || bottom || left) return Skia.XYWHRect(left, top, w - left - right, h - top - bottom);
+function croppedImage(image: SkImage, crop: SkRect): SkImage {
+  const surface = Skia.Surface.Make(crop.width, crop.height);
+  if (!surface) throw new Error('could not create trim surface');
+  try {
+    surface.getCanvas().drawImage(image, -crop.x, -crop.y);
+    return surface.makeImageSnapshot();
+  } finally {
+    surface.dispose();
+  }
 }
 
-function edgeTrim(canvas: SkCanvas, w: number, h: number, vertical: boolean, far: boolean): number {
+function edgeCrop(image: SkImage) {
+  const top = edgeTrim(image, false, false);
+  const right = edgeTrim(image, true, true);
+  const bottom = edgeTrim(image, false, true);
+  const left = edgeTrim(image, true, false);
+  if (top || right || bottom || left) {
+    return Skia.XYWHRect(left, top, image.width() - left - right, image.height() - top - bottom);
+  }
+}
+
+function edgeTrim(image: SkImage, vertical: boolean, far: boolean): number {
+  const w = image.width();
+  const h = image.height();
   const along = vertical ? h : w;
   const across = vertical ? w : h;
   const start = Math.ceil(along * 0.05);
@@ -236,7 +272,7 @@ function edgeTrim(canvas: SkCanvas, w: number, h: number, vertical: boolean, far
   const depth = limit + 4;
   const width = vertical ? depth : along;
   const height = vertical ? along : depth;
-  const pixels = canvas.readPixels(vertical && far ? w - depth : 0, !vertical && far ? h - depth : 0, {
+  const pixels = image.readPixels(vertical && far ? w - depth : 0, !vertical && far ? h - depth : 0, {
     width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul,
   });
   if (!pixels) return 0;

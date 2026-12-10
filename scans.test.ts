@@ -1,8 +1,8 @@
 /// <reference types="jest" />
-import { addPages, createScan, deleteScan, heldPhoto, keepOriginal, listScans, scanName } from './scans';
+import { addPages, copyPage, createScan, deleteScan, heldPhoto, keepOriginal, listScans, scanName } from './scans';
 
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
-const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false };
+const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
 const DIR = '<dir>';
 
 jest.mock('@shopify/react-native-skia', () => ({}));
@@ -31,6 +31,7 @@ jest.mock('expo-file-system', () => {
   }
   class File extends Node {
     async bytes() {
+      mockFs.reads++;
       const text = mockFs.nodes.get(this.uri);
       if (text === undefined) throw new Error('not found');
       const bytes = new Uint8Array(text.length);
@@ -42,10 +43,16 @@ jest.mock('expo-file-system', () => {
       for (const b of bytes) text += String.fromCharCode(b);
       mockFs.nodes.set(this.uri, text);
     }
-    async move(dest: File) {
+    async copy(dest: File, options?: { overwrite?: boolean }) {
+      const text = mockFs.nodes.get(this.uri);
+      if (text === undefined) throw new Error('not found');
+      if (dest.exists && !options?.overwrite) throw new Error('destination exists');
+      mockFs.nodes.set(dest.uri, text);
+    }
+    async move(dest: File, options?: { overwrite?: boolean }) {
       await tick();
       if (++mockFs.moves === mockFs.failMoveAt) throw new Error('move failed');
-      if (dest.exists) throw new Error('destination exists');
+      if (dest.exists && !options?.overwrite) throw new Error('destination exists');
       mockFs.nodes.set(dest.uri, mockFs.nodes.get(this.uri)!);
       mockFs.nodes.delete(this.uri);
     }
@@ -88,6 +95,7 @@ beforeEach(() => {
   mockFs.failMoveAt = 0;
   mockFs.moves = 0;
   mockFs.failDelete = false;
+  mockFs.reads = 0;
   jest.spyOn(Date, 'now').mockReturnValue(1000);
 });
 
@@ -218,14 +226,28 @@ it('keepOriginal copies the page to o once and never overwrites it', async () =>
   const page = `${ROOT}/5/p1.jpg`;
   const original = `${ROOT}/5/o1.jpg`;
 
-  await keepOriginal(page);
+  expect(await keepOriginal(page)).toBe(true);
 
   expect(mockFs.nodes.get(original)).toBe('img-p1.jpg');
   expect(mockFs.nodes.get(page)).toBe('img-p1.jpg');
   put(page, 'cleaned');
-  await keepOriginal(page);
+  expect(await keepOriginal(page)).toBe(false);
   expect(mockFs.nodes.get(original)).toBe('img-p1.jpg');
   expect([...mockFs.nodes.keys()].filter((k) => /\.(tmp|part)$/.test(k))).toEqual([]);
+  expect(mockFs.reads).toBe(0);
+});
+
+it('copyPage copies natively through .tmp without reading bytes into JS', async () => {
+  putScan('5', ['p1.jpg', 'o1.jpg']);
+  const page = `${ROOT}/5/p1.jpg`;
+  const original = `${ROOT}/5/o1.jpg`;
+  put(`${page}.tmp`, 'stale');
+
+  await copyPage(original, page);
+
+  expect(mockFs.nodes.get(page)).toBe('img-o1.jpg');
+  expect(mockFs.nodes.has(`${page}.tmp`)).toBe(false);
+  expect(mockFs.reads).toBe(0);
 });
 
 it('addPages continues numbering after the highest page and never overwrites', async () => {

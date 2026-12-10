@@ -1,6 +1,6 @@
 import { ImageFormat, MipmapMode, Skia, type SkImage } from '@shopify/react-native-skia';
-import { JpegEmbedder, PDFDocument } from 'pdf-lib';
-import { Directory, File, Paths } from 'expo-file-system';
+import { JpegEmbedder } from 'pdf-lib';
+import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import { Album, Asset, requestPermissionsAsync } from 'expo-media-library';
 import { Platform } from 'react-native';
 
@@ -25,29 +25,108 @@ const POINTS_PER_INCH = 72;
 
 type PageProgress = (page: number, total: number) => void;
 
+const PDF_HEADER = new Uint8Array([
+  0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,
+]);
+
+function ascii(text: string): Uint8Array {
+  const out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out;
+}
+
+const pdfNum = (n: number) => (Math.abs(n) < 1e-6 ? '0' : String(Number(n.toFixed(4))));
+
 /**
  * One PDF page per page JPEG, in order: A4 turned to the image's shape, the image centred. An image
  * over twice as tall as wide (a receipt) gets A4's width on a taller page, so its text is not shrunk.
  */
-export async function buildPdf(pages: string[], onPage?: PageProgress): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  // shortcut: holds every embedded page in memory until save, fine for typical scans; stream pages if 50+ page scans crash
+export async function writePdf(
+  pages: string[],
+  write: (chunk: Uint8Array) => Promise<void> | void,
+  onPage?: PageProgress,
+): Promise<void> {
+  let offset = 0;
+  let started = false;
+  const offsets: number[] = [];
+  const emit = async (chunk: Uint8Array) => {
+    await write(chunk);
+    offset += chunk.length;
+  };
+  const emitAscii = (text: string) => emit(ascii(text));
+  const ensureHeader = async () => {
+    if (!started) {
+      started = true;
+      await emit(PDF_HEADER);
+    }
+  };
+
+  const pagesId = 3 * pages.length + 1;
+  const catalogId = pagesId + 1;
+  const pageIds: number[] = [];
+
   for (const [i, uri] of pages.entries()) {
     onPage?.(i + 1, pages.length);
     await new Promise((r) => setTimeout(r, 0));
     let bytes: Uint8Array = await new File(uri).bytes();
-    const { width: w, height: h } = await JpegEmbedder.for(bytes);
+    let img = await JpegEmbedder.for(bytes);
+    const { width: w, height: h } = img;
     const size: [number, number] =
       h > 2 * w ? [A4.short, (A4.short * h) / w] : h >= w ? [A4.short, A4.long] : [A4.long, A4.short];
     const scale = Math.min(size[0] / w, size[1] / h);
     const width = w * scale;
     const height = h * scale;
     const maxWidth = Math.round((width / POINTS_PER_INCH) * MAX_DPI);
-    if (w > maxWidth * SHRINK_MARGIN) bytes = shrunkJpeg(bytes, maxWidth, Math.round((h * maxWidth) / w));
-    const image = await doc.embedJpg(bytes);
-    doc.addPage(size).drawImage(image, { x: (size[0] - width) / 2, y: (size[1] - height) / 2, width, height });
+    if (w > maxWidth * SHRINK_MARGIN) {
+      bytes = shrunkJpeg(bytes, maxWidth, Math.round((h * maxWidth) / w));
+      img = await JpegEmbedder.for(bytes);
+    }
+
+    await ensureHeader();
+    const imgId = 3 * i + 1;
+    const contentId = imgId + 1;
+    const pageId = imgId + 2;
+    pageIds.push(pageId);
+
+    const decode = img.colorSpace === 'DeviceCMYK' ? ' /Decode [1 0 1 0 1 0 1 0]' : '';
+    offsets.push(offset);
+    await emitAscii(
+      `${imgId} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} ` +
+        `/BitsPerComponent ${img.bitsPerComponent} /ColorSpace /${img.colorSpace}${decode} ` +
+        `/Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`,
+    );
+    await emit(bytes);
+    await emitAscii('\nendstream\nendobj\n');
+
+    const x = (size[0] - width) / 2;
+    const y = (size[1] - height) / 2;
+    const content = `q\n${pdfNum(width)} 0 0 ${pdfNum(height)} ${pdfNum(x)} ${pdfNum(y)} cm\n/Im0 Do\nQ\n`;
+    offsets.push(offset);
+    await emitAscii(`${contentId} 0 obj\n<< /Length ${content.length} >>\nstream\n${content}endstream\nendobj\n`);
+
+    offsets.push(offset);
+    await emitAscii(
+      `${pageId} 0 obj\n<< /Type /Page /Parent ${pagesId} 0 R ` +
+        `/MediaBox [0 0 ${pdfNum(size[0])} ${pdfNum(size[1])}] ` +
+        `/Resources << /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${contentId} 0 R >>\nendobj\n`,
+    );
   }
-  return doc.save();
+
+  await ensureHeader();
+  offsets.push(offset);
+  const kids = pageIds.map((id) => `${id} 0 R`).join(' ');
+  await emitAscii(`${pagesId} 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${pageIds.length} >>\nendobj\n`);
+
+  offsets.push(offset);
+  await emitAscii(`${catalogId} 0 obj\n<< /Type /Catalog /Pages ${pagesId} 0 R >>\nendobj\n`);
+
+  const xrefOffset = offset;
+  const rows = [
+    `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`,
+    ...offsets.map((off) => `${String(off).padStart(10, '0')} 00000 n \n`),
+    `trailer\n<< /Size ${offsets.length + 1} /Root ${catalogId} 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
+  ];
+  await emitAscii(rows.join(''));
 }
 
 function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
@@ -70,6 +149,8 @@ function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
   return bytes;
 }
 
+const COPY_CHUNK = 1024 * 1024;
+
 /** Asks the user for a folder and writes the pages there as `<name>.pdf`, never overwriting. */
 export async function savePdf(pages: string[], name: string, onPage?: PageProgress): Promise<'saved' | 'cancelled'> {
   let dir: Directory;
@@ -82,21 +163,61 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     if (/cancel/i.test(`${code} ${message}`)) return 'cancelled';
     throw e;
   }
-  const bytes = await buildPdf(pages, onPage);
-  let fileName = `${name}.pdf`;
-  // Android's SAF provider renames a taken name itself; iOS would fail or overwrite.
-  for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
-    fileName = `${name} (${n}).pdf`;
-  }
-  const out = dir.createFile(fileName, 'application/pdf');
+  const cacheDir = new Directory(Paths.cache, 'DocumentScanner');
+  cacheDir.create({ idempotent: true });
+  const tmp = new File(cacheDir, `${name}.pdf`);
+  let handle: FileHandle | undefined;
+  const write = async (chunk: Uint8Array) => {
+    if (!handle) {
+      tmp.create({ overwrite: true });
+      handle = tmp.open(FileMode.WriteOnly);
+    }
+    await handle.writeBytes(chunk);
+  };
   try {
-    // SAF content:// files can't be opened read-write, so write the bytes in one go.
-    await out.write(bytes);
-  } catch (e) {
+    await writePdf(pages, write, onPage);
+    handle?.close();
+    handle = undefined;
+
+    let fileName = `${name}.pdf`;
+    // Android's SAF provider renames a taken name itself; iOS would fail.
+    for (let n = 2; Platform.OS !== 'android' && new File(dir, fileName).exists; n++) {
+      fileName = `${name} (${n}).pdf`;
+    }
+    const out = dir.createFile(fileName, 'application/pdf');
+    let src: FileHandle | undefined;
+    let dst: FileHandle | undefined;
     try {
-      out.delete();
+      src = tmp.open(FileMode.ReadOnly);
+      dst = out.open(FileMode.WriteOnly);
+      for (;;) {
+        const chunk = await src.readBytes(COPY_CHUNK);
+        if (!chunk.length) break;
+        await dst.writeBytes(chunk);
+      }
+      src.close();
+      src = undefined;
+      dst.close();
+      dst = undefined;
+    } catch (e) {
+      try {
+        src?.close();
+      } catch {}
+      try {
+        dst?.close();
+      } catch {}
+      try {
+        out.delete();
+      } catch {}
+      throw e;
+    }
+  } finally {
+    try {
+      handle?.close();
     } catch {}
-    throw e;
+    try {
+      if (tmp.exists) tmp.delete();
+    } catch {}
   }
   return 'saved';
 }
