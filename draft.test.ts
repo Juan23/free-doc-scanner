@@ -128,7 +128,7 @@ it('serializes crops and retries a failed page without repeating successful work
   expect(cropPage).toHaveBeenCalledTimes(3);
   expect(queue.failed()).toEqual([]);
 });
-it('retries interrupted Add pages at stable numbers, preserving existing pages and originals', async () => {
+it('saves later additions after a filter failure and retries at the same page numbers', async () => {
   mockFs.nodes.set('file:///doc/scans', DIR);
   mockFs.nodes.set('file:///doc/scans/100', DIR);
   mockFs.nodes.set('file:///doc/scans/100/p3.jpg', 'existing');
@@ -137,8 +137,10 @@ it('retries interrupted Add pages at stable numbers, preserving existing pages a
   await acceptPage(draft, 'camera', corners);
   await acceptPage(draft, 'camera', corners);
   await draftQueue(draft, () => {}).start();
-  jest.mocked(cleanPages).mockImplementationOnce(async ([page]) => { await keepOriginal(page); return 0; }).mockResolvedValueOnce(1);
-  await expect(finishDraft(draft, () => {})).rejects.toThrow('page 5');
+  jest.mocked(cleanPages).mockResolvedValueOnce(1);
+  await expect(finishDraft(draft, () => {})).rejects.toThrow('Could not filter page 4');
+  expect(listScans()[0].pages.map(p => p.split('/').pop())).toEqual(['p3.jpg', 'p4.jpg', 'p5.jpg']);
+  expect(mockFs.nodes.get('file:///doc/scans/100/o5.jpg')).toBe('crop-photo');
   expect(readDraft()!.finalizing).toBe(true);
   const scan = await finishDraft(readDraft()!, () => {});
   expect(scan.pages.map(p => p.split('/').pop())).toEqual(['p3.jpg', 'p4.jpg', 'p5.jpg']);

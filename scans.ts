@@ -121,13 +121,6 @@ const toScan = (dir: Directory): Scan => ({
   pages: pagesIn(dir).map((p) => new File(dir, p.name).uri),
 });
 
-/** Moves the pages into `dir` as p<first>.jpg onwards. File.move refuses to overwrite a page. */
-async function movePages(dir: Directory, pageUris: string[], first: number): Promise<void> {
-  for (const [i, uri] of pageUris.entries()) {
-    await new File(uri).move(new File(dir, `p${first + i}.jpg`));
-  }
-}
-
 /** All kept scans, newest first. A folder with no pages never got its first page, so it is not a scan. */
 export function listScans(): Scan[] {
   const dir = root();
@@ -156,30 +149,6 @@ export function nextScanId(): string {
 
 export function nextPageNumber(id: string): number {
   return Math.max(0, ...pagesIn(scanFolder(id)).map(p => p.n)) + 1;
-}
-
-/** Moves the scanner's page images into app storage as a new scan. */
-export async function createScan(pageUris: string[]): Promise<Scan> {
-  const dir = scanFolder(nextScanId());
-  dir.create();
-  try {
-    await movePages(dir, pageUris, 1);
-    return toScan(dir);
-  } catch (e) {
-    // Pages moved before the failure make a valid partial scan, so only an empty folder goes.
-    try {
-      if (!pagesIn(dir).length) dir.delete();
-    } catch {}
-    throw e;
-  }
-}
-
-/** Moves more scanned pages into an existing scan, after its current pages. Pages moved before a failure stay. */
-export async function addPages(scan: Scan, pageUris: string[]): Promise<Scan> {
-  const dir = scanFolder(scan.id);
-  const first = nextPageNumber(scan.id);
-  await movePages(dir, pageUris, first);
-  return toScan(dir);
 }
 
 /** Removes a scan and its pages from app storage. Files already saved elsewhere stay. Errors reach the caller. */

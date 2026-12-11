@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter, type Filter } from './clean';
-import { copyNewPage, listScans, nextPageNumber, nextScanId, originalOf, scanFolder, type Scan } from './scans';
+import { copyNewPage, listScans, nextPageNumber, nextScanId, scanFolder, type Scan } from './scans';
 
 export type DraftPage = { shot: string; corners: Quad; output: string };
 export type Draft = { revision: number; scanId: string; first: number; added: boolean; pages: DraftPage[]; filter: Filter; finalizing?: boolean };
@@ -48,16 +48,7 @@ export function readDraft(): Draft | null {
   return null;
 }
 
-export function discardDraft(draft?: Draft): void {
-  if (draft?.finalizing) {
-    const dir = scanFolder(draft.scanId);
-    for (let i = 0; i < draft.pages.length; i++) {
-      const page = new File(dir, `p${draft.first + i}.jpg`);
-      const original = new File(originalOf(page.uri));
-      // An older draft could publish an original before publishing its page.
-      if (!page.exists && !new File(`${page.uri}.tmp`).exists && original.exists) original.delete();
-    }
-  }
+export function discardDraft(): void {
   const dir = folder();
   if (dir.exists) dir.delete();
 }
@@ -158,6 +149,12 @@ export function draftQueue(draft: Draft, changed: () => void) {
   };
 }
 
+function pageFailure(action: 'save' | 'filter', numbers: number[]): string {
+  if (!numbers.length) return '';
+  const pages = numbers.length === 1 ? 'page' : 'pages';
+  return `Could not ${action} ${pages} ${numbers.join(', ')}.`;
+}
+
 /** Stable destination numbers and retained sources make every interrupted copy/filter retryable. */
 export async function finishDraft(draft: Draft, progress: (n: number, total: number) => void): Promise<Scan> {
   const dir = scanFolder(draft.scanId);
@@ -168,17 +165,25 @@ export async function finishDraft(draft: Draft, progress: (n: number, total: num
     Object.assign(draft, next);
   }
   dir.create({ idempotent: true, intermediates: true });
+  const failedCopies: number[] = [];
+  const failedFilters: number[] = [];
   for (const [i, page] of draft.pages.entries()) {
     progress(i + 1, draft.pages.length);
     const number = draft.first + i;
+    const dest = new File(dir, `p${number}.jpg`);
     try {
-      const dest = new File(dir, `p${number}.jpg`);
       if (!dest.exists) await copyNewPage(page.output, dest.uri);
-      if (await cleanPages([dest.uri], draft.filter)) throw new Error('filter failed');
     } catch {
-      throw new Error(`Could not save page ${number}. Tap Done to retry.`);
+      failedCopies.push(number);
+      continue;
     }
+    if (await cleanPages([dest.uri], draft.filter)) failedFilters.push(number);
   }
+  const errors = [
+    pageFailure('save', failedCopies),
+    pageFailure('filter', failedFilters),
+  ].filter(Boolean);
+  if (errors.length) throw new Error(`${errors.join(' ')} Tap Done to retry.`);
   const scan = listScans().find(s => s.id === draft.scanId);
   if (!scan) throw new Error('Could not read saved scan. Tap Done to retry.');
   discardDraft();

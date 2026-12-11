@@ -147,7 +147,7 @@ function Root() {
       {
         text: 'Discard',
         style: 'destructive',
-        onPress: () => guarded(async () => { discardDraft(draft); refresh(); }, 'Could not discard draft'),
+        onPress: () => guarded(async () => { discardDraft(); refresh(); }, 'Could not discard draft'),
       },
     ], { cancelable: false });
   }
@@ -1187,7 +1187,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     if (inFlight.current) return;
     const discard = async () => {
       await queue.pause();
-      discardDraft(props.draft);
+      discardDraft();
       props.onEnd();
     };
     if (!pages.length) {
@@ -1217,7 +1217,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     }
   }, 'Could not review page');
 
-  // Back undoes one step: the photo first, then the whole scan. Re-added each render to see the latest state.
+  // Back closes corner review, exits replacement mode, or leaves capture.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (photo) retake();

@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { addPages, copyPage, createScan, deleteScan, heldPhoto, keepOriginal, listScans, scanName } from './scans';
+import { copyPage, deleteScan, heldPhoto, keepOriginal, listScans, scanName } from './scans';
 
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
@@ -84,12 +84,6 @@ const putScan = (id: string, pages: string[] = []) => {
   put(`${ROOT}/${id}`, DIR);
   for (const p of pages) put(`${ROOT}/${id}/${p}`, `img-${p}`);
 };
-const scannerPages = (...names: string[]) =>
-  names.map((n) => {
-    put(`file:///cache/DocumentScanner/${n}`, `img-${n}`);
-    return `file:///cache/DocumentScanner/${n}`;
-  });
-
 beforeEach(() => {
   mockFs.nodes.clear();
   mockFs.failMoveAt = 0;
@@ -97,36 +91,6 @@ beforeEach(() => {
   mockFs.failDelete = false;
   mockFs.reads = 0;
   jest.spyOn(Date, 'now').mockReturnValue(1000);
-});
-
-it('createScan moves the pages in order as p1..pN', async () => {
-  const scan = await createScan(scannerPages('z.jpg', 'a.jpg'));
-  expect(scan).toEqual({
-    id: '1000',
-    name: scanName(new Date(1000)),
-    pages: [`${ROOT}/1000/p1.jpg`, `${ROOT}/1000/p2.jpg`],
-  });
-  expect(mockFs.nodes.get(`${ROOT}/1000/p1.jpg`)).toBe('img-z.jpg');
-  expect(mockFs.nodes.get(`${ROOT}/1000/p2.jpg`)).toBe('img-a.jpg');
-  expect(mockFs.nodes.has('file:///cache/DocumentScanner/z.jpg')).toBe(false);
-});
-
-it('createScan picks the next free id when the clock repeats', async () => {
-  const a = await createScan(scannerPages('a.jpg'));
-  const b = await createScan(scannerPages('b.jpg'));
-  expect([a.id, b.id]).toEqual(['1000', '1001']);
-});
-
-it('createScan keeps the pages already moved when a later move fails', async () => {
-  mockFs.failMoveAt = 2;
-  await expect(createScan(scannerPages('a.jpg', 'b.jpg'))).rejects.toThrow('move failed');
-  expect(listScans()[0].pages).toEqual([`${ROOT}/1000/p1.jpg`]);
-});
-
-it('createScan removes the folder when the first move fails', async () => {
-  mockFs.failMoveAt = 1;
-  await expect(createScan(scannerPages('a.jpg'))).rejects.toThrow('move failed');
-  expect([...mockFs.nodes.keys()].filter((k) => k.startsWith(`${ROOT}/1000`))).toEqual([]);
 });
 
 it('listScans returns newest first and names each scan from its id', () => {
@@ -248,31 +212,6 @@ it('copyPage copies natively through .tmp without reading bytes into JS', async 
   expect(mockFs.nodes.get(page)).toBe('img-o1.jpg');
   expect(mockFs.nodes.has(`${page}.tmp`)).toBe(false);
   expect(mockFs.reads).toBe(0);
-});
-
-it('addPages continues numbering after the highest page and never overwrites', async () => {
-  putScan('5', ['p1.jpg', 'p3.jpg', 'p7.jpg']);
-  // The caller's copy is stale (no pages), so numbering must come from the folder itself.
-  const scan = await addPages({ id: '5', name: 'S', pages: [] }, scannerPages('n.jpg', 'm.jpg'));
-  expect(scan.pages).toEqual([
-    `${ROOT}/5/p1.jpg`,
-    `${ROOT}/5/p3.jpg`,
-    `${ROOT}/5/p7.jpg`,
-    `${ROOT}/5/p8.jpg`,
-    `${ROOT}/5/p9.jpg`,
-  ]);
-  expect(mockFs.nodes.get(`${ROOT}/5/p3.jpg`)).toBe('img-p3.jpg');
-  expect(mockFs.nodes.get(`${ROOT}/5/p8.jpg`)).toBe('img-n.jpg');
-  expect(listScans()[0].pages).toEqual(scan.pages);
-});
-
-it('addPages keeps the pages already moved when a later move fails', async () => {
-  putScan('5', ['p1.jpg']);
-  mockFs.failMoveAt = 2;
-  await expect(addPages({ id: '5', name: 'S', pages: [] }, scannerPages('a.jpg', 'b.jpg'))).rejects.toThrow(
-    'move failed',
-  );
-  expect(listScans()[0].pages).toEqual([`${ROOT}/5/p1.jpg`, `${ROOT}/5/p2.jpg`]);
 });
 
 it('deleteScan removes the folder and its pages', () => {
