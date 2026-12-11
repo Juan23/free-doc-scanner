@@ -1,6 +1,6 @@
 import { Canvas, Circle, Image as SkiaImage, Path, type SkImage } from '@shopify/react-native-skia';
 import { Camera, CameraView } from 'expo-camera';
-import { Directory, File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -26,12 +26,13 @@ import {
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { cleanPages, defaultFilter, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
+import { cleanPages, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
 import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
-import { addPages, createScan, deleteScan, heldPhoto, listScans, type Scan } from './scans';
+import { deleteScan, heldPhoto, listScans, type Scan } from './scans';
 import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
+import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { useStrengthPreview } from './useStrengthPreview';
 
 const NAV_HEIGHT = 44;
@@ -71,7 +72,7 @@ function Root() {
   const [busy, setBusy] = useState(false);
   const [savingPage, setSavingPage] = useState('');
   const [message, setMessage] = useState('');
-  const [onCapturedPages, setOnCapturedPages] = useState<((pages: string[]) => Promise<void>) | null>(null);
+  const [capture, setCapture] = useState<Draft | null>(null);
   // Pages picked in Select mode, or null outside it.
   const [picked, setPicked] = useState<string[] | null>(null);
   // Edits per page (hand turns and filter changes), added to its URI as a query: Image keeps showing a page it already
@@ -86,7 +87,10 @@ function Root() {
   // Scans left behind when the app was killed mid-scan.
   useEffect(() => {
     clearScannerCache();
+    const draft = readDraft();
+    if (draft) offerDraft(draft);
     return () => clearTimeout(toastTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- offer recovery only at launch
   }, []);
 
   useEffect(() => {
@@ -135,54 +139,44 @@ function Root() {
     if (open) setOpen(all.find((s) => s.id === open.id) ?? null);
   }
 
-  function scanPages(onPages: (pages: string[]) => Promise<void>) {
-    // The app's own camera screen on both platforms: neither VisionKit nor Google's scanner can open in manual capture.
+  function offerDraft(draft: Draft) {
+    const missingTarget = draft.added && !listScans().some(scan => scan.id === draft.scanId);
+    const message = draft.finalizing && !missingTarget ? 'Pages already added to Scans will stay there if you discard.' : undefined;
+    Alert.alert(missingTarget ? 'Scan was deleted' : 'Resume scan?', message, [
+      ...(missingTarget ? [] : [{ text: 'Resume', onPress: () => scanPages(undefined, draft) }]),
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () => guarded(async () => { discardDraft(); refresh(); }, 'Could not discard draft'),
+      },
+    ], { cancelable: false });
+  }
+
+  function scanPages(scan?: Scan, resumed?: Draft) {
+    // Neither VisionKit nor Google's scanner can open in manual capture, so both platforms use our camera.
     return guarded(async () => {
+      setMessage('');
+      if (!resumed) {
+        const draft = readDraft();
+        if (draft) { offerDraft(draft); return; }
+      }
+      if (resumed?.finalizing) { setCapture(resumed); return; }
       const { granted, canAskAgain } = await Camera.requestCameraPermissionsAsync();
-      if (granted) setOnCapturedPages(() => onPages);
+      if (granted) setCapture(resumed ?? newDraft(scan));
       else if (canAskAgain) Alert.alert('Camera access needed', 'Allow camera access to scan.');
       else askForSettings('Camera access needed', 'Allow camera access in Settings to scan.');
     }, 'Scan failed');
   }
-
-  function endCapture(pages: string[]) {
-    const onPages = onCapturedPages;
-    setOnCapturedPages(null);
-    // Detail remounts after the camera; only a new one-page scan opens in the editor.
-    setEditFirst(false);
-    if (onPages && pages.length) {
-      guarded(async () => {
-        try {
-          await onPages(pages);
-        } finally {
-          refresh();
-        }
-      }, 'Scan failed');
-    }
-  }
-
   const showSavingPage = (page: number, total: number) => setSavingPage(`Saving page ${page} of ${total}`);
-
-  // Runs once the pages are stored, so a crash mid-way can't lose them. New pages are the scan's last.
-  async function finishNewest(scan: Scan, count: number) {
-    await cleanPages(scan.pages.slice(-count), defaultFilter(), showSavingPage);
-  }
-
-  const scanNew = () =>
-    scanPages(async (pages) => {
-      setMessage('');
-      const scan = await createScan(pages);
-      await finishNewest(scan, pages.length);
-      setEditFirst(pages.length === 1);
-      // Opened only after cleaning: Image would keep showing a page it already loaded from the same URI.
-      setOpen(scan);
-    });
-
-  const addToOpen = () =>
-    open &&
-    scanPages(async (pages) => {
-      await finishNewest(await addPages(open, pages), pages.length);
-    });
+  const scanNew = () => scanPages();
+  const addToOpen = () => open && scanPages(open);
+  const endCapture = (scan?: Scan) => {
+    setEditFirst(!!scan && !capture?.added && scan.pages.length === 1);
+    setCapture(null);
+    refresh();
+    // Opened only after cleaning: Image would keep showing a page it already loaded from the same URI.
+    if (scan) setOpen(scan);
+  };
 
   const touchPages = (pages: string[]) =>
     setEdits((edits) => {
@@ -250,8 +244,8 @@ function Root() {
 
   return (
     <View style={styles.screen}>
-      {onCapturedPages ? (
-        <Capture pagesBefore={open?.pages.length ?? 0} onEnd={endCapture} />
+      {capture ? (
+        <Capture draft={capture} onEnd={endCapture} />
       ) : open ? (
         <Detail
           scan={open}
@@ -287,7 +281,7 @@ function Root() {
           </View>
         </View>
       )}
-      <StatusBar style={onCapturedPages ? 'light' : 'dark'} />
+      <StatusBar style={capture ? 'light' : 'dark'} />
     </View>
   );
 }
@@ -419,6 +413,7 @@ function Detail(props: {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [editorIndex, setEditorIndex] = useState<number | null>(props.editFirst ? 0 : null);
+  const [automaticEditor, setAutomaticEditor] = useState(props.editFirst);
   const [current, setCurrent] = useState(0);
   const [holding, setHolding] = useState(false);
   const [pagerHeight, setPagerHeight] = useState(0);
@@ -431,6 +426,7 @@ function Detail(props: {
   // Below the top bar, which shows through the panel's backdrop.
   const panelPreviewTop = insets.top + NAV_HEIGHT + 8;
   const panelPreviewBox = { width: width - 32, height: Math.max(0, height - panelPreviewTop - panelHeight - 12) };
+  const editorSave = useRef(false);
   const pendingSave = useRef<'pdf' | 'jpeg' | null>(null);
   // Thumbnails and the page + turn count they were made for; kept across editor/panel close so reopening is instant.
   const [previews, setPreviews] = useState<{ key: string; images: Record<Filter['kind'], SkImage> | null }>({
@@ -474,7 +470,8 @@ function Detail(props: {
   }, [previewPage, previewKey, previews.key]);
   // Runs when the images are replaced and when Detail unmounts.
   useEffect(() => () => disposeNextFrame(Object.values(previews.images ?? {})), [previews]);
-  const livePreview = useStrengthPreview(previewPage, width * PixelRatio.get(), subjectKey, strengthsOpen ? recorded : null);
+  // Size the source for the viewport so opening controls doesn't invalidate a warm preview.
+  const livePreview = useStrengthPreview(previewPage, (editing ? width : panelPreviewBox.width) * PixelRatio.get(), (height - insets.top - insets.bottom) * PixelRatio.get(), subjectKey, strengthsOpen ? recorded : null);
   // A tapped filter's thumbnail stands in on the Select panel while the picked pages are stored.
   const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
   const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
@@ -517,6 +514,7 @@ function Detail(props: {
     else props.onSave(kind);
   };
   const closeEditor = () => {
+    setAutomaticEditor(false);
     setEditorIndex(null);
     setHolding(false);
     closeFilterPanel();
@@ -697,7 +695,8 @@ function Detail(props: {
         visible={editorIndex !== null}
         animationType="fade"
         statusBarTranslucent
-        onRequestClose={closeEditor}>
+        onRequestClose={closeEditor}
+        onDismiss={() => { if (editorSave.current) { editorSave.current = false; props.onSave('pdf'); } }}>
         <StatusBar style="light" />
         <View style={[styles.editor, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
           <View style={styles.nav}>
@@ -804,10 +803,17 @@ function Detail(props: {
             )}
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Done"
-              onPress={closeEditor}
+              accessibilityLabel={automaticEditor ? 'Save PDF' : 'Done'}
+              disabled={automaticEditor && busy}
+              onPress={() => {
+                closeEditor();
+                if (automaticEditor) {
+                  if (Platform.OS === 'ios') editorSave.current = true;
+                  else props.onSave('pdf');
+                }
+              }}
               style={styles.doneButton}>
-              <Text style={styles.doneText} maxFontSizeMultiplier={1.5}>Done</Text>
+              <Text style={styles.doneText} maxFontSizeMultiplier={1.5}>{automaticEditor ? 'Save PDF' : 'Done'}</Text>
             </Pressable>
           </View>
         </View>
@@ -1083,6 +1089,9 @@ function SheetRow(props: { icon: 'pdf' | 'jpeg' | 'filter'; title: string; subti
   );
 }
 
+const MAX_PENDING_CROPS = 1;
+const CAMERA_READY_TIMEOUT_MS = 5000;
+
 type Photo = Awaited<ReturnType<typeof reviewPhoto>> & { uri: string };
 
 const deleteQuietly = (uri: string) => {
@@ -1091,11 +1100,21 @@ const deleteQuietly = (uri: string) => {
   } catch {}
 };
 
-// The camera screen. Its photos and pages wait in cache folders that clearScannerCache empties at launch.
-function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void }) {
+// Only unaccepted shots are temporary; accepted photos and corners live in the durable draft.
+function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
-  const [pages, setPages] = useState<string[]>([]);
+  const [, redraw] = useState(0);
+  const [queue] = useState(() => draftQueue(props.draft, () => redraw(n => n + 1)));
+  const pages = props.draft.pages;
+  const preparing = queue.pending() >= MAX_PENDING_CROPS;
+  const failedPages = queue.failed();
+  const [replacing, setReplacing] = useState<number | undefined>();
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [cameraKey, setCameraKey] = useState(0);
+  const [saving, setSaving] = useState('');
+  useEffect(() => { void queue.start(); }, [queue]);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [working, setWorking] = useState(false);
   const [ready, setReady] = useState(false);
@@ -1120,6 +1139,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
 
   const shoot = () =>
     step(async () => {
+      if (!ready || queue.pending() >= MAX_PENDING_CROPS) return;
       const picture = await camera.current?.takePictureAsync({ quality: 0.9, shutterSound: false });
       if (!picture) return;
       try {
@@ -1130,53 +1150,86 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
       }
     }, 'Could not take photo');
 
-  const retake = () => {
+  const retake = (replaceAgain = false) => {
     if (inFlight.current || !photo) return;
-    deleteQuietly(photo.uri);
+    photo.dispose();
+    if (!pages.some(page => page.shot === photo.uri)) deleteQuietly(photo.uri);
     setPhoto(null);
+    if (!replaceAgain) setReplacing(undefined);
+    void queue.start();
   };
 
-  const keep = (finish: boolean) =>
-    step(async () => {
-      if (!photo) return;
-      const dir = new Directory(Paths.cache, 'DocumentScanner');
-      dir.create({ idempotent: true });
-      const page = new File(dir, `${Date.now()}.jpg`).uri;
-      await photo.crop(photo.corners, page);
-      deleteQuietly(photo.uri);
-      setPhoto(null);
-      setPages([...pages, page]);
-      if (finish) props.onEnd([...pages, page]);
-    }, 'Could not keep page');
+  const finish = async () => {
+    setSaving('Preparing pages…');
+    try {
+      await queue.retry();
+      const failed = queue.failed();
+      if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Done to retry.`);
+      const scan = await finishDraft(props.draft, (n, total) => setSaving(`Saving page ${n} of ${total}`));
+      props.onEnd(scan);
+    } finally {
+      setSaving('');
+    }
+  };
+  const keep = (done: boolean) => step(async () => {
+    if (!photo) return;
+    const page = await acceptPage(props.draft, photo.uri, photo.corners, replacing);
+    if (!pages.some(page => page.shot === photo.uri)) deleteQuietly(photo.uri);
+    queue.enqueue(page, photo);
+    setPhoto(null);
+    setReplacing(undefined);
+    redraw(n => n + 1);
+    void queue.start();
+    if (done) await finish();
+  }, 'Could not keep page');
 
   function cancel() {
     if (inFlight.current) return;
-    const discard = () => {
-      if (photo) deleteQuietly(photo.uri);
-      pages.forEach(deleteQuietly);
-      props.onEnd([]);
+    const discard = async () => {
+      await queue.pause();
+      discardDraft();
+      props.onEnd();
     };
-    if (!pages.length) return discard();
-    Alert.alert(`Discard ${pagesLabel(pages.length)}?`, 'They haven’t been added yet.', [
-      { text: 'Keep scanning', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: discard },
-    ]);
+    if (!pages.length) {
+      void step(discard, 'Could not discard draft');
+      return;
+    }
+    Alert.alert(
+      props.draft.finalizing ? 'Discard unfinished save?' : `Discard ${pagesLabel(pages.length)}?`,
+      props.draft.finalizing ? 'Pages already added to Scans will stay there.' : undefined,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: () => step(discard, 'Could not discard draft') },
+      ],
+    );
   }
+  const reviewAccepted = (index: number) => step(async () => {
+    await queue.pause();
+    const page = props.draft.pages[index];
+    try {
+      const reviewed = await reviewPhoto(page.shot);
+      setReplacing(index);
+      setPhoto({ uri: page.shot, ...reviewed, corners: page.corners });
+      setChooserOpen(false);
+    } catch (error) {
+      void queue.start();
+      throw error;
+    }
+  }, 'Could not review page');
 
-  const disposePhoto = photo?.dispose;
-  useEffect(() => disposePhoto, [disposePhoto]);
-
-  // Back undoes one step: the photo first, then the whole scan. Re-added each render to see the latest state.
+  // Back closes corner review, exits replacement mode, or leaves capture.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      (photo ? retake : cancel)();
+      if (photo) retake();
+      else if (replacing !== undefined && !inFlight.current) setReplacing(undefined);
+      else cancel();
       return true;
     });
     return () => sub.remove();
   });
 
   const pad = { paddingTop: insets.top, paddingBottom: bottomPad(insets.bottom) };
-  const pageLabel = `Page ${props.pagesBefore + pages.length + 1}`;
+  const pageLabel = `Page ${props.draft.first + (replacing ?? pages.length)}`;
   const review = photo && (
     <View style={[styles.corners, pad]}>
       <View style={styles.cornersBar}>
@@ -1184,7 +1237,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
           accessibilityRole="button"
           accessibilityState={{ disabled: working }}
           disabled={working}
-          onPress={retake}
+          onPress={() => retake(true)}
           style={[styles.cornersSide, working && styles.disabled]}>
           <Text style={styles.retakeText} maxFontSizeMultiplier={1.5}>Retake</Text>
         </Pressable>
@@ -1217,22 +1270,32 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
       </View>
     </View>
   );
-  const last = pages[pages.length - 1];
+  const last = pages[pages.length - 1]?.shot;
   const photoWidth = Math.min(viewfinder.width, (viewfinder.height * 3) / 4);
+  const finalizing = !!props.draft.finalizing;
+  useEffect(() => {
+    if (ready || cameraError || photoWidth <= 0 || finalizing) return;
+    const timer = setTimeout(() => setCameraError('Camera did not start'), CAMERA_READY_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [cameraKey, photoWidth, ready, cameraError, finalizing]);
+  const shutterDisabled = working || !ready || preparing || finalizing;
   const live = (
     <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
         {/* Sized to the photo's 4:3 so the preview shows exactly what the shutter takes. */}
-        {photoWidth > 0 && (
+        {photoWidth > 0 && !props.draft.finalizing && (
           <CameraView
+            key={cameraKey}
             ref={camera}
+            onMountError={(e) => { setReady(false); setCameraError(e.message); }}
             style={{ width: photoWidth, height: (photoWidth * 4) / 3 }}
             facing="back"
             ratio="4:3"
             enableTorch={torch && !photo}
-            onCameraReady={() => setReady(true)}
+            onCameraReady={() => { setReady(true); setCameraError(''); }}
           />
         )}
+        {!!cameraError && <Pressable onPress={() => { setCameraError(''); setReady(false); setCameraKey(k => k + 1); }}><Text style={styles.pillText}>{cameraError} — Retry camera</Text></Pressable>}
         <View style={[styles.captureTop, { top: insets.top + 8 }]} pointerEvents="none">
           <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
         </View>
@@ -1257,25 +1320,25 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
           </Canvas>
         </Pressable>
         <View style={styles.captureHold} pointerEvents="none">
-          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>Hold still</Text>
+          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{preparing ? 'Preparing pages…' : 'Hold still'}</Text>
         </View>
       </View>
       <View style={[styles.captureBar, { paddingBottom: bottomPad(insets.bottom) }]}>
         <View style={styles.captureSlot}>
           {!!last && (
-            <View accessible accessibilityLabel={`${pagesLabel(pages.length)} taken`} style={styles.camThumbBox}>
+            <Pressable disabled={working || props.draft.finalizing} onPress={() => setChooserOpen(true)} accessibilityLabel={`${pagesLabel(pages.length)} taken. Review pages`} style={styles.camThumbBox}>
               <Image source={{ uri: last }} style={styles.camThumb} resizeMode="cover" />
               <View style={styles.thumbBadge}>
                 <Text style={styles.thumbBadgeText} maxFontSizeMultiplier={1.5}>{pages.length}</Text>
               </View>
-            </View>
+            </Pressable>
           )}
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Take photo"
-          accessibilityState={{ disabled: working || !ready }}
-          disabled={working || !ready}
+          accessibilityState={{ disabled: shutterDisabled }}
+          disabled={shutterDisabled}
           onPress={shoot}
           style={[styles.shutter, !ready && styles.disabled]}>
           {working ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
@@ -1286,7 +1349,7 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
               accessibilityRole="button"
               accessibilityState={{ disabled: working }}
               disabled={working}
-              onPress={() => props.onEnd(pages)}
+              onPress={() => step(finish, 'Could not save pages')}
               style={[styles.donePillCam, working && styles.disabled]}>
               <Text style={styles.pillText} maxFontSizeMultiplier={1.5}>Done</Text>
             </Pressable>
@@ -1299,6 +1362,33 @@ function Capture(props: { pagesBefore: number; onEnd: (pages: string[]) => void 
     <>
       {live}
       {review}
+      <Modal visible={chooserOpen} animationType="slide" onRequestClose={() => setChooserOpen(false)}>
+        <View style={[styles.editor, pad]}>
+          <Pressable onPress={() => setChooserOpen(false)} style={styles.navButton}>
+            <Text style={styles.editorAction}>Back</Text>
+          </Pressable>
+          <FlatList
+            data={pages}
+            extraData={failedPages}
+            numColumns={2}
+            keyExtractor={page => page.shot}
+            renderItem={({ item, index }) => (
+              <Pressable disabled={working} onPress={() => reviewAccepted(index)} accessibilityLabel={`Review accepted page ${props.draft.first + index}`} style={[styles.flex, { padding: 12 }]}>
+                <Image source={{ uri: item.shot }} style={{ height: 180, width: '100%' }} resizeMode="contain" />
+                <Text style={styles.editorCount}>Page {props.draft.first + index}{failedPages.includes(props.draft.first + index) ? ' · Could not prepare' : ''}</Text>
+              </Pressable>
+            )}
+          />
+        </View>
+      </Modal>
+      {!!saving && (
+        <View style={[StyleSheet.absoluteFill, styles.backdrop, styles.savingOverlay]}>
+          <View style={styles.savingCard}>
+            <ActivityIndicator color={C.accent} />
+            <Text style={styles.savingText}>{saving}</Text>
+          </View>
+        </View>
+      )}
     </>
   );
 }

@@ -5,7 +5,7 @@ import { strengthPreview, type Filter } from './clean';
 import { disposeNextFrame, liveImages } from './liveImages';
 import { previewSession } from './previewSession';
 
-export function useStrengthPreview(page: string | undefined, width: number, subjectKey: string, warmAt: Filter | null) {
+export function useStrengthPreview(page: string | undefined, width: number, height: number, subjectKey: string, warmAt: Filter | null) {
   const [shown, setShown] = useState<{ image: SkImage | null; lastImageNumber: number }>({ image: null, lastImageNumber: 0 });
   const [finishing, setFinishing] = useState(false);
   const [images] = useState(() => liveImages<SkImage>(disposeNextFrame));
@@ -13,8 +13,8 @@ export function useStrengthPreview(page: string | undefined, width: number, subj
     previewSession({ clear: () => setShown({ image: null, lastImageNumber: images.lastNumber() }), finishing: setFinishing }),
   );
   const start = useCallback(
-    () => strengthPreview(page!, width, (image) => setShown({ image, lastImageNumber: image ? images.add(image) : images.lastNumber() })),
-    [page, width, images],
+    () => strengthPreview(page!, width, (image) => setShown({ image, lastImageNumber: image ? images.add(image) : images.lastNumber() }), height),
+    [page, width, height, images],
   );
   const preview = (filter: Filter | null) => (filter && page ? session.preview(filter, start) : session.hide());
   useEffect(() => {
@@ -28,7 +28,7 @@ export function useStrengthPreview(page: string | undefined, width: number, subj
     [session, images],
   );
   // Runs synchronously on commit so an immediate page `onLoadEnd` does not beat `subjectChanged`.
-  useLayoutEffect(() => () => session.subjectChanged(), [subjectKey, session]);
+  useLayoutEffect(() => () => session.subjectChanged(), [subjectKey, width, height, session]);
   // Re-warm after a store or turn ends a run while the slider stays open.
   useEffect(() => {
     if (warmAt && page) session.warm(warmAt, start);

@@ -15,10 +15,10 @@ export type Scan = { id: string; name: string; pages: string[] };
 const root = () => new Directory(Paths.document, 'scans');
 const PAGE = /^p(\d+)\.jpg$/;
 // A page or original is replaced by writing <name>.tmp, then moving it over the file, which deletes
-// the old one first. An original's first copy goes through <name>.part instead: it has no file to
+// the old one first. A first copy goes through <name>.part instead: it has no file to
 // move over, so a copy cut short must never be renamed into place.
 const REPLACEMENT = /^([po]\d+\.jpg)\.tmp$/;
-const PART = /^o\d+\.jpg\.part$/;
+const PART = /^[po]\d+\.jpg\.part$/;
 
 /** The page's image. Throws when the file is not a readable image. */
 export async function readPage(uri: string): Promise<SkImage> {
@@ -49,13 +49,15 @@ export function heldPhoto(uri: string): string {
 export async function keepOriginal(uri: string): Promise<boolean> {
   const original = originalOf(uri);
   if (original === uri || new File(original).exists) return false;
-  // Nothing is there to move the copy over, so it goes through .part: listing drops a copy cut
-  // short instead of keeping half a photo as the original.
-  const part = new File(`${original}.part`);
-  await new File(uri).copy(part, { overwrite: true });
-  // No overwrite: an original that appeared meanwhile is older, so it wins.
-  await part.move(new File(original));
+  await copyNewPage(uri, original);
   return true;
+}
+
+/** Publishes a first copy only after the full file has been written. */
+export async function copyNewPage(from: string, to: string): Promise<void> {
+  const part = new File(`${to}.part`);
+  await new File(from).copy(part, { overwrite: true });
+  await part.move(new File(to));
 }
 
 /** Copies the page at `from` over the page at `to`, as a page write, so a crash mid-copy can't leave a broken page. */
@@ -85,7 +87,7 @@ function pagesIn(dir: Directory): { n: number; name: string }[] {
   for (const f of entries) {
     let name = f.name;
     if (f instanceof File && PART.test(name)) {
-      // A first copy of an original: with no whole file behind it, it can never be the photo.
+      // A first copy can be incomplete, so it is never recovered.
       try {
         f.delete();
       } catch {}
@@ -119,13 +121,6 @@ const toScan = (dir: Directory): Scan => ({
   pages: pagesIn(dir).map((p) => new File(dir, p.name).uri),
 });
 
-/** Moves the pages into `dir` as p<first>.jpg onwards. File.move refuses to overwrite a page. */
-async function movePages(dir: Directory, pageUris: string[], first: number): Promise<void> {
-  for (const [i, uri] of pageUris.entries()) {
-    await new File(uri).move(new File(dir, `p${first + i}.jpg`));
-  }
-}
-
 /** All kept scans, newest first. A folder with no pages never got its first page, so it is not a scan. */
 export function listScans(): Scan[] {
   const dir = root();
@@ -143,31 +138,17 @@ export function listScans(): Scan[] {
   return scans.sort((a, b) => Number(b.id) - Number(a.id));
 }
 
-/** Moves the scanner's page images into app storage as a new scan. */
-export async function createScan(pageUris: string[]): Promise<Scan> {
+export const scanFolder = (id: string) => new Directory(root(), id);
+
+export function nextScanId(): string {
   root().create({ idempotent: true, intermediates: true });
   let id = Date.now();
-  while (new Directory(root(), String(id)).exists) id++;
-  const dir = new Directory(root(), String(id));
-  dir.create();
-  try {
-    await movePages(dir, pageUris, 1);
-    return toScan(dir);
-  } catch (e) {
-    // Pages moved before the failure make a valid partial scan, so only an empty folder goes.
-    try {
-      if (!pagesIn(dir).length) dir.delete();
-    } catch {}
-    throw e;
-  }
+  while (scanFolder(String(id)).exists) id++;
+  return String(id);
 }
 
-/** Moves more scanned pages into an existing scan, after its current pages. Pages moved before a failure stay. */
-export async function addPages(scan: Scan, pageUris: string[]): Promise<Scan> {
-  const dir = new Directory(root(), scan.id);
-  const first = Math.max(0, ...pagesIn(dir).map((p) => p.n)) + 1;
-  await movePages(dir, pageUris, first);
-  return toScan(dir);
+export function nextPageNumber(id: string): number {
+  return Math.max(0, ...pagesIn(scanFolder(id)).map(p => p.n)) + 1;
 }
 
 /** Removes a scan and its pages from app storage. Files already saved elsewhere stay. Errors reach the caller. */
