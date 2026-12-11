@@ -66,7 +66,7 @@ export default function App() {
 function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
-  // A new one-page scan opens straight in the page editor; Detail reads it only when it mounts.
+  // Detail reads this only when it mounts.
   const [editFirst, setEditFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savingPage, setSavingPage] = useState('');
@@ -171,8 +171,8 @@ function Root() {
       setMessage('');
       const scan = await createScan(pages);
       await finishNewest(scan, pages.length);
-      // Opened only after cleaning: Image would keep showing a page it already loaded from the same URI.
       setEditFirst(pages.length === 1);
+      // Opened only after cleaning: Image would keep showing a page it already loaded from the same URI.
       setOpen(scan);
     });
 
