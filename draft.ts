@@ -1,13 +1,27 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter, type Filter } from './clean';
-import { listScans, type Scan } from './scans';
+import { copyNewPage, listScans, nextPageNumber, nextScanId, originalOf, scanFolder, type Scan } from './scans';
 
 export type DraftPage = { shot: string; corners: Quad; output: string };
 export type Draft = { revision: number; scanId: string; first: number; added: boolean; pages: DraftPage[]; filter: Filter; finalizing?: boolean };
+type ReviewedPhoto = { crop: (corners: Quad, dest: string) => Promise<void>; dispose: () => void };
+
 const folder = () => new Directory(Paths.document, 'capture-draft');
-// Immutable snapshots: an interrupted write never replaces the last committed manifest.
-export async function storeDraft(draft: Draft): Promise<void> {
+
+function pruneDraft(draft: Draft) {
+  const retained = new Set(draft.pages.flatMap(({ shot, output }) => [shot, output, `${output}.part`]));
+  try {
+    for (const file of folder().list()) {
+      if (file.name !== `${draft.revision}.json` && !retained.has(file.uri)) {
+        try { file.delete(); } catch {}
+      }
+    }
+  } catch {}
+}
+
+// Publish the new manifest before removing obsolete files so an interrupted write leaves the old draft usable.
+async function storeDraft(draft: Draft): Promise<void> {
   const dir = folder();
   dir.create({ idempotent: true, intermediates: true });
   const revision = draft.revision + 1;
@@ -15,84 +29,156 @@ export async function storeDraft(draft: Draft): Promise<void> {
   await part.write(JSON.stringify({ ...draft, revision }));
   await part.move(new File(dir, `${revision}.json`));
   draft.revision = revision;
+  pruneDraft(draft);
 }
+
 export function readDraft(): Draft | null {
   const dir = folder();
   if (!dir.exists) return null;
   const records = dir.list().filter(f => /^\d+\.json$/.test(f.name)).sort((a, b) => parseInt(b.name) - parseInt(a.name));
   for (const record of records) {
-    try { return JSON.parse(new File(record.uri).textSync()) as Draft; } catch {}
+    try {
+      const draft = JSON.parse(new File(record.uri).textSync()) as Draft;
+      if (draft.pages.length) {
+        pruneDraft(draft);
+        return draft;
+      }
+    } catch {}
   }
   return null;
 }
-export function discardDraft(): void { if (folder().exists) folder().delete(); }
-export async function newDraft(scan?: Scan): Promise<Draft> {
-  const root = new Directory(Paths.document, 'scans');
-  root.create({ idempotent: true, intermediates: true });
-  let id = Date.now();
-  while (new Directory(root, String(id)).exists) id++;
-  const draft: Draft = { revision: 0, scanId: scan?.id ?? String(id), first: scan ? Math.max(0, ...scan.pages.map(p => Number(/p(\d+)\.jpg$/.exec(p)![1]))) + 1 : 1, added: !!scan, pages: [], filter: defaultFilter() };
-  await storeDraft(draft);
-  return draft;
+
+export function discardDraft(draft?: Draft): void {
+  if (draft?.finalizing) {
+    const dir = scanFolder(draft.scanId);
+    for (let i = 0; i < draft.pages.length; i++) {
+      const page = new File(dir, `p${draft.first + i}.jpg`);
+      const original = new File(originalOf(page.uri));
+      // An older draft could publish an original before publishing its page.
+      if (!page.exists && !new File(`${page.uri}.tmp`).exists && original.exists) original.delete();
+    }
+  }
+  const dir = folder();
+  if (dir.exists) dir.delete();
 }
-export async function acceptPage(draft: Draft, uri: string, corners: Quad, replace?: number): Promise<void> {
+
+export function newDraft(scan?: Scan): Draft {
+  // Clear any files left by an interrupted first acceptance.
+  discardDraft();
+  return {
+    revision: 0,
+    scanId: scan?.id ?? nextScanId(),
+    first: scan ? nextPageNumber(scan.id) : 1,
+    added: !!scan,
+    pages: [],
+    filter: defaultFilter(),
+  };
+}
+
+export async function acceptPage(draft: Draft, uri: string, corners: Quad, replace?: number): Promise<DraftPage> {
   if (draft.finalizing) throw new Error('Finish saving this draft before changing pages.');
   const name = `${draft.revision + 1}-${Date.now()}`;
-  const shot = new File(folder(), `${name}-shot.jpg`);
-  await new File(uri).copy(shot);
-  const page = { shot: shot.uri, corners, output: new File(folder(), `${name}-crop.jpg`).uri };
+  const dir = folder();
+  dir.create({ idempotent: true, intermediates: true });
+  const shot = new File(dir, `${name}-shot.jpg`);
+  const page = { shot: shot.uri, corners, output: new File(dir, `${name}-crop.jpg`).uri };
   const pages = [...draft.pages];
   if (replace === undefined) pages.push(page); else pages[replace] = page;
   const next = { ...draft, pages };
-  await storeDraft(next);
+  try {
+    await new File(uri).copy(shot);
+    await storeDraft(next);
+  } catch (error) {
+    pruneDraft(draft);
+    throw error;
+  }
   Object.assign(draft, next);
+  return page;
 }
-/** One full-resolution crop at a time. The UI bounds the backlog to two accepted pages. */
+
 export function draftQueue(draft: Draft, changed: () => void) {
   let running: Promise<void> | null = null;
-  const failed = new Set<string>();
-  const pending = () => draft.pages.filter(p => !new File(p.output).exists && !failed.has(p.output));
+  let paused = false;
+  let reviewed: { page: DraftPage; photo: ReviewedPhoto } | undefined;
+  const pending = new Set(draft.pages.filter(p => !new File(p.output).exists));
+  const failed = new Set<DraftPage>();
+
   const start = () => {
+    paused = false;
     if (running) return running;
     running = (async () => {
       // Let the camera become visible before the first full-resolution job.
       await new Promise(r => setTimeout(r, 0));
-      for (let page = pending()[0]; page; page = pending()[0]) {
+      for (const page of pending) {
+        if (paused) break;
+        const photo = reviewed?.page === page ? reviewed.photo : undefined;
+        if (photo) reviewed = undefined;
         try {
           const part = `${page.output}.part`;
-          await cropPage(page.shot, page.corners, part);
+          if (photo) await photo.crop(page.corners, part);
+          else await cropPage(page.shot, page.corners, part);
           await new File(part).move(new File(page.output));
-        } catch { failed.add(page.output); }
-        changed();
+        } catch {
+          failed.add(page);
+        } finally {
+          photo?.dispose();
+          pending.delete(page);
+          changed();
+        }
       }
-    })().finally(() => { running = null; changed(); });
+    })().finally(() => { running = null; });
     return running;
   };
-  return { start, pending: () => pending().length, retry: () => { failed.clear(); return start(); }, failed: () => draft.pages.flatMap((p, i) => failed.has(p.output) ? [i + 1] : []) };
+
+  return {
+    start,
+    pause: async () => {
+      paused = true;
+      reviewed?.photo.dispose();
+      reviewed = undefined;
+      await running;
+    },
+    enqueue: (page: DraftPage, photo: ReviewedPhoto) => {
+      for (const old of pending) if (!draft.pages.includes(old)) pending.delete(old);
+      for (const old of failed) if (!draft.pages.includes(old)) failed.delete(old);
+      // The reviewed bitmap is the only full-size source in memory, so process it first.
+      const backlog = [...pending];
+      pending.clear();
+      pending.add(page);
+      backlog.forEach(p => pending.add(p));
+      reviewed = { page, photo };
+    },
+    pending: () => pending.size,
+    retry: () => {
+      for (const page of failed) pending.add(page);
+      failed.clear();
+      return start();
+    },
+    failed: () => draft.pages.flatMap((page, i) => failed.has(page) ? [draft.first + i] : []),
+  };
 }
-async function firstCopy(from: string, dest: File): Promise<void> {
-  const part = new File(`${dest.uri}.part`);
-  await new File(from).copy(part, { overwrite: true });
-  await part.move(dest);
-}
+
 /** Stable destination numbers and retained sources make every interrupted copy/filter retryable. */
 export async function finishDraft(draft: Draft, progress: (n: number, total: number) => void): Promise<Scan> {
-  draft.finalizing = true;
-  await storeDraft(draft);
-  const dir = new Directory(Paths.document, 'scans', draft.scanId);
+  const dir = scanFolder(draft.scanId);
+  if (draft.added && !dir.exists) throw new Error('The scan you were adding to was deleted.');
+  if (!draft.finalizing) {
+    const next = { ...draft, finalizing: true };
+    await storeDraft(next);
+    Object.assign(draft, next);
+  }
   dir.create({ idempotent: true, intermediates: true });
-  const failed: number[] = [];
   for (const [i, page] of draft.pages.entries()) {
     progress(i + 1, draft.pages.length);
+    const number = draft.first + i;
     try {
-      const dest = new File(dir, `p${draft.first + i}.jpg`);
-      const original = new File(dir, `o${draft.first + i}.jpg`);
-      if (!original.exists) await firstCopy(page.output, original);
-      if (!dest.exists) await firstCopy(original.uri, dest);
+      const dest = new File(dir, `p${number}.jpg`);
+      if (!dest.exists) await copyNewPage(page.output, dest.uri);
       if (await cleanPages([dest.uri], draft.filter)) throw new Error('filter failed');
-    } catch { failed.push(i + 1); }
+    } catch {
+      throw new Error(`Could not save page ${number}. Tap Done to retry.`);
+    }
   }
-  if (failed.length) throw new Error(`Could not save pages ${failed.join(', ')}. Tap Done to retry. Your originals are kept.`);
   const scan = listScans().find(s => s.id === draft.scanId);
   if (!scan) throw new Error('Could not read saved scan. Tap Done to retry.');
   discardDraft();

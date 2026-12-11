@@ -1,15 +1,18 @@
 import React, { act } from 'react';
+import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import App from './App';
-import { acceptPage, draftQueue, finishDraft, newDraft, readDraft } from './draft';
+import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { savePdf } from './save';
 import { Alert } from 'react-native';
+
+let mockBack: () => boolean;
 
 jest.mock('react-native', () => ({
   View: 'View', Text: 'Text', Pressable: 'Pressable', Image: 'Image', FlatList: 'FlatList', Modal: 'Modal', ActivityIndicator: 'Spinner',
   StyleSheet: { create: (s: unknown) => s, absoluteFill: {} },
   useWindowDimensions: () => ({ width: 400, height: 800 }), PixelRatio: { get: () => 2 },
   Platform: { OS: 'ios' }, I18nManager: { isRTL: false },
-  BackHandler: { addEventListener: () => ({ remove() {} }) },
+  BackHandler: { addEventListener: (_name: string, handler: () => boolean) => { mockBack = handler; return { remove() {} }; } },
   AccessibilityInfo: { announceForAccessibility() {} }, Alert: { alert: jest.fn() }, Linking: {},
 }));
 jest.mock('@shopify/react-native-skia', () => ({ Canvas: 'Canvas', Circle: 'Circle', Image: 'SkiaImage', Path: 'Path' }));
@@ -17,117 +20,151 @@ jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('@react-native-community/slider', () => 'Slider');
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: 'SafeAreaProvider', useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock('expo-file-system', () => ({ File: class { delete() {} } }));
-jest.mock('expo-camera', () => ({ CameraView: 'CameraView', Camera: { requestCameraPermissionsAsync: async () => ({ granted: true }) } }));
+jest.mock('expo-camera', () => {
+  const { createElement, useImperativeHandle } = jest.requireActual<typeof React>('react');
+  return {
+    CameraView: ({ ref, ...props }: { ref: React.Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({ takePictureAsync: async () => ({ uri: 'camera' }) }));
+      return createElement('CameraView', props);
+    },
+    Camera: { requestCameraPermissionsAsync: async () => ({ granted: true }) },
+  };
+});
 jest.mock('./clean', () => ({ cleanPages: jest.fn(), filterPreviews: async () => null, sharedFilter: () => null }));
-jest.mock('./crop', () => ({ reviewPhoto: async () => ({ width: 100, height: 200, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }], dispose() {} }), isConvex: () => true }));
+jest.mock('./crop', () => ({ reviewPhoto: async () => ({ width: 100, height: 200, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }], crop: jest.fn(), dispose() {} }), isConvex: () => true }));
 jest.mock('./scans', () => ({ listScans: () => [], heldPhoto: (p: string) => p }));
 jest.mock('./upright', () => ({}));
 jest.mock('./liveImages', () => ({ disposeNextFrame() {} }));
 jest.mock('./useStrengthPreview', () => ({ useStrengthPreview: () => ({ image: null, session: { hide() {}, swipe() {}, pageLoaded() {} } }) }));
 jest.mock('./save', () => ({ clearScannerCache() {}, pagesToSave: (p: string[]) => p, savePdf: jest.fn() }));
-jest.mock('./draft', () => ({ readDraft: jest.fn(() => null), newDraft: jest.fn(), draftQueue: jest.fn(), acceptPage: jest.fn(), finishDraft: jest.fn() }));
+jest.mock('./draft', () => ({ readDraft: jest.fn(() => null), discardDraft: jest.fn(), newDraft: jest.fn(), draftQueue: jest.fn(), acceptPage: jest.fn(), finishDraft: jest.fn() }));
 
-// An in-memory host for the installed React reconciler. Runs App's real hooks and event handlers;
-// native camera/files/picker are mocked because this cloud has no mobile runtime.
-type Node = { type: string; props: any; children: Node[] };
-// The installed native renderer dependency has no bundled TypeScript declarations.
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const Reconciler = require('react-reconciler');
-let priority = 0;
-const append = (parent: Node, child: Node) => { parent.children.push(child); };
-const renderer = Reconciler({
-  supportsMutation: true, isPrimaryRenderer: false,
-  getRootHostContext: () => ({}), getChildHostContext: () => ({}),
-  createInstance: (type: string, props: any) => ({ type, props, children: [] }),
-  createTextInstance: (text: string) => ({ type: '#text', props: { text }, children: [] }),
-  appendInitialChild: append, appendChild: append, appendChildToContainer: append,
-  removeChild: (parent: Node, child: Node) => { parent.children = parent.children.filter(n => n !== child); },
-  removeChildFromContainer: (parent: Node, child: Node) => { parent.children = parent.children.filter(n => n !== child); },
-  insertBefore: append, insertInContainerBefore: append,
-  finalizeInitialChildren: () => false, shouldSetTextContent: () => false,
-  prepareForCommit: () => null, resetAfterCommit() {},
-  commitUpdate: (node: Node, _type: string, _old: any, props: any) => { node.props = props; },
-  commitTextUpdate: (node: Node, _old: string, text: string) => { node.props.text = text; },
-  clearContainer: (node: Node) => { node.children = []; },
-  getPublicInstance: (node: Node) => node.type === 'CameraView' ? { takePictureAsync: async () => ({ uri: 'camera' }) } : node,
-  scheduleTimeout: setTimeout, cancelTimeout: clearTimeout, noTimeout: -1,
-  getCurrentUpdatePriority: () => priority, setCurrentUpdatePriority: (p: number) => { priority = p; }, resolveUpdatePriority: () => priority || 32,
-  maySuspendCommit: () => false, preloadInstance: () => true, startSuspendingCommit() {}, waitForCommitToBeReady: () => null,
-  NotPendingTransition: null, HostTransitionContext: React.createContext(null),
-  requestPostPaintCallback() {}, shouldAttemptEagerTransition: () => false, trackSchedulerEvent() {}, resolveEventType: () => null, resolveEventTimeStamp: () => -1,
-  detachDeletedInstance() {},
-});
-beforeEach(() => { jest.clearAllMocks(); jest.mocked(readDraft).mockReturnValue(null); });
-const tick = () => new Promise(r => setTimeout(r, 15));
-const nodes = (n: Node): Node[] => [n, ...n.children.flatMap(nodes)];
+let root: Root;
+let draft: Draft;
+let queue: ReturnType<typeof draftQueue>;
+const scan = { id: '123', name: 'Scan', pages: ['p1.jpg'] };
 
-it('uses Scan → shutter → Next page without waiting for crop, then waits on Done and hands PDF off after iOS dismissal', async () => {
-  const draft = { revision: 1, scanId: '123', first: 1, added: false, pages: [], filter: { kind: 'clean', strength: 1 } } as any;
-  jest.mocked(newDraft).mockResolvedValue(draft);
-  let release!: () => void;
-  const pending = new Promise<void>(r => { release = r; });
-  const queue = { start: jest.fn().mockResolvedValue(undefined), retry: jest.fn(() => pending), pending: () => 0, failed: () => [] };
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.mocked(readDraft).mockReturnValue(null);
+  root = createRoot({ textComponentTypes: ['Text'] });
+  draft = { revision: 0, scanId: scan.id, first: 1, added: false, pages: [], filter: { kind: 'clean', strength: 1 } };
+  queue = {
+    start: jest.fn().mockResolvedValue(undefined),
+    pause: jest.fn().mockResolvedValue(undefined),
+    retry: jest.fn().mockResolvedValue(undefined),
+    enqueue: jest.fn(),
+    pending: () => 0,
+    failed: () => [],
+  };
+  jest.mocked(newDraft).mockReturnValue(draft);
   jest.mocked(draftQueue).mockReturnValue(queue);
-  jest.mocked(acceptPage).mockImplementation(async (_draft, _uri, _corners, replace) => { if (replace === undefined) draft.pages.push({ shot: 'durable-shot', corners: _corners }); });
-  jest.mocked(finishDraft).mockResolvedValue({ id: '123', name: 'Scan', pages: ['p1.jpg'] });
-  const container: Node = { type: 'root', props: {}, children: [] };
-  const root = renderer.createContainer(container, 1, null, false, null, '', (e: Error) => { throw e; }, (e: Error) => { throw e; }, () => {}, null);
-  const find = (predicate: (n: Node) => boolean) => {
-    const node = nodes(container).find(predicate);
-    if (!node) throw new Error('Control not found');
-    return node;
-  };
-  const pressText = async (text: string) => {
-    const button = find(n => n.type === 'Pressable' && nodes(n).some(c => c.type === '#text' && c.props.text === text));
-    await act(async () => { button.props.onPress(); await tick(); });
-  };
-  await act(async () => { renderer.updateContainer(<App />, root, null, null); });
+  jest.mocked(acceptPage).mockImplementation(async (target, _uri, corners, replace) => {
+    const page = { shot: 'accepted-photo', output: 'crop', corners };
+    const pages = [...target.pages];
+    pages[replace ?? pages.length] = page;
+    target.pages = pages;
+    return page;
+  });
+  jest.mocked(finishDraft).mockResolvedValue(scan);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+});
+
+function find(predicate: (node: TestInstance) => boolean) {
+  const node = root.container.queryAll(predicate)[0];
+  if (!node) throw new Error('Control not found');
+  return node;
+}
+
+const label = (text: string) => find(node => node.props.accessibilityLabel === text);
+const press = async (node: TestInstance) => { await act(async () => { node.props.onPress(); }); };
+const pressText = (text: string) => press(find(node => node.type === 'Pressable' &&
+  node.queryAll(child => child.type === 'Text' && child.children.filter(part => typeof part === 'string').join('') === text).length > 0));
+
+async function openCamera() {
+  await act(async () => root.render(<App />));
   await pressText('Scan');
-  await act(async () => { find(n => n.type === 'View' && !!n.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 400, height: 600 } } }); });
-  await act(async () => { find(n => n.type === 'CameraView').props.onCameraReady(); });
-  await act(async () => { find(n => n.props.accessibilityLabel === 'Take photo').props.onPress(); await tick(); });
+  await act(async () => {
+    find(node => node.type === 'View' && node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 400, height: 600 } } });
+  });
+}
+
+async function acceptFirstPage() {
+  await openCamera();
+  await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+  await press(label('Take photo'));
   await pressText('Next page');
-  expect(acceptPage).toHaveBeenCalled();
-  await act(async () => { find(n => n.type === 'CameraView').props.onMountError({ message: 'Camera unavailable' }); });
-  expect(find(n => n.props.accessibilityLabel === 'Take photo').props.disabled).toBe(true);
-  const retryCamera = find(n => n.type === 'Pressable' && nodes(n).some(c => c.type === '#text' && c.props.text.includes('Retry camera')));
-  await act(async () => { retryCamera.props.onPress(); });
-  expect(draft.pages).toHaveLength(1);
-  await act(async () => { find(n => n.type === 'CameraView').props.onCameraReady(); });
-  expect(nodes(container).some(n => n.props.accessibilityLabel === 'Take photo' && !n.props.disabled)).toBe(true);
-  await act(async () => { find(n => n.props.accessibilityLabel === '1 page taken. Review pages').props.onPress(); });
-  const chooser = find(n => n.type === 'FlatList' && n.props.data === draft.pages);
-  const acceptedTile = chooser.props.renderItem({ item: draft.pages[0], index: 0 });
-  await act(async () => { acceptedTile.props.onPress(); await tick(); });
-  await pressText('Next page');
-  expect(acceptPage).toHaveBeenLastCalledWith(draft, 'durable-shot', expect.anything(), 0);
+}
+
+it('returns to the camera after Next page and waits for the crop on Done', async () => {
+  let release!: () => void;
+  jest.mocked(queue.retry).mockReturnValue(new Promise<void>(resolve => { release = resolve; }));
+  await acceptFirstPage();
+  expect(label('Take photo').props.disabled).toBe(false);
   await pressText('Done');
   expect(finishDraft).not.toHaveBeenCalled();
-  await act(async () => { release(); await tick(); });
-  const editor = find(n => n.type === 'Modal' && n.props.visible);
-  const saveButton = nodes(editor).find(n => n.props.accessibilityLabel === 'Save PDF')!;
-  await act(async () => { saveButton.props.onPress(); });
-  expect(savePdf).not.toHaveBeenCalled();
-  await act(async () => { find(n => n.type === 'Modal' && !!n.props.onDismiss).props.onDismiss(); await tick(); });
-  expect(savePdf).toHaveBeenCalledTimes(1);
-  await act(async () => { renderer.updateContainer(null, root, null, null); });
+  await act(async () => release());
+  expect(finishDraft).toHaveBeenCalledTimes(1);
 });
 
+it('waits for iOS to dismiss the one-page editor before opening the PDF picker', async () => {
+  await acceptFirstPage();
+  await pressText('Done');
+  const editor = find(node => node.type === 'Modal' && node.props.visible && node.props.onDismiss);
+  await press(editor.queryAll(node => node.props.accessibilityLabel === 'Save PDF')[0]);
+  expect(savePdf).not.toHaveBeenCalled();
+  await act(async () => editor.props.onDismiss());
+  expect(savePdf).toHaveBeenCalledTimes(1);
+});
 
-it('locks an interrupted finalization on launch and refuses to discard or leave its partial scan', async () => {
-  const draft = { revision: 2, scanId: '123', first: 2, added: true, finalizing: true, pages: [{ shot: 'kept-shot' }], filter: { kind: 'clean', strength: 1 } } as any;
+it('offers Retry when the camera never reports ready', async () => {
+  jest.useFakeTimers();
+  try {
+    await openCamera();
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(label('Take photo').props.disabled).toBe(true);
+    await pressText('Camera did not start — Retry camera');
+    await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+    expect(label('Take photo').props.disabled).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('appends the next page after Android Back leaves review', async () => {
+  await acceptFirstPage();
+  await press(label('1 page taken. Review pages'));
+  const chooser = find(node => node.type === 'FlatList' && node.props.data === draft.pages);
+  const tile = chooser.props.renderItem({ item: draft.pages[0], index: 0 });
+  await act(async () => tile.props.onPress());
+  await act(async () => { mockBack(); });
+  await press(label('Take photo'));
+  await pressText('Next page');
+  expect(acceptPage).toHaveBeenLastCalledWith(draft, 'camera', expect.anything(), undefined);
+});
+
+it('can discard an interrupted save and return to Scans', async () => {
+  draft.finalizing = true;
+  draft.pages = [{ shot: 'accepted-photo', output: 'crop', corners: [
+    { x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 },
+  ] }];
   jest.mocked(readDraft).mockReturnValue(draft);
-  jest.mocked(draftQueue).mockReturnValue({ start: jest.fn().mockResolvedValue(undefined), retry: jest.fn().mockResolvedValue(undefined), pending: () => 0, failed: () => [] });
-  const container: Node = { type: 'root', props: {}, children: [] };
-  const fail = (e: Error) => { throw e; };
-  const root = renderer.createContainer(container, 1, null, false, null, '', fail, fail, () => {}, null);
-  await act(async () => { renderer.updateContainer(<App />, root, null, null); });
-  expect(Alert.alert).not.toHaveBeenCalled(); // No unsafe Resume/Discard choice.
-  expect(nodes(container).some(n => n.props.accessibilityLabel === 'Take photo' && n.props.disabled)).toBe(true);
-  const close = nodes(container).find(n => n.props.accessibilityLabel === 'Close camera')!;
-  await act(async () => { close.props.onPress(); });
-  expect(Alert.alert).toHaveBeenCalledWith('Finish saving this scan', expect.any(String));
-  expect(nodes(container).some(n => n.props.accessibilityLabel === 'Close camera')).toBe(true);
-  expect(nodes(container).some(n => n.props.accessibilityLabel === 'Delete scan')).toBe(false);
-  await act(async () => { renderer.updateContainer(null, root, null, null); });
+  await act(async () => root.render(<App />));
+  const recovery = jest.mocked(Alert.alert).mock.lastCall![2]!;
+  await act(async () => { recovery.find(button => button.text === 'Resume')?.onPress?.(); });
+  await press(label('Close camera'));
+  const confirmation = jest.mocked(Alert.alert).mock.lastCall![2]!;
+  await act(async () => { confirmation.find(button => button.text === 'Discard')?.onPress?.(); });
+  expect(discardDraft).toHaveBeenCalledTimes(1);
+  expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Close camera')).toHaveLength(0);
+});
+
+it('closes an empty camera without a discard prompt', async () => {
+  await openCamera();
+  await press(label('Close camera'));
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Close camera')).toHaveLength(0);
 });

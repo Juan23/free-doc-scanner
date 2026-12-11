@@ -1,7 +1,7 @@
 import { acceptPage, newDraft, readDraft, draftQueue, finishDraft } from './draft';
 import { cropPage, type Quad } from './crop';
 import { cleanPages } from './clean';
-import { listScans } from './scans';
+import { keepOriginal, listScans } from './scans';
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
 const DIR = '<dir>';
@@ -85,12 +85,12 @@ jest.mock('expo-file-system', () => {
 const corners: Quad = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 30 }, { x: 0, y: 30 }];
 beforeEach(() => {
   mockFs.nodes.clear(); mockFs.failMoveAt = 0; mockFs.moves = 0;
-  jest.mocked(cleanPages).mockReset().mockResolvedValue(0);
+  jest.mocked(cleanPages).mockReset().mockImplementation(async ([page]) => { await keepOriginal(page); return 0; });
   jest.mocked(cropPage).mockReset().mockImplementation(async (shot, _corners, out) => { mockFs.nodes.set(out, 'crop-' + mockFs.nodes.get(shot)); });
   mockFs.nodes.set('camera', 'photo');
 });
 it('accepts durably before processing and resumes the accepted corners after cache loss', async () => {
-  const draft = await newDraft();
+  const draft = newDraft();
   await acceptPage(draft, 'camera', corners);
   mockFs.nodes.delete('camera');
   const resumed = readDraft()!;
@@ -103,14 +103,14 @@ it('accepts durably before processing and resumes the accepted corners after cac
   expect(readDraft()).toBeNull();
 });
 it('keeps the previous manifest when acceptance is interrupted', async () => {
-  const draft = await newDraft();
+  const draft = newDraft();
   mockFs.failMoveAt = mockFs.moves + 1;
   await expect(acceptPage(draft, 'camera', corners)).rejects.toThrow();
-  expect(readDraft()!.pages).toEqual([]);
+  expect(readDraft()).toBeNull();
   expect(draft.pages).toEqual([]);
 });
 it('serializes crops and retries a failed page without repeating successful work', async () => {
-  const draft = await newDraft();
+  const draft = newDraft();
   await acceptPage(draft, 'camera', corners);
   await acceptPage(draft, 'camera', corners);
   let active = 0, peak = 0;
@@ -133,20 +133,20 @@ it('retries interrupted Add pages at stable numbers, preserving existing pages a
   mockFs.nodes.set('file:///doc/scans/100', DIR);
   mockFs.nodes.set('file:///doc/scans/100/p3.jpg', 'existing');
   mockFs.nodes.set('file:///doc/scans/100/o3.jpg', 'original');
-  const draft = await newDraft(listScans()[0]);
+  const draft = newDraft(listScans()[0]);
   await acceptPage(draft, 'camera', corners);
   await acceptPage(draft, 'camera', corners);
   await draftQueue(draft, () => {}).start();
-  jest.mocked(cleanPages).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
-  await expect(finishDraft(draft, () => {})).rejects.toThrow('pages 2');
+  jest.mocked(cleanPages).mockImplementationOnce(async ([page]) => { await keepOriginal(page); return 0; }).mockResolvedValueOnce(1);
+  await expect(finishDraft(draft, () => {})).rejects.toThrow('page 5');
   expect(readDraft()!.finalizing).toBe(true);
   const scan = await finishDraft(readDraft()!, () => {});
   expect(scan.pages.map(p => p.split('/').pop())).toEqual(['p3.jpg', 'p4.jpg', 'p5.jpg']);
   expect(mockFs.nodes.get('file:///doc/scans/100/p3.jpg')).toBe('existing');
   expect(mockFs.nodes.get('file:///doc/scans/100/o3.jpg')).toBe('original');
 });
-it('replaces a bad middle page without changing its neighbors or losing its previous source', async () => {
-  const draft = await newDraft();
+it('replaces a bad middle page without changing its neighbors and prunes the old source', async () => {
+  const draft = newDraft();
   for (const name of ['first', 'bad middle', 'last']) {
     mockFs.nodes.set('camera', name);
     await acceptPage(draft, 'camera', corners);
@@ -155,19 +155,19 @@ it('replaces a bad middle page without changing its neighbors or losing its prev
   mockFs.nodes.set('camera', 'replacement');
   await acceptPage(draft, 'camera', corners, 1);
   expect(readDraft()!.pages).toHaveLength(3);
-  expect(mockFs.nodes.get(original)).toBe('bad middle');
+  expect(mockFs.nodes.has(original)).toBe(false);
   await draftQueue(draft, () => {}).start();
   const scan = await finishDraft(draft, () => {});
   expect(scan.pages.map(page => mockFs.nodes.get(page))).toEqual(['crop-first', 'crop-replacement', 'crop-last']);
 });
 
-it('resumes a new scan after the original was copied but publishing its page was interrupted', async () => {
-  const draft = await newDraft();
+it('resumes a new scan after publishing its first page was interrupted', async () => {
+  const draft = newDraft();
   await acceptPage(draft, 'camera', corners);
   await draftQueue(draft, () => {}).start();
-  // Manifest succeeds, original succeeds, then the first page's move is interrupted.
-  mockFs.failMoveAt = mockFs.moves + 3;
-  await expect(finishDraft(draft, () => {})).rejects.toThrow('pages 1');
+  // The manifest succeeds, then publication of the first page is interrupted.
+  mockFs.failMoveAt = mockFs.moves + 2;
+  await expect(finishDraft(draft, () => {})).rejects.toThrow('page 1');
   expect(listScans()).toEqual([]);
   const resumed = readDraft()!;
   const scan = await finishDraft(resumed, () => {});
@@ -185,19 +185,45 @@ it('resumes two additions after only the first reaches a two-page scan, with p1â
     mockFs.nodes.set(`${root}/100/p${n}.jpg`, `existing-${n}`);
     mockFs.nodes.set(`${root}/100/o${n}.jpg`, `untouched-${n}`);
   }
-  const draft = await newDraft(listScans()[0]);
+  const draft = newDraft(listScans()[0]);
   for (const name of ['third', 'fourth']) {
     mockFs.nodes.set('camera', name);
     await acceptPage(draft, 'camera', corners);
   }
   await draftQueue(draft, () => {}).start();
-  // Manifest, o3, p3 succeed. o4's publication is interrupted, so p4 is not reached.
+  // The manifest, p3 and o3 succeed. Publication of p4 is interrupted.
   mockFs.failMoveAt = mockFs.moves + 4;
-  await expect(finishDraft(draft, () => {})).rejects.toThrow('pages 2');
+  await expect(finishDraft(draft, () => {})).rejects.toThrow('page 4');
   expect(listScans()[0].pages.map(p => p.split('/').pop())).toEqual(['p1.jpg', 'p2.jpg', 'p3.jpg']);
   const scan = await finishDraft(readDraft()!, () => {});
   expect(scan.pages.map(p => p.split('/').pop())).toEqual(['p1.jpg', 'p2.jpg', 'p3.jpg', 'p4.jpg']);
   expect(scan.pages.map(p => mockFs.nodes.get(p))).toEqual(['existing-1', 'existing-2', 'crop-third', 'crop-fourth']);
   expect(mockFs.nodes.get(`${root}/100/o1.jpg`)).toBe('untouched-1');
   expect(mockFs.nodes.get(`${root}/100/o2.jpg`)).toBe('untouched-2');
+});
+
+it('crops a freshly accepted page from the reviewed bitmap', async () => {
+  const draft = newDraft();
+  const queue = draftQueue(draft, () => {});
+  const page = await acceptPage(draft, 'camera', corners);
+  const crop = jest.fn(async (_corners: Quad, path: string) => { mockFs.nodes.set(path, 'reviewed-crop'); });
+  const dispose = jest.fn();
+  queue.enqueue(page, { crop, dispose });
+  await queue.start();
+  expect(crop).toHaveBeenCalledWith(corners, `${page.output}.part`);
+  expect(cropPage).not.toHaveBeenCalled();
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it('does not recreate a deleted Add pages target', async () => {
+  const folder = 'file:///doc/scans/100';
+  mockFs.nodes.set('file:///doc/scans', DIR);
+  mockFs.nodes.set(folder, DIR);
+  mockFs.nodes.set(`${folder}/p1.jpg`, 'existing');
+  const draft = newDraft(listScans()[0]);
+  await acceptPage(draft, 'camera', corners);
+  mockFs.nodes.delete(`${folder}/p1.jpg`);
+  mockFs.nodes.delete(folder);
+  await expect(finishDraft(draft, () => {})).rejects.toThrow('was deleted');
+  expect(mockFs.nodes.has(folder)).toBe(false);
 });
