@@ -684,6 +684,33 @@ it('previews the rotated photo with its swapped shape', async () => {
 const settle = () => new Promise((r) => setTimeout(r, 50));
 
 describe('the strength slider\'s live preview', () => {
+  it('fits a tall page to both physical bounds and keeps full-size saved output', async () => {
+    mockFiles.set(PAGE1, photographedPage());
+    const shown: SkImage[] = [];
+    const live = strengthPreview(PAGE1, 500, image => image && shown.push(image), 200);
+    await live.finish({ kind: 'clean', strength: 1 });
+    expect([shown[0].width(), shown[0].height()]).toEqual([150, 200]);
+    await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
+    const stored = decode(mockFiles.get(PAGE1)!);
+    expect([stored.width(), stored.height()]).toEqual([W, H]);
+    stored.dispose(); shown.forEach(image => image.dispose());
+  }, 30000);
+
+  it('deduplicates repeated strengths after drawing but still draws a warmed strength', async () => {
+    mockFiles.set(PAGE1, photographedPage());
+    const shown: SkImage[] = [];
+    const live = strengthPreview(PAGE1, 150, image => image && shown.push(image), 200);
+    const filter: Filter = { kind: 'clean', strength: 1 };
+    live.warm(filter);
+    await settle();
+    live.preview(filter);
+    while (!shown.length) await settle();
+    live.preview(filter);
+    await live.finish(filter);
+    expect(shown).toHaveLength(1);
+    shown.forEach(image => image.dispose());
+  }, 30000);
+
   it('filters only the latest of quick moves at the screen width', async () => {
     const photo = photographedPage();
     mockFiles.set(PAGE1, photo);
@@ -949,3 +976,22 @@ describe('using one page\'s filter on every page', () => {
     expect([pageFilter(pages[0]), pageFilter(pages[1]), pageFilter(pages[2])]).toEqual([grayStrong, null, grayStrong]);
   }, 30000);
 });
+
+it('retries from the untouched original when recording the filter fails after the image changed', async () => {
+  const photo = photographedPage();
+  mockFiles.set(PAGE1, photo);
+  const filter: Filter = { kind: 'clean', strength: 1 };
+  const record = jest.spyOn(File.prototype, 'writeSync').mockImplementationOnce(() => { throw new Error('record write interrupted'); });
+  let changed: Uint8Array;
+  try {
+    expect(await cleanPages([PAGE1], filter)).toBe(1);
+    expect(pageFilter(PAGE1)).toBeNull();
+    changed = mockFiles.get(PAGE1)!;
+    expect(changed).not.toEqual(photo);
+    expect(mockFiles.get('file:///doc/scans/1/o1.jpg')).toEqual(photo);
+  } finally { record.mockRestore(); }
+  expect(await cleanPages([PAGE1], filter)).toBe(0);
+  expect(mockFiles.get(PAGE1)).toEqual(changed!);
+  expect(mockFiles.get('file:///doc/scans/1/o1.jpg')).toEqual(photo);
+  expect(pageFilter(PAGE1)).toEqual(filter);
+}, 30000);

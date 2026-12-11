@@ -211,7 +211,7 @@ export async function filterPreviews(
   return previews as Record<Filter['kind'], SkImage>;
 }
 
-type CachedSource = { key: string | null; width: number; image: SkImage; refs: number };
+type CachedSource = { key: string | null; width: number; height: number; image: SkImage; refs: number };
 let lastPreviewSource: CachedSource | null = null;
 
 function releaseSource(entry: CachedSource): void {
@@ -220,9 +220,9 @@ function releaseSource(entry: CachedSource): void {
 
 type PreparedPreview = { source: CachedSource; analysis: AnalysisEntry };
 
-async function loadPreview(photoUri: string, targetW: number): Promise<PreparedPreview> {
+async function loadPreview(photoUri: string, targetW: number, targetH: number): Promise<PreparedPreview> {
   const keptFor = (key: string | null): key is string =>
-    key !== null && lastPreviewSource?.key === key && lastPreviewSource.width === targetW;
+    key !== null && lastPreviewSource?.key === key && lastPreviewSource.width === targetW && lastPreviewSource.height === targetH;
   const key = analysisKey(photoUri);
   if (keptFor(key)) {
     const prepared = getCachedPrepared(key);
@@ -241,10 +241,10 @@ async function loadPreview(photoUri: string, targetW: number): Promise<PreparedP
       lastPreviewSource!.refs++;
       source = lastPreviewSource!;
     } else {
-      const outW = Math.min(image.width(), targetW);
+      const outW = Math.max(1, Math.floor(image.width() * Math.min(1, targetW / image.width(), targetH / image.height())));
       const copy = outW === image.width() ? image : copyAtWidth(image, outW);
       if (copy === image) disposeImage = false;
-      source = { key: readKey, width: targetW, image: copy, refs: 1 };
+      source = { key: readKey, width: targetW, height: targetH, image: copy, refs: 1 };
       if (readKey !== null) {
         if (lastPreviewSource) releaseSource(lastPreviewSource);
         source.refs++;
@@ -260,8 +260,8 @@ async function loadPreview(photoUri: string, targetW: number): Promise<PreparedP
   }
 }
 
-export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void) {
-  const ready = loadPreview(heldPhoto(uri), Math.max(1, Math.round(width)));
+export function strengthPreview(uri: string, width: number, show: (image: SkImage | null) => void, height = Infinity) {
+  const ready = loadPreview(heldPhoto(uri), Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
   let next: Filter | null = null;
   let quiet = false;
   let running: Promise<void> | null = null;
@@ -292,6 +292,7 @@ export function strengthPreview(uri: string, width: number, show: (image: SkImag
   let lastAsked: Filter | null = null;
   const queue = (filter: Filter, warm = false) => {
     if (stopped || (warm && next)) return;
+    if (!warm && sameFilter(lastAsked, filter)) return;
     if (!warm) lastAsked = filter;
     next = filter;
     quiet = warm;
