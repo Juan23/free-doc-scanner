@@ -148,6 +148,8 @@ function Root() {
   function endCapture(pages: string[]) {
     const onPages = onCapturedPages;
     setOnCapturedPages(null);
+    // Detail remounts after the camera; only a new one-page scan opens in the editor.
+    setEditFirst(false);
     if (onPages && pages.length) {
       guarded(async () => {
         try {
