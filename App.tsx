@@ -66,6 +66,8 @@ export default function App() {
 function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
+  // Detail reads this only when it mounts.
+  const [editFirst, setEditFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const [savingPage, setSavingPage] = useState('');
   const [message, setMessage] = useState('');
@@ -146,6 +148,8 @@ function Root() {
   function endCapture(pages: string[]) {
     const onPages = onCapturedPages;
     setOnCapturedPages(null);
+    // Detail remounts after the camera; only a new one-page scan opens in the editor.
+    setEditFirst(false);
     if (onPages && pages.length) {
       guarded(async () => {
         try {
@@ -169,6 +173,7 @@ function Root() {
       setMessage('');
       const scan = await createScan(pages);
       await finishNewest(scan, pages.length);
+      setEditFirst(pages.length === 1);
       // Opened only after cleaning: Image would keep showing a page it already loaded from the same URI.
       setOpen(scan);
     });
@@ -250,6 +255,7 @@ function Root() {
       ) : open ? (
         <Detail
           scan={open}
+          editFirst={editFirst}
           busy={busy}
           message={message}
           picked={picked}
@@ -270,7 +276,7 @@ function Root() {
           busy={busy}
           shown={shown}
           onScan={scanNew}
-          onOpen={(s) => { setMessage(''); setPicked(null); setOpen(s); }}
+          onOpen={(s) => { setMessage(''); setPicked(null); setEditFirst(false); setOpen(s); }}
         />
       )}
       {savingPage !== '' && (
@@ -395,6 +401,7 @@ type Cell = { key: string; uri?: string; n?: number };
 
 function Detail(props: {
   scan: Scan;
+  editFirst: boolean;
   busy: boolean;
   message: string;
   picked: string[] | null;
@@ -411,7 +418,7 @@ function Detail(props: {
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [editorIndex, setEditorIndex] = useState<number | null>(null);
+  const [editorIndex, setEditorIndex] = useState<number | null>(props.editFirst ? 0 : null);
   const [current, setCurrent] = useState(0);
   const [holding, setHolding] = useState(false);
   const [pagerHeight, setPagerHeight] = useState(0);
