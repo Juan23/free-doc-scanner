@@ -256,8 +256,11 @@ export async function saveJpegs(pages: string[], name: string, report?: ExportPr
     for (const [i, tmp] of temps.entries()) {
       report?.(`Saving JPEG ${i + 1} of ${temps.length}`);
       try {
-        if (Platform.OS === 'android') await Album.create(ALBUM, [tmp.uri]);
-        else await Asset.create(tmp.uri); // iOS albums would require full library access.
+        if (Platform.OS === 'android') {
+          // Android's MimeTypeMap rejects raw punctuation when reading the extension from the URL.
+          const filename = encodeURIComponent(tmp.name).replace(/[!'~*]/g, c => '%' + c.charCodeAt(0).toString(16));
+          await Album.create(ALBUM, [tmp.uri.slice(0, tmp.uri.lastIndexOf('/') + 1) + filename]);
+        } else await Asset.create(tmp.uri); // iOS albums would require full library access.
       } catch (error) {
         // SDK 58 looks up the album after publishing the file on both Android storage paths.
         if (Platform.OS === 'android' &&

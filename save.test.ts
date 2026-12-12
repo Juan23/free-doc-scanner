@@ -371,6 +371,14 @@ it('on iOS saves pages in order as p1..pN, each after its copy finished', async 
   ]);
 });
 
+it('keeps punctuation in a renamed Android JPEG while passing a valid image URL to Gallery', async () => {
+  Platform.OS = 'android';
+  (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
+  mockFs.written.set('file:///p1.jpg', new Uint8Array([1]));
+  await saveJpegs(['file:///p1.jpg'], 'Travel & meals');
+  expect(Album.create).toHaveBeenCalledWith('Free Doc Scanner', ['file:///cache/DocumentScanner/Travel%20%26%20meals%20p1.jpg']);
+});
+
 it('on Android puts all pages in one album, in order, after the copies finished', async () => {
   Platform.OS = 'android';
   (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
@@ -384,8 +392,8 @@ it('on Android puts all pages in one album, in order, after the copies finished'
   const writing = new Promise<void>(resolve => { startedWrite = resolve; });
   const report = jest.fn();
   (Album.create as jest.Mock).mockImplementation(async (_name: string, uris: string[]) => {
-    finishedAtCreate.push(...uris.map((u) => mockFs.finished.has(u)));
-    contents.push(...uris.map((u) => mockFs.written.get(u)));
+    finishedAtCreate.push(...uris.map((u) => mockFs.finished.has(decodeURI(u))));
+    contents.push(...uris.map((u) => mockFs.written.get(decodeURI(u))));
     startedWrite();
     await pendingWrite;
   });
@@ -397,8 +405,8 @@ it('on Android puts all pages in one album, in order, after the copies finished'
   expect(report.mock.calls).toEqual([
     ['Preparing JPEG 1 of 2'], ['Preparing JPEG 2 of 2'], ['Saving JPEG 1 of 2'], ['Saving JPEG 2 of 2'],
   ]);
-  expect(Album.create).toHaveBeenNthCalledWith(1, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan X p1.jpg']);
-  expect(Album.create).toHaveBeenNthCalledWith(2, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan X p2.jpg']);
+  expect(Album.create).toHaveBeenNthCalledWith(1, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan%20X%20p1.jpg']);
+  expect(Album.create).toHaveBeenNthCalledWith(2, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan%20X%20p2.jpg']);
   expect(contents).toEqual([new Uint8Array([1]), new Uint8Array([2])]);
   expect(finishedAtCreate).toEqual([true, true]);
   expect(Asset.create).not.toHaveBeenCalled();

@@ -978,12 +978,16 @@ it('uses session sound for the shutter and once per confirmed export', async () 
   await pressText('Save JPEG');
   expect(mockExportSound).toHaveBeenCalledTimes(2);
 
+  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: [], checkGallery: ['Scan p1.jpg'] });
+  await pressText('Save JPEG');
+  expect(mockExportSound).toHaveBeenCalledTimes(3);
+
   await press(label('Back to Scans'));
   await press(label('Scan, 1 page'));
   jest.mocked(savePdf).mockResolvedValueOnce('saved');
   await pressText('Save PDF');
   expect(hasText('PDF saved')).toBe(true);
-  expect(mockExportSound).toHaveBeenCalledTimes(2);
+  expect(mockExportSound).toHaveBeenCalledTimes(3);
 });
 
 it('keeps grid export available after a late tap from a dismissed editor', async () => {

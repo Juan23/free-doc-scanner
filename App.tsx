@@ -344,9 +344,10 @@ function Root() {
 
   const shown = (page: string) => (edits[page] ? `${page}?v=${edits[page]}` : page);
 
-  function confirmExport(message: string) {
+  function confirmExport(message: string, gallery?: string) {
     notify(true);
-    showToast(message);
+    if (gallery) Alert.alert(message, gallery);
+    else showToast(message);
     if (exportSoundEnabled) void exportSound?.play().catch(() => {});
   }
 
@@ -373,7 +374,7 @@ function Root() {
           ? `Check Gallery for these files:\n${result.checkGallery.join('\n')}`
           : '';
         if (!result.remaining.length) {
-          Alert.alert('JPEGs saved', gallery);
+          confirmExport('JPEGs saved', gallery);
           return;
         }
         setPicked(result.remaining);
