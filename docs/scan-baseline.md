@@ -48,7 +48,11 @@ Use a separate pass on each phone with the same fixed stack. Before capture, mar
 
 ## Page detection reference
 
-When a side of the first candidate lacks edge support, the finder retries with colour contrast alone and requires support on all four sides. On SmartDoc framed, 89 of 95 photos met the 2% limit, up from 88. The pale letter retained its footer and margins. Its maximum corner error dropped from 4.09% to 0.78%. The remaining misses included five crops with extra desk and one full frame. The desktop median finder time held at 8 ms. On the 18-photo DocUNet and receipt set, no corner moved by more than 0.12 pixels. Two archived Android camera inputs returned the same corners as before.
+When a side of the first candidate lacks edge support, the finder first tries brightness alone. It accepts that outline if all four sides have strong edges and the first candidate is at most 15% larger. Otherwise it tries colour contrast alone, requiring support on all four sides. If that fails, it keeps the first candidate.
+
+When a crease splits a handheld receipt, the edge detector can enclose only part of the page. The finder prefers a neutral paper outline with four supported edges if its area exceeds the edge result by more than 15%. See the [Drive test set](datasets.md) for the two receipt checks.
+
+The earlier colour contrast change was measured separately. On SmartDoc framed, 89 of 95 photos met the 2% limit, up from 88. The pale letter retained its footer and margins. Its maximum corner error dropped from 4.09% to 0.78%. The remaining misses included five crops with extra desk and one full frame. The desktop median finder time held at 8 ms. On the 18-photo DocUNet and receipt set, no corner moved by more than 0.12 pixels. Two archived Android camera inputs returned the same corners as before.
 
 ## Record and report locally
 

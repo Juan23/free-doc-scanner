@@ -177,6 +177,8 @@ function fitSide(a: Point, b: Point, left: Int32Array, right: Int32Array): Line 
 
 const sideSamples = 24;
 const minTrimEdge = 0.9;
+const neutralSpread = 15;
+const areaGain = 1.15;
 // A protrusion (a leg or tab touching the page) drags hull corners outward. The fitted sides pull a corner in only when they are edges nearly all along, which a wavy or ragged page does not give.
 const minTrim = 0.03;
 function trimCorners(quad: Quad, width: number, height: number, left: Int32Array, right: Int32Array, luma: Uint8Array): Quad {
@@ -507,7 +509,7 @@ function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: 
   if (mergeSplit && splitParts.length >= 2) {
     splitParts.sort((a, b) => b.size - a.size);
     const merged = fitRuns(splitParts[0].runs.concat(splitParts[1].runs), splitParts[0].runs.length + splitParts[1].runs.length, splitParts[0].size + splitParts[1].size);
-    if (merged && (!best || quadArea(merged) > quadArea(best) * 1.15)) best = merged;
+    if (merged && (!best || quadArea(merged) > quadArea(best) * areaGain)) best = merged;
   }
   return best;
 }
@@ -586,14 +588,26 @@ export function findPageCore(image: SkImage): { corners: Quad } {
     const margin = minDeskMargin * max(width, height);
     return page?.every(({ x, y }) => x >= margin && x <= width - margin && y >= margin && y <= height - margin) ? page : undefined;
   }
+  // Fingers can join bright paper to the frame and leave only a crease as an enclosed edge.
+  function edgePage() {
+    const edges = largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true);
+    if (!edges) return;
+    for (let i = 0; i < mask.length; i++) mask[i] = paper[i] > threshold && saturation[i] <= neutralSpread ? 1 : 0;
+    const neutral = largestPage(mask, luma, width, height, runs, false, true);
+    return neutral && quadArea(neutral) > quadArea(edges) * areaGain ? neutral : edges;
+  }
   let found = largestPage(mask, luma, width, height, runs);
   // A bright desk patch can join the page in the combined mask and leave a side without an edge.
   if (found && found.some((point, i, quad) => !sideEdge(point, quad[(i + 1) % 4], luma, width, height))) {
-    found = segmentedPage(distance, contrast, true) ?? found;
+    const bright = segmentedPage(paper, threshold);
+    const strong = minTrimEdge * sideSamples;
+    found = bright && quadArea(bright) * areaGain >= quadArea(found) &&
+      bright.every((point, i) => sideEdge(point, bright[(i + 1) % 4], luma, width, height, undefined, 0, strong))
+      ? bright : segmentedPage(distance, contrast, true) ?? found;
   }
   found ??= segmentedPage(paper, threshold) ?? segmentedPage(distance, contrast) ??
     segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
-    largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true) ?? colouredPage();
+    edgePage() ?? colouredPage();
   if (!found) return { corners: whole };
   const page = extendShadowCorner(found, luma, chroma, width, height);
 
