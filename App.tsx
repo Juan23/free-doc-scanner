@@ -51,7 +51,7 @@ const C = {
   hairline: '#E7E9ED',
   accent: '#2457E6',
   accentSoft: '#EAF0FE',
-  tile: '#F2F3F5',
+  tile: '#EDF0F4',
   dashed: '#B9C0CB',
   chevron: '#9AA1AD',
   danger: '#D92D20',
@@ -59,7 +59,7 @@ const C = {
 
 const bottomPad = (inset: number) => Math.max(inset + 12, 16);
 
-const PILL_H = 60;
+const PILL_H = 52;
 
 const pagesLabel = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`;
 
@@ -569,7 +569,7 @@ function Home(props: {
 }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const card = (width - 40 - 14) / 2;
+  const card = (width - 40 - 16) / 2;
   const pillRoom = PILL_H + bottomPad(insets.bottom);
   const header = (
     <View style={styles.homeHeader}>
@@ -599,7 +599,7 @@ function Home(props: {
         contentContainerStyle={[styles.gridList, { paddingBottom: pillRoom + 24 }]}
         data={props.scans}
         numColumns={2}
-        columnWrapperStyle={styles.homeRow}
+        columnWrapperStyle={styles.gridRow}
         keyExtractor={(s) => s.id}
         renderItem={({ item }) => (
           <Pressable
@@ -610,10 +610,7 @@ function Home(props: {
             onPress={() => props.onOpen(item)}
             style={[styles.card, { width: card }, props.busy && styles.disabled]}>
             <View style={styles.tile}>
-              <View style={styles.tilePages}>
-                {item.pages.length > 1 && <View style={[styles.tilePage, styles.tileBehind]} />}
-                <Image source={{ uri: props.shown(item.pages[0]) }} style={styles.tilePage} resizeMode="cover" resizeMethod="resize" />
-              </View>
+              <Image source={{ uri: props.shown(item.pages[0]) }} style={styles.tilePage} resizeMode="contain" resizeMethod="resize" />
             </View>
             <View>
               <Text style={styles.cardName} numberOfLines={2}>{item.name}</Text>
@@ -663,8 +660,6 @@ const snapped = (s: number) => (Math.abs(s - 1) < 0.1 ? 1 : s);
 // What a screen reader says for a strength: its name at 0, 1 and 2, else the two it lies between.
 const strengthText = (s: number) =>
   Number.isInteger(s) ? STRENGTH_NAMES[s] : `Between ${STRENGTH_NAMES[Math.floor(s)]} and ${STRENGTH_NAMES[Math.ceil(s)]}`;
-
-type Cell = { key: string; uri?: string; n?: number };
 
 function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportKind) => void }) {
   const disabled = busy && styles.disabled;
@@ -798,10 +793,6 @@ function Detail(props: {
     onPreview: livePreview.preview,
     onUseForNewScans: props.onUseForNewScans,
   };
-  const data: Cell[] = [
-    ...scan.pages.map((uri, i) => ({ key: uri, uri, n: i + 1 })),
-    ...(!picked ? [{ key: 'add' }] : []),
-  ];
   const disabled = busy && styles.disabled;
   const closeFilterPanel = () => {
     setTapped(null);
@@ -918,9 +909,9 @@ function Detail(props: {
       <FlatList
         style={styles.flex}
         keyboardShouldPersistTaps="handled"
-        data={data}
+        data={scan.pages}
         numColumns={2}
-        keyExtractor={(c) => c.key}
+        keyExtractor={(uri) => uri}
         contentContainerStyle={styles.gridContent}
         columnWrapperStyle={styles.gridRow}
         ListHeaderComponent={
@@ -956,10 +947,16 @@ function Detail(props: {
                 {!picked && (
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="Add pages"
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
-                    onPress={() => props.onNameChange(scan.name)}
-                    style={[styles.navButton, disabled]}>
-                    <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Rename</Text>
+                    onPress={props.onAdd}
+                    style={[styles.addPages, disabled]}>
+                    <View style={styles.plus}>
+                      <View style={[styles.plusBar, styles.plusH]} />
+                      <View style={[styles.plusBar, styles.plusV]} />
+                    </View>
+                    <Text style={styles.addText} maxFontSizeMultiplier={1.5}>Add pages</Text>
                   </Pressable>
                 )}
               </View>
@@ -967,48 +964,28 @@ function Detail(props: {
             <Text style={styles.subtitle}>{pagesLabel(scan.pages.length)}</Text>
           </View>
         }
-        renderItem={({ item }) => {
-          const { uri } = item;
-          const size = { width: cell, height: (cell * 4) / 3 };
-          if (uri) {
-            const on = !!picked?.includes(uri);
-            return (
-              <Pressable
-                accessibilityRole={picked ? 'checkbox' : 'button'}
-                accessibilityLabel={picked ? `Page ${item.n}` : `Edit page ${item.n}`}
-                accessibilityState={picked ? { checked: on, disabled: busy } : { disabled: busy }}
-                disabled={busy}
-                onLongPress={() => props.onPick(pickOnLongPress(picked, uri))}
-                onPress={() => {
-                  if (picked) return props.onPick(on ? picked.filter((p) => p !== uri) : [...picked, uri]);
-                  const i = item.n! - 1;
-                  setCurrent(i);
-                  setEditorIndex(i);
-                }}
-                style={[styles.pageTile, size, on && styles.pageTilePicked, disabled]}>
-                <Image source={{ uri: props.shown(uri) }} style={styles.pageImage} resizeMode="contain" resizeMethod="resize" />
-                <View style={styles.numChip}>
-                  <Text style={styles.numText} importantForAccessibility="no" accessible={false} maxFontSizeMultiplier={1.5}>
-                    {item.n}
-                  </Text>
-                </View>
-                {picked && <View style={[styles.pickMark, on && styles.pickMarkOn]}>{on && <Check />}</View>}
-              </Pressable>
-            );
-          }
+        renderItem={({ item: uri, index }) => {
+          const on = !!picked?.includes(uri);
           return (
             <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add pages"
-              accessibilityState={{ disabled: busy }}
+              accessibilityRole={picked ? 'checkbox' : 'button'}
+              accessibilityLabel={picked ? `Page ${index + 1}` : `Edit page ${index + 1}`}
+              accessibilityState={picked ? { checked: on, disabled: busy } : { disabled: busy }}
               disabled={busy}
-              onPress={props.onAdd}
-              style={[styles.addTile, size, disabled]}>
-              <View style={styles.plus}>
-                <View style={[styles.plusBar, styles.plusH]} />
-                <View style={[styles.plusBar, styles.plusV]} />
+              onLongPress={() => props.onPick(pickOnLongPress(picked, uri))}
+              onPress={() => {
+                if (picked) return props.onPick(on ? picked.filter((p) => p !== uri) : [...picked, uri]);
+                setCurrent(index);
+                setEditorIndex(index);
+              }}
+              style={[styles.card, { width: cell }, disabled]}>
+              <View style={[styles.tile, on && styles.pageTilePicked]}>
+                <Image source={{ uri: props.shown(uri) }} style={styles.tilePage} resizeMode="contain" resizeMethod="resize" />
+                {picked && <View style={[styles.pickMark, on && styles.pickMarkOn]}>{on && <Check />}</View>}
               </View>
-              <Text style={styles.addText} maxFontSizeMultiplier={1.5}>Add pages</Text>
+              <Text style={styles.cardName} importantForAccessibility="no" accessible={false} maxFontSizeMultiplier={1.5}>
+                Page {index + 1}
+              </Text>
             </Pressable>
           );
         }}
@@ -1017,9 +994,6 @@ function Detail(props: {
         <View accessibilityLiveRegion="polite" collapsable={false}>
           {!!props.message && <Toast message={props.message} />}
         </View>
-        {!picked && (
-          <Text style={styles.hint} maxFontSizeMultiplier={1.5}>Tap a page to filter or rotate it</Text>
-        )}
         <View style={styles.saveBar}>
           {picked ? (
             <Pressable
@@ -1295,6 +1269,12 @@ function Detail(props: {
           style={StyleSheet.absoluteFill}
         />
         <View style={[styles.menu, { top: insets.top + 8 + 44 }]}>
+          <Pressable accessibilityRole="button" onPress={() => {
+            setMenuOpen(false);
+            props.onNameChange(scan.name);
+          }} style={styles.menuItem}>
+            <Text style={[styles.menuText, styles.manageMenuText]} maxFontSizeMultiplier={1.5}>Rename</Text>
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Manage pages" onPress={() => {
             setMenuOpen(false);
             props.onManage();
@@ -2089,7 +2069,7 @@ const styles = StyleSheet.create({
   permissionActions: { flexDirection: 'row', alignSelf: 'stretch', gap: 8 },
   savingText: { color: C.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },
   disabled: { opacity: 0.4 },
-  homeHeader: { paddingHorizontal: 20, paddingBottom: 12 },
+  homeHeader: { paddingHorizontal: 20, paddingBottom: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
   homeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', letterSpacing: -0.5, color: C.text },
   subtitle: { marginTop: 4, fontSize: 14, lineHeight: 20, color: C.muted },
   privacy: { marginTop: 2, flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -2106,32 +2086,31 @@ const styles = StyleSheet.create({
   },
   lockBody: { width: 10, height: 7, marginTop: -1, borderRadius: 2, backgroundColor: C.muted },
   gridList: { paddingHorizontal: 20, paddingTop: 8 },
-  homeRow: { gap: 14, marginBottom: 20 },
-  card: { gap: 8 },
-  tile: { height: 196, borderRadius: 16, backgroundColor: C.tile, alignItems: 'center', justifyContent: 'center' },
-  tilePages: { width: 112, height: 150 },
-  tilePage: {
-    width: 112,
-    height: 150,
-    borderRadius: 3,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: C.hairline,
-    backgroundColor: '#fff',
+  card: { gap: 10 },
+  tile: {
+    aspectRatio: 0.83,
+    maxHeight: 300,
+    borderRadius: 14,
+    backgroundColor: C.tile,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
-  tileBehind: { position: 'absolute', top: 5, left: 5 },
-  cardName: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: C.text },
-  cardSub: { fontSize: 13, lineHeight: 18, color: C.muted },
+  tilePage: { width: '78%', height: '86%', boxShadow: '0 3px 8px rgba(21,23,28,0.12)' },
+  cardName: { fontSize: 16, lineHeight: 21, fontWeight: '600', color: C.text },
+  cardSub: { marginTop: 2, fontSize: 13, lineHeight: 18, color: C.muted },
   pillWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pill: {
     minHeight: PILL_H,
-    paddingHorizontal: 34,
-    borderRadius: PILL_H / 2,
+    paddingHorizontal: 48,
+    borderRadius: 15,
     backgroundColor: C.accent,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    boxShadow: '0 8px 24px rgba(36, 87, 230, 0.35)',
+    boxShadow: '0 3px 8px rgba(36, 87, 230, 0.16)',
   },
   fade: {
     position: 'absolute',
@@ -2231,7 +2210,7 @@ const styles = StyleSheet.create({
   nameInput: { minHeight: 44, borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 12, color: C.text, fontSize: 18 },
   nameActions: { justifyContent: 'flex-end' },
   gridContent: { paddingHorizontal: 20 },
-  gridRow: { gap: 16, marginBottom: 16 },
+  gridRow: { gap: 16, marginBottom: 24 },
   pickMark: {
     position: 'absolute',
     top: 6,
@@ -2246,49 +2225,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pickMarkOn: { backgroundColor: C.accent },
-  addTile: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: C.dashed,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-  },
+  addPages: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2 },
   plus: { width: 26, height: 26, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   plusBar: { position: 'absolute', backgroundColor: C.accent, borderRadius: 1 },
   plusH: { width: 14, height: 2 },
   plusV: { width: 2, height: 14 },
-  addText: { fontSize: 14, fontWeight: '600', color: C.accent, textAlign: 'center' },
+  addText: { fontSize: 16, fontWeight: '500', color: C.accent, textAlign: 'center' },
   bottom: { alignItems: 'center' },
-  hint: { paddingHorizontal: 20, paddingBottom: 12, fontSize: 13, lineHeight: 18, color: C.muted, textAlign: 'center' },
   saveBar: {
     width: '100%',
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
     paddingHorizontal: 20,
     paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: C.hairline,
   },
-  pageTile: { borderRadius: 14, borderWidth: 3, borderColor: 'transparent', backgroundColor: C.tile, alignItems: 'center', justifyContent: 'center' },
   pageTilePicked: { borderColor: C.accent },
-  pageImage: { width: '79%', height: '79%' },
-  numChip: {
-    position: 'absolute',
-    left: 7,
-    bottom: 7,
-    minWidth: 24,
-    minHeight: 24,
-    paddingHorizontal: 6,
-    borderRadius: 12,
-    backgroundColor: 'rgba(21,23,28,.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  numText: { fontSize: 13, fontWeight: '600', color: '#fff' },
   dots: { flexDirection: 'row', gap: 3 },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: C.accent },
   menu: {
@@ -2319,7 +2270,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   toastText: { fontSize: 15, lineHeight: 20, fontWeight: '500', color: '#fff' },
-  action: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  action: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   primary: { backgroundColor: C.accent },
   secondary: { backgroundColor: C.accentSoft },
   primaryText: { fontSize: 17, fontWeight: '600', color: '#fff', textAlign: 'center' },

@@ -186,12 +186,15 @@ it('cancels an inline name edit and uses the saved name in detail, history and e
   jest.mocked(saveJpegs).mockResolvedValue('saved');
   await act(async () => root.render(<App />));
   await pressText(scan.name);
+  await press(label('More'));
   await pressText('Rename');
+  expect(root.container.queryAll(node => node.type === 'Modal' && node.props.visible)).toHaveLength(0);
   await act(async () => label('Scan name').props.onChangeText('Discard me'));
   await pressText('Cancel');
   expect(renameScan).not.toHaveBeenCalled();
   expect(hasText(scan.name)).toBe(true);
 
+  await press(label('More'));
   await pressText('Rename');
   await act(async () => label('Scan name').props.onChangeText('Tax receipts'));
   await pressText('Save name');
