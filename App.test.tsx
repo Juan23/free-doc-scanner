@@ -806,6 +806,15 @@ it('offers Retry when the camera never reports ready', async () => {
   }
 });
 
+it('identifies the page a retake will replace before the shutter is pressed', async () => {
+  await acceptFirstPage();
+  await press(label('1 page taken. Review pages'));
+  const chooser = find(node => node.type === 'FlatList' && node.props.data === draft.pages);
+  await act(async () => chooser.props.renderItem({ item: draft.pages[0], index: 0 }).props.onPress());
+  await pressText('Retake');
+  expect(hasText('Retake page 1')).toBe(true);
+});
+
 it('appends the next page after Android Back leaves review', async () => {
   await acceptFirstPage();
   await press(label('1 page taken. Review pages'));

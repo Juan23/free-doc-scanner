@@ -60,6 +60,9 @@ const C = {
 const bottomPad = (inset: number) => Math.max(inset + 12, 16);
 
 const PILL_H = 52;
+const CAPTURE_INSET = 8;
+const THUMB_START = 22;
+const CAPTURE_THUMB_WIDTH = 44;
 
 const pagesLabel = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`;
 
@@ -1596,7 +1599,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   const reviewOpen = !!photo;
   const { width } = useWindowDimensions();
   const thumbnailTransform = useMemo(() => [
-    { translateX: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [0, (width / 2 - 44) * (I18nManager.isRTL ? -1 : 1)] }) },
+    { translateX: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [0, (width / 2 - THUMB_START - CAPTURE_THUMB_WIDTH / 2) * (I18nManager.isRTL ? -1 : 1)] }) },
     { translateY: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [0, -104] }) },
     { scale: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) },
   ], [width, thumbnailTravel]);
@@ -1735,7 +1738,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   });
 
   const pad = { paddingTop: insets.top, paddingBottom: bottomPad(insets.bottom) };
-  const pageLabel = `Page ${draftPagePosition(props.draft, replacing ?? pages.length)}`;
+  const position = draftPagePosition(props.draft, replacing ?? pages.length);
   const review = photo && (
     <Animated.View style={[styles.corners, pad, { opacity: cornerReveal }]}>
       <View style={styles.cornersBar}>
@@ -1747,7 +1750,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
           style={[styles.cornersSide, working && styles.disabled]}>
           <Text style={styles.retakeText} maxFontSizeMultiplier={1.5}>Retake</Text>
         </Pressable>
-        <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
+        <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{`Page ${position}`}</Text>
         <View style={styles.cornersSide} />
       </View>
       <PageEditor photo={photo} onChange={(corners) => setPhoto({ ...photo, corners })} />
@@ -1791,6 +1794,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     else if (shotStage === 'preparing') cameraStatus = 'Finding corners…';
     else if (!ready) cameraStatus = 'Opening camera…';
     else if (waitingForCrop) cameraStatus = 'Preparing pages…';
+    else if (replacing !== undefined) cameraStatus = `Retake page ${position}`;
   }
   const live = (
     <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
@@ -2445,10 +2449,10 @@ const styles = StyleSheet.create({
   cameraIcon: { width: 22, height: 22 },
   viewfinder: { alignItems: 'center', justifyContent: 'center' },
   closeBar: { position: 'absolute', width: 18, height: 2, borderRadius: 1, backgroundColor: '#fff' },
-  captureBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 12 },
+  captureBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: CAPTURE_INSET, paddingTop: 12 },
   captureSlot: { flex: 1, alignItems: 'center' },
-  camThumbBox: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  camThumb: { width: 44, height: 60, borderRadius: 6 },
+  camThumbBox: { alignSelf: 'flex-start', marginStart: THUMB_START - CAPTURE_INSET, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  camThumb: { width: CAPTURE_THUMB_WIDTH, height: 60, borderRadius: 6 },
   thumbCount: { fontSize: 16, fontWeight: '600', color: '#fff' },
   finishCamera: { minHeight: 48, maxWidth: '100%', justifyContent: 'center' },
   finishScanText: { fontSize: 16, fontWeight: '600', color: '#fff', textAlign: 'center' },
