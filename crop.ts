@@ -41,13 +41,13 @@ export async function findPage(uri: string): Promise<FoundPage> {
 }
 
 /** Shares one decoded image with corner review until crop() or dispose() takes ownership. */
-export async function reviewPhoto(uri: string) {
+export async function reviewPhoto(uri: string, checkQuickScan = false) {
   const bytes = await new File(uri).bytes();
   const image = decodePage(bytes);
   let source: { image: SkImage; bytes: Uint8Array } | undefined = { image, bytes };
   try {
     return {
-      ...findPageInImage(image),
+      ...findPageInImage(image, checkQuickScan),
       image,
       crop(corners: Quad, dest: string) {
         const captured = source;
@@ -68,8 +68,8 @@ export async function reviewPhoto(uri: string) {
   }
 }
 
-function findPageInImage(image: SkImage): FoundPage {
-  return { width: image.width(), height: image.height(), ...findPageCore(image) };
+function findPageInImage(image: SkImage, checkQuickScan = false) {
+  return { width: image.width(), height: image.height(), ...findPageCore(image, checkQuickScan) };
 }
 
 /** The 3x3 matrix, row by row, that moves each `from` point onto the matching `to` point. */

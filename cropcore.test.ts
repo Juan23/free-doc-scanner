@@ -3,7 +3,7 @@
 /// <reference types="node" />
 import { ImageFormat, PaintStyle, Skia, type SkImage } from '@shopify/react-native-skia';
 import type { CanvasKit } from 'canvaskit-wasm';
-import { mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 
 import { findPageCore, type Point } from './cropcore';
@@ -316,6 +316,75 @@ function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: strin
 
 const smartdocFramed = process.env.SMARTDOC_FRAMED;
 const training = process.env.TRAINING;
+
+(smartdocFramed && bench && training ? it : it.skip)('trials Quick scan on real pages', () => {
+  const annotations = (folder: string) =>
+    JSON.parse(readFileSync(join(folder, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
+  const groups = [
+    { name: 'SmartDoc framed', folder: smartdocFramed!, truth: annotations(smartdocFramed!) },
+    { name: 'Training', folder: training!, truth: annotations(training!) },
+    { name: 'Normal bench', folder: bench!, truth: Object.fromEntries(benchCases.map(({ photo, corners }) => [photo + '.jpg', corners])) },
+  ];
+  const rows: string[] = ['set\tfile\tdecision\tmax_err_pct\tnormal_ms\tquick_ms\tcorners'];
+  const out = process.env.QUICK_SCAN_OUT;
+  if (out) mkdirSync(dirname(out), { recursive: true });
+  for (const { name, folder, truth } of groups) {
+    const files = readdirSync(folder).filter(file => file.endsWith('.jpg') && file !== 'payroll-register.jpg' &&
+      (name === 'Normal bench' || !!truth[file])).sort();
+    let accepted = 0;
+    let beyondLimit = 0;
+    for (const [i, file] of files.entries()) {
+      const image = decode(readFileSync(join(folder, file)));
+      try {
+        const timed = (quick: boolean) => {
+          const start = performance.now();
+          const result = findPageCore(image, quick);
+          return { ...result, ms: performance.now() - start };
+        };
+        const first = timed(i % 2 === 1);
+        const second = timed(i % 2 === 0);
+        const [normal, quick] = i % 2 === 0 ? [first, second] : [second, first];
+        expect(quick.corners).toEqual(normal.corners);
+        const expected = truth[file]?.map(([x, y]) => ({ x, y }));
+        const error = expected && maxCornerErrorPct(quick.corners, expected, image.width(), image.height());
+        if (quick.quickScanSafe) {
+          accepted++;
+          if (error !== undefined && error > 2) beyondLimit++;
+          if (out) drawOverlay(image, quick.corners, expected ?? quick.corners, `${out}.${file}.jpg`);
+        }
+        rows.push([name, file, quick.quickScanSafe ? 'accept' : 'review', error?.toFixed(3) ?? '',
+          normal.ms.toFixed(3), quick.ms.toFixed(3), JSON.stringify(quick.corners)].join('\t'));
+      } finally {
+        image.dispose();
+      }
+    }
+    console.log(`${name}: ${accepted}/${files.length} accepted, ${beyondLimit} accepted beyond 2% of the photo diagonal`);
+    expect(files).not.toHaveLength(0);
+    expect(beyondLimit).toBe(0);
+  }
+  if (out) writeFileSync(out, rows.join('\n') + '\n');
+}, 60000);
+
+(smartdocFramed ? it : it.skip)('can skip review on a clear real page without changing its corners', () => {
+  const filename = 'background03_letter005.jpg';
+  const image = decode(readFileSync(join(smartdocFramed!, filename)));
+  try {
+    const checked = findPageCore(image, true);
+    expect(checked.corners).toEqual(findPageCore(image).corners);
+    expect(checked.quickScanSafe).toBe(true);
+  } finally {
+    image.dispose();
+  }
+});
+
+(smartdocFramed ? it : it.skip)('requires review when the crop misses a real page edge', () => {
+  const image = decode(readFileSync(join(smartdocFramed!, 'background04_patent004.jpg')));
+  try {
+    expect(findPageCore(image, true).quickScanSafe).toBe(false);
+  } finally {
+    image.dispose();
+  }
+});
 
 (smartdocFramed ? it : it.skip)('keeps the corners of a pale letter on a similar-toned desk', () => {
   const filename = 'background02_letter002.jpg';

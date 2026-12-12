@@ -10,6 +10,7 @@ import { rotatePage } from './upright';
 import { Alert, Animated, Linking, Platform, type AppStateStatus } from 'react-native';
 
 const mockDisposePhoto = jest.fn();
+let mockQuickScanSafe: boolean;
 let mockBack: () => boolean;
 let mockAppStateChange: ((state: AppStateStatus) => void) | undefined;
 const mockTakePicture = jest.fn<Promise<{ uri: string }>, []>();
@@ -77,7 +78,7 @@ jest.mock('expo-camera', () => {
   };
 });
 jest.mock('./crop', () => ({
-  reviewPhoto: async () => ({ image: {}, width: 100, height: 200, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }], crop: jest.fn(), dispose: mockDisposePhoto }),
+  reviewPhoto: async () => ({ image: {}, width: 100, height: 200, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }], quickScanSafe: mockQuickScanSafe, crop: jest.fn(), dispose: mockDisposePhoto }),
   isConvex: jest.requireActual<typeof import('./crop')>('./crop').isConvex,
 }));
 jest.mock('./clean', () => ({
@@ -103,6 +104,7 @@ const blocked = { ...denied, canAskAgain: false };
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockQuickScanSafe = false;
   jest.mocked(Camera.getCameraPermissionsAsync).mockResolvedValue(undetermined);
   jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValue(granted);
   jest.mocked(Linking.openSettings).mockResolvedValue(undefined);
@@ -170,6 +172,54 @@ async function acceptFirstPage() {
   await press(label('Take photo'));
   await pressText('Next page');
 }
+
+it('uses the opt-in path only for reliable shots and waits for their crop', async () => {
+  let prepared!: () => void;
+  jest.mocked(draftQueue).mockImplementation((_draft, changed) => {
+    let pending = 0;
+    queue.pending = () => pending;
+    queue.enqueue = () => { pending = 1; };
+    prepared = () => { pending = 0; changed(); };
+    return queue;
+  });
+  mockQuickScanSafe = true;
+  await openCamera();
+  await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+  await press(label('Take photo'));
+  expect(hasText('Next page')).toBe(true);
+  await pressText('Retake');
+  expect(hasText('Quick scan off')).toBe(true);
+  await pressText('Quick scan off');
+  expect(mockTakePicture).toHaveBeenCalledTimes(1);
+
+  await press(label('Take photo'));
+  expect(hasText('Next page')).toBe(false);
+  expect(label('1 page taken. Review pages')).toBeDefined();
+  expect(label('Take photo').props.disabled).toBe(true);
+  await press(label('Take photo'));
+  expect(mockTakePicture).toHaveBeenCalledTimes(2);
+  await act(async () => prepared());
+
+  mockQuickScanSafe = false;
+  await press(label('Take photo'));
+  expect(hasText('Next page')).toBe(true);
+  expect(mockTakePicture).toHaveBeenCalledTimes(3);
+});
+
+it('keeps a Quick scan shot in review when draft acceptance fails', async () => {
+  mockQuickScanSafe = true;
+  jest.mocked(acceptPage).mockRejectedValueOnce(new Error('Disk full'));
+  await openCamera();
+  await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+  await pressText('Quick scan off');
+  await press(label('Take photo'));
+
+  expect(Alert.alert).toHaveBeenCalledWith('Could not keep page', 'Disk full');
+  expect(draft.pages).toHaveLength(0);
+  await pressText('Next page');
+  expect(label('1 page taken. Review pages')).toBeDefined();
+  expect(mockTakePicture).toHaveBeenCalledTimes(1);
+});
 
 it('asks on Scan and waits for Retry before asking again after a refusal', async () => {
   jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValueOnce(denied);

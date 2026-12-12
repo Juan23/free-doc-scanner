@@ -512,22 +512,23 @@ function largestPage(mask: Uint8Array, luma: Uint8Array, width: number, height: 
   return best;
 }
 
-export function findPageCore(image: SkImage): { corners: Quad } {
+export function findPageCore(image: SkImage, checkQuickScan = false): { corners: Quad; quickScanSafe?: boolean } {
   const w = image.width();
   const h = image.height();
   const whole: Quad = [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+  const fallback = checkQuickScan ? { corners: whole, quickScanSafe: false } : { corners: whole };
   const scale = min(1, 300 / max(w, h));
   const width = round(w * scale);
   const height = round(h * scale);
-  if (width < 5 || height < 5) return { corners: whole };
+  if (width < 5 || height < 5) return fallback;
 
   const surface = Skia.Surface.Make(width, height);
-  if (!surface) return { corners: whole };
+  if (!surface) return fallback;
   const canvas = surface.getCanvas();
   canvas.drawImageRectOptions(image, Skia.XYWHRect(0, 0, w, h), Skia.XYWHRect(0, 0, width, height), FilterMode.Linear, MipmapMode.None);
   const rgba = canvas.readPixels(0, 0, { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul });
   surface.dispose();
-  if (!rgba) return { corners: whole };
+  if (!rgba) return fallback;
 
   const luma = new Uint8Array(width * height);
   const chroma = new Int16Array(luma.length);
@@ -587,6 +588,7 @@ export function findPageCore(image: SkImage): { corners: Quad } {
     return page?.every(({ x, y }) => x >= margin && x <= width - margin && y >= margin && y <= height - margin) ? page : undefined;
   }
   let found = largestPage(mask, luma, width, height, runs);
+  const first = found;
   // A bright desk patch can join the page in the combined mask and leave a side without an edge.
   if (found && found.some((point, i, quad) => !sideEdge(point, quad[(i + 1) % 4], luma, width, height))) {
     found = segmentedPage(distance, contrast, true) ?? found;
@@ -594,7 +596,7 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   found ??= segmentedPage(paper, threshold) ?? segmentedPage(distance, contrast) ??
     segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
     largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true) ?? colouredPage();
-  if (!found) return { corners: whole };
+  if (!found) return fallback;
   const page = extendShadowCorner(found, luma, chroma, width, height);
 
   let start = 0;
@@ -605,5 +607,17 @@ export function findPageCore(image: SkImage): { corners: Quad } {
     const { x, y } = page[(start + i) % 4];
     return { x: x * w / width, y: y * h / height };
   };
-  return { corners: [full(0), full(1), full(2), full(3)] };
+  const corners: Quad = [full(0), full(1), full(2), full(3)];
+  if (!checkQuickScan) return { corners };
+
+  // Retries and shadow repairs need a person to verify the proposed edges.
+  const margin = surfaceFar + 2;
+  const quickScanSafe = page === first && quadArea(page) >= width * height * 0.35 &&
+    page.every(({ x, y }) => x >= margin && x <= width - margin && y >= margin && y <= height - margin) &&
+    page.every((a, i) => {
+      const b = page[(i + 1) % 4];
+      const edge = sideEdge(a, b, luma, width, height, 4, 1, 18);
+      return !!edge && hasSurfaceStep(a, b, edge.line, luma, width, height, 1);
+    });
+  return { corners, quickScanSafe };
 }

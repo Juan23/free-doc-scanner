@@ -1380,6 +1380,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   const [hasShot, setHasShot] = useState(false);
   const [ready, setReady] = useState(false);
   const [shutterSound, setShutterSound] = useState(false);
+  const [quickScan, setQuickScan] = useState(false);
   const [torch, setTorch] = useState(false);
   const [viewfinder, setViewfinder] = useState({ width: 0, height: 0 });
   // State updates are async, so a second tap in the same frame would still see working=false.
@@ -1412,13 +1413,24 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
         const picture = await view.takePictureAsync({ quality: 0.9, shutterSound });
         if (!picture) return;
         setShotStage('preparing');
-        try {
-          setPhoto({ uri: picture.uri, ...(await reviewPhoto(picture.uri)) });
-          setHasShot(true);
-          impactFeedback(true);
-        } catch (e) {
+        const checkQuickScan = __DEV__ && quickScan && replacing === undefined;
+        const reviewed = await reviewPhoto(picture.uri, checkQuickScan).catch(e => {
           deleteQuietly(picture.uri);
           throw e;
+        });
+        const shot = { uri: picture.uri, ...reviewed };
+        setHasShot(true);
+        impactFeedback(true);
+        if (checkQuickScan && shot.quickScanSafe) {
+          try {
+            await keepPhoto(shot, false);
+          } catch (e) {
+            setPhoto(shot);
+            notify(false);
+            Alert.alert('Could not keep page', errorText(e));
+          }
+        } else {
+          setPhoto(shot);
         }
       } finally {
         setShotStage(null);
@@ -1444,8 +1456,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     notify(true);
     props.onEnd(scan);
   };
-  const keep = (done: boolean) => step(async () => {
-    if (!photo) return;
+  const keepPhoto = async (photo: Photo, done: boolean) => {
     if (done) progress.report('Preparing pages…');
     const page = await acceptPage(props.draft, photo.uri, photo.corners, replacing);
     if (!done && (replacing === undefined || replacing === props.draft.pages.length - 1)) {
@@ -1458,6 +1469,9 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     redraw(n => n + 1);
     void queue.start();
     if (done) await finish();
+  };
+  const keep = (done: boolean) => step(async () => {
+    if (photo) await keepPhoto(photo, done);
   }, 'Could not keep page');
 
   function cancel() {
@@ -1616,6 +1630,17 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
           onPress={() => setShutterSound(enabled => !enabled)}>
           <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{shutterSound ? 'Sound on' : 'Sound off'}</Text>
         </Pressable>
+        {__DEV__ && !finalizing && (
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Quick scan"
+            accessibilityState={{ checked: quickScan, disabled: working }}
+            disabled={working}
+            style={[styles.quickScanButton, { top: insets.top + 56 }]}
+            onPress={() => setQuickScan(enabled => !enabled)}>
+            <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{quickScan ? 'Quick scan on' : 'Quick scan off'}</Text>
+          </Pressable>
+        )}
         {!!cameraStatus && <View style={styles.captureStatus} pointerEvents="none">
           <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{cameraStatus}</Text>
         </View>}
@@ -2193,6 +2218,7 @@ const styles = StyleSheet.create({
   captureChip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.5)', fontSize: 13, color: '#fff' },
   closeButton: { position: 'absolute', left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   soundButton: { position: 'absolute', right: 16, minHeight: 44, justifyContent: 'center' },
+  quickScanButton: { position: 'absolute', left: 16, minHeight: 44, justifyContent: 'center' },
   torchButton: { left: undefined, right: 16 },
   torchOn: { backgroundColor: '#FFD60A' },
   torchIcon: { width: 18, height: 22 },

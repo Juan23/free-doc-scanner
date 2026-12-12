@@ -3,6 +3,8 @@
  */
 /// <reference types="jest" />
 import { ImageFormat, Skia, type SkCanvas, type SkPaint } from '@shopify/react-native-skia';
+import { readFileSync, writeFileSync } from 'fs';
+import { join } from 'path';
 import { AppState } from 'react-native';
 
 import { cropPage, findPage, isConvex, pageAspect, reviewPhoto, type Quad } from './crop';
@@ -67,6 +69,48 @@ const docunet = process.env.DOCUNET;
 
     expect(mockFiles.get(actual)).toEqual(mockFiles.get(expected));
     mockFiles.clear();
+  }
+}, 60000);
+
+const quickScanResults = process.env.QUICK_SCAN_OUT;
+(quickScanResults ? it : it.skip)('replays five and ten real pages through the Quick scan crop pipeline', async () => {
+  const folders = {
+    'Normal bench': process.env.BENCH,
+    'SmartDoc framed': process.env.SMARTDOC_FRAMED,
+    Training: process.env.TRAINING,
+  };
+  const rows = readFileSync(quickScanResults!, 'utf8').trim().split('\n').slice(1).map(line => {
+    const [set, file, decision] = line.split('\t');
+    return { set: set as keyof typeof folders, file, accepted: decision === 'accept' };
+  }).filter(({ file }) => file !== 'payroll-register.jpg');
+  const batch = rows.filter(row => row.set === 'Normal bench').slice(0, 10);
+  expect(batch).toHaveLength(10);
+  const replay = [...batch, ...rows.filter(row => row.accepted && !batch.includes(row))];
+  let normalMs = 0;
+  let quickMs = 0;
+  for (const [i, { set, file, accepted }] of replay.entries()) {
+    const uri = 'file:///camera.jpg';
+    mockFiles.set(uri, readFileSync(join(folders[set]!, file)));
+    const run = async (quick: boolean) => {
+      const start = performance.now();
+      const photo = await reviewPhoto(uri, quick);
+      try {
+        const dest = 'file:///crop.jpg';
+        await photo.crop(photo.corners, dest);
+        return { bytes: mockFiles.get(dest)!, ms: performance.now() - start, safe: !!photo.quickScanSafe };
+      } finally {
+        photo.dispose();
+      }
+    };
+    const first = await run(i % 2 === 1);
+    const second = await run(i % 2 === 0);
+    const [normal, quick] = i % 2 === 0 ? [first, second] : [second, first];
+    expect(quick.safe).toBe(accepted);
+    expect(Buffer.compare(normal.bytes, quick.bytes)).toBe(0);
+    if (accepted) writeFileSync(`${quickScanResults}.${file}.crop.jpg`, quick.bytes);
+    normalMs += normal.ms;
+    quickMs += quick.ms;
+    if (i === 4 || i === 9) console.log(`${i + 1} pages: normal ${normalMs.toFixed(1)} ms, Quick scan ${quickMs.toFixed(1)} ms`);
   }
 }, 60000);
 
