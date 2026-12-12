@@ -24,6 +24,7 @@ const SHRINK_MARGIN = 1.05;
 const POINTS_PER_INCH = 72;
 
 type PageProgress = (page: number, total: number) => void;
+type ExportProgress = (status: string) => void;
 
 const PDF_HEADER = new Uint8Array([
   0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,
@@ -152,7 +153,7 @@ function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
 const COPY_CHUNK = 1024 * 1024;
 
 /** Asks the user for a folder and writes the pages there as `<name>.pdf`, never overwriting. */
-export async function savePdf(pages: string[], name: string, onPage?: PageProgress): Promise<'saved' | 'cancelled'> {
+export async function savePdf(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'cancelled'> {
   let dir: Directory;
   try {
     dir = await Directory.pickDirectoryAsync();
@@ -163,6 +164,7 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     if (/cancel/i.test(`${code} ${message}`)) return 'cancelled';
     throw e;
   }
+  report?.('Creating PDF…');
   const cacheDir = new Directory(Paths.cache, 'DocumentScanner');
   cacheDir.create({ idempotent: true });
   const tmp = new File(cacheDir, `${name}.pdf`);
@@ -175,10 +177,11 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
     await handle.writeBytes(chunk);
   };
   try {
-    await writePdf(pages, write, onPage);
+    await writePdf(pages, write, (page, total) => report?.(`Creating PDF · page ${page} of ${total}`));
     handle?.close();
     handle = undefined;
 
+    report?.('Writing file…');
     let fileName = `${name}.pdf`;
     // Android's SAF provider renames a taken name itself; iOS would fail on a file or delete a folder.
     for (
@@ -227,7 +230,7 @@ export async function savePdf(pages: string[], name: string, onPage?: PageProgre
 }
 
 /** Saves the pages, in order, to Photos / Gallery as `<name> <page file name>`: `<name> p3.jpg` for `.../p3.jpg`. */
-export async function saveJpegs(pages: string[], name: string): Promise<'saved' | 'denied'> {
+export async function saveJpegs(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'denied' | { remaining: string[]; checkGallery?: string }> {
   const { granted } = await requestPermissionsAsync(true);
   if (!granted) return 'denied';
   // Temps live in the scanner's folder so clearScannerCache sweeps them after a kill.
@@ -236,16 +239,25 @@ export async function saveJpegs(pages: string[], name: string): Promise<'saved' 
   const temps = pages.map((page) => new File(dir, `${name} ${page.slice(page.lastIndexOf('/') + 1)}`));
   try {
     for (const [i, tmp] of temps.entries()) {
+      report?.(`Preparing JPEG ${i + 1} of ${temps.length}`);
       if (tmp.exists) tmp.delete();
       await new File(pages[i]).copy(tmp);
     }
-    const uris = temps.map((t) => t.uri);
-    if (Platform.OS === 'android') {
-      // Album.create only writes files, so it needs no read access to the library.
-      await Album.create(ALBUM, uris);
-    } else {
-      // On iOS, albums need full library access, so pages go to the camera roll.
-      for (const uri of uris) await Asset.create(uri);
+    // One acknowledgement per page lets a retry skip the JPEGs already saved.
+    for (const [i, tmp] of temps.entries()) {
+      report?.(`Saving JPEG ${i + 1} of ${temps.length}`);
+      try {
+        if (Platform.OS === 'android') await Album.create(ALBUM, [tmp.uri]);
+        else await Asset.create(tmp.uri); // iOS albums would require full library access.
+      } catch (error) {
+        // SDK 58 looks up the album after publishing the file on both Android storage paths.
+        if (Platform.OS === 'android' &&
+          /newly created album was not found in the MediaStore|Could not find album with relativePath/i.test(String(error))) {
+          return { remaining: pages.slice(i + 1), checkGallery: pages[i].split('/').pop() };
+        }
+        if (!i) throw error;
+        return { remaining: pages.slice(i) };
+      }
     }
   } finally {
     for (const tmp of temps) {

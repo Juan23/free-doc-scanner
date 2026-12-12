@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter, type Filter } from './clean';
-import { copyNewPage, listScans, nextPageNumber, nextScanId, scanFolder, type Scan } from './scans';
+import { copyNewPage, nextPageNumber, nextScanId, scanFolder, toScan, type Scan } from './scans';
 
 export type DraftPage = { shot: string; corners: Quad; output: string };
 export type Draft = { revision: number; scanId: string; first: number; added: boolean; pages: DraftPage[]; filter: Filter; finalizing?: boolean };
@@ -184,8 +184,8 @@ export async function finishDraft(draft: Draft, progress: (n: number, total: num
     pageFailure('filter', failedFilters),
   ].filter(Boolean);
   if (errors.length) throw new Error(`${errors.join(' ')} Tap Finish scan to retry.`);
-  const scan = listScans().find(s => s.id === draft.scanId);
-  if (!scan) throw new Error('Could not read saved scan. Tap Finish scan to retry.');
+  const scan = toScan(dir);
+  if (!scan.pages.length) throw new Error('Could not read saved scan. Tap Finish scan to retry.');
   discardDraft();
   return scan;
 }

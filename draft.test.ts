@@ -229,3 +229,16 @@ it('does not recreate a deleted Add pages target', async () => {
   await expect(finishDraft(draft, () => {})).rejects.toThrow('was deleted');
   expect(mockFs.nodes.has(folder)).toBe(false);
 });
+
+it('finishes without walking or repairing unrelated scans in history', async () => {
+  const draft = newDraft();
+  const older = 'file:///doc/scans/100';
+  mockFs.nodes.set(older, DIR);
+  mockFs.nodes.set(older + '/p1.jpg', 'older');
+  mockFs.nodes.set(older + '/p1.jpg.tmp', 'other write');
+  await acceptPage(draft, 'camera', corners);
+  await draftQueue(draft, () => {}).start();
+  const scan = await finishDraft(draft, () => {});
+  expect(scan.pages).toHaveLength(1);
+  expect(mockFs.nodes.get(older + '/p1.jpg.tmp')).toBe('other write');
+});

@@ -178,7 +178,13 @@ beforeEach(() => {
 
 it('writes <name>.pdf into the picked folder and resolves only after the bytes land', async () => {
   pickFolder();
-  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X')).toBe('saved');
+  const report = jest.fn((status: string) => {
+    if (status === 'Writing file…') expect(mockFs.created).toHaveLength(0);
+  });
+  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X', report)).toBe('saved');
+  expect(report.mock.calls.map(([status]) => status)).toEqual([
+    'Creating PDF…', 'Creating PDF · page 1 of 1', 'Writing file…',
+  ]);
   expect(mockFs.finished.has('file:///picked/Scan X.pdf')).toBe(true);
   expect(mockFs.existing.has('file:///cache/DocumentScanner/Scan X.pdf')).toBe(false);
   const bytes = mockFs.written.get('file:///picked/Scan X.pdf')!;
@@ -309,7 +315,9 @@ it('returns cancelled when the picker is cancelled', async () => {
   (Directory.pickDirectoryAsync as jest.Mock).mockRejectedValue(
     Object.assign(new Error('cancelled'), { code: 'ERR_PICKER_CANCELLED' })
   );
-  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X')).toBe('cancelled');
+  const report = jest.fn();
+  expect(await savePdf(['file:///cache/a.jpg'], 'Scan X', report)).toBe('cancelled');
+  expect(report).not.toHaveBeenCalled();
 });
 
 it('returns cancelled when only the message says so (minified Android release)', async () => {
@@ -351,15 +359,27 @@ it('on Android puts all pages in one album, in order, after the copies finished'
   mockFs.written.set('file:///p2.jpg', new Uint8Array([2]));
   let finishedAtCreate: boolean[] = [];
   let contents: (Uint8Array | undefined)[] = [];
+  let releaseWrite!: () => void;
+  const pendingWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
+  let startedWrite!: () => void;
+  const writing = new Promise<void>(resolve => { startedWrite = resolve; });
+  const report = jest.fn();
   (Album.create as jest.Mock).mockImplementation(async (_name: string, uris: string[]) => {
-    finishedAtCreate = uris.map((u) => mockFs.finished.has(u));
-    contents = uris.map((u) => mockFs.written.get(u));
+    finishedAtCreate.push(...uris.map((u) => mockFs.finished.has(u)));
+    contents.push(...uris.map((u) => mockFs.written.get(u)));
+    startedWrite();
+    await pendingWrite;
   });
-  expect(await saveJpegs(['file:///p1.jpg', 'file:///p2.jpg'], 'Scan X')).toBe('saved');
-  expect(Album.create).toHaveBeenCalledWith('Free Doc Scanner', [
-    'file:///cache/DocumentScanner/Scan X p1.jpg',
-    'file:///cache/DocumentScanner/Scan X p2.jpg',
+  const save = saveJpegs(['file:///p1.jpg', 'file:///p2.jpg'], 'Scan X', report);
+  await writing;
+  expect(mockFs.deleted).toEqual([]);
+  releaseWrite();
+  expect(await save).toBe('saved');
+  expect(report.mock.calls).toEqual([
+    ['Preparing JPEG 1 of 2'], ['Preparing JPEG 2 of 2'], ['Saving JPEG 1 of 2'], ['Saving JPEG 2 of 2'],
   ]);
+  expect(Album.create).toHaveBeenNthCalledWith(1, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan X p1.jpg']);
+  expect(Album.create).toHaveBeenNthCalledWith(2, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan X p2.jpg']);
   expect(contents).toEqual([new Uint8Array([1]), new Uint8Array([2])]);
   expect(finishedAtCreate).toEqual([true, true]);
   expect(Asset.create).not.toHaveBeenCalled();
@@ -378,8 +398,26 @@ it('names each saved page from its own file name, not its place among the picks'
 
 it('returns denied without permission', async () => {
   (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: false });
-  expect(await saveJpegs(['file:///p1.jpg'], 'Scan X')).toBe('denied');
+  const report = jest.fn();
+  expect(await saveJpegs(['file:///p1.jpg'], 'Scan X', report)).toBe('denied');
+  expect(report).not.toHaveBeenCalled();
   expect(Asset.create).not.toHaveBeenCalled();
+});
+
+it.each(['ios','android'] as const)('on %s offers only unconfirmed JPEGs for retry after a partial save', async os => {
+  Platform.OS = os;
+  const pages = ['file:///p1.jpg', 'file:///p2.jpg'];
+  pages.forEach((uri, i) => {
+    mockFs.existing.add(uri);
+    mockFs.written.set(uri, new Uint8Array([i + 1]));
+  });
+  (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
+  ((os === 'android' ? Album.create : Asset.create) as jest.Mock).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'));
+  const report = jest.fn();
+  expect(await saveJpegs(pages, 'Scan X', report)).toEqual({ remaining: ['file:///p2.jpg'] });
+  expect(report.mock.calls.slice(-2)).toEqual([['Saving JPEG 1 of 2'], ['Saving JPEG 2 of 2']]);
+  expect([...mockFs.existing]).toEqual(pages);
+  expect(pages.map(uri => mockFs.written.get(uri))).toEqual([new Uint8Array([1]), new Uint8Array([2])]);
 });
 
 it('clearScannerCache deletes the DocumentScanner and Camera folders and never throws', () => {
@@ -412,4 +450,15 @@ it('long press starts a selection with that page picked, and keeps it picked', (
   const picked = ['file:///p1.jpg'];
   expect(pickOnLongPress(picked, 'file:///p2.jpg')).toEqual(['file:///p1.jpg', 'file:///p2.jpg']);
   expect(pickOnLongPress(picked, 'file:///p1.jpg')).toBe(picked);
+});
+
+it('keeps a published Android JPEG out of retry when the album lookup fails', async () => {
+  Platform.OS = 'android';
+  (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
+  const pages = ['file:///p1.jpg', 'file:///p2.jpg'];
+  pages.forEach(uri => mockFs.written.set(uri, new Uint8Array([1])));
+  (Album.create as jest.Mock).mockRejectedValueOnce(new Error(
+    'Failed to create album: newly created album was not found in the MediaStore.',
+  ));
+  expect(await saveJpegs(pages, 'Scan X')).toEqual({ remaining: ['file:///p2.jpg'], checkGallery: 'p1.jpg' });
 });

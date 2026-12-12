@@ -57,6 +57,49 @@ const pagesLabel = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const PROGRESS_DELAY_MS = 1000;
+type PendingProgress = { latest: string; timer?: ReturnType<typeof setTimeout> };
+
+function useDelayedProgress() {
+  const [status, setStatus] = useState('');
+  const progress = useRef<PendingProgress | null>(null);
+  useEffect(() => () => clearTimeout(progress.current?.timer), []);
+
+  function report(latest: string) {
+    if (progress.current) {
+      progress.current.latest = latest;
+      if (progress.current.timer === undefined) setStatus(latest);
+      return;
+    }
+    const pending: PendingProgress = { latest };
+    pending.timer = setTimeout(() => {
+      pending.timer = undefined;
+      setStatus(pending.latest);
+    }, PROGRESS_DELAY_MS);
+    progress.current = pending;
+  }
+
+  function clear() {
+    clearTimeout(progress.current?.timer);
+    progress.current = null;
+    setStatus('');
+  }
+
+  return { status, report, clear };
+}
+
+function ProgressOverlay({ status }: { status: string }) {
+  if (!status) return null;
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.backdrop, styles.savingOverlay]}>
+      <View style={styles.savingCard}>
+        <ActivityIndicator color={C.accent} />
+        <Text style={styles.savingText}>{status}</Text>
+      </View>
+    </View>
+  );
+}
+
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -71,7 +114,7 @@ function Root() {
   // Detail reads this only when it mounts.
   const [editFirst, setEditFirst] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [savingPage, setSavingPage] = useState('');
+  const progress = useDelayedProgress();
   const [message, setMessage] = useState('');
   const [capture, setCapture] = useState<Draft | null>(null);
   // Pages picked in Select mode, or null outside it.
@@ -126,7 +169,7 @@ function Root() {
       Alert.alert(errorTitle, errorText(e));
     } finally {
       inFlight.current = false;
-      setSavingPage('');
+      progress.clear();
       setBusy(false);
     }
     return false;
@@ -168,15 +211,20 @@ function Root() {
       else askForSettings('Camera access needed', 'Allow camera access in Settings to scan.');
     }, 'Scan failed');
   }
-  const showSavingPage = (page: number, total: number) => setSavingPage(`Saving page ${page} of ${total}`);
   const scanNew = () => scanPages();
   const addToOpen = () => open && scanPages(open);
   const endCapture = (scan?: Scan) => {
     setEditFirst(!!scan && !capture?.added && scan.pages.length === 1);
     setCapture(null);
-    refresh();
-    // Opened only after cleaning: Image would keep showing a page it already loaded from the same URI.
-    if (scan) setOpen(scan);
+    if (!scan) {
+      refresh(); // Discard may leave partially published pages.
+      return;
+    }
+    // Finish already read this folder. Leave the rest of the library off the save path.
+    setScans(previous => [scan, ...previous.filter(item => item.id !== scan.id)]
+      .sort((a, b) => Number(b.id) - Number(a.id)));
+    setPicked(null);
+    setOpen(scan);
   };
 
   const touchPages = (pages: string[]) =>
@@ -196,7 +244,8 @@ function Root() {
   // Pages that did change reload even when another failed. The filter is remembered for new scans only when every page changed.
   const filterPages = (pages: string[], filter: Filter, showCount = false) =>
     guarded(async () => {
-      const failed = await cleanPages(pages, filter);
+      const failed = await cleanPages(pages, filter, (page, total) =>
+        progress.report(`Processing page ${page} of ${total}`));
       touchPages(pages);
       const changed = pages.length - failed;
       if (showCount && changed > 0) showToast(`${changed} ${changed === 1 ? 'page' : 'pages'} changed`);
@@ -213,11 +262,22 @@ function Root() {
     setMessage('');
     guarded(async () => {
       if (kind === 'pdf') {
-        if ((await savePdf(pages, scan.name, showSavingPage)) === 'saved') showToast('PDF saved');
-      } else if ((await saveJpegs(pages, scan.name)) === 'saved') {
+        if ((await savePdf(pages, scan.name, progress.report)) === 'saved') showToast('PDF saved');
+        return;
+      }
+      const result = await saveJpegs(pages, scan.name, progress.report);
+      if (result === 'saved') {
         showToast('JPEGs saved to Photos');
-      } else {
+      } else if (result === 'denied') {
         askForSettings('Photo access needed', 'Allow photo access in Settings to save JPEGs.');
+      } else {
+        setPicked(result.remaining.length ? result.remaining : null);
+        if (result.checkGallery) {
+          const next = result.remaining.length ? ' The unattempted pages are selected.' : '';
+          throw new Error(`Check Gallery for ${scan.name} ${result.checkGallery} before retrying.${next}`);
+        }
+        const saved = pages.length - result.remaining.length;
+        throw new Error(`Saved ${saved} of ${pages.length} JPEGs. The remaining pages are selected for retry.`);
       }
     }, 'Could not save');
   }
@@ -252,6 +312,7 @@ function Root() {
           scan={open}
           editFirst={editFirst}
           busy={busy}
+          progressStatus={progress.status}
           message={message}
           picked={picked}
           onPick={setPicked}
@@ -273,14 +334,6 @@ function Root() {
           onScan={scanNew}
           onOpen={(s) => { setMessage(''); setPicked(null); setEditFirst(false); setOpen(s); }}
         />
-      )}
-      {savingPage !== '' && (
-        <View style={[StyleSheet.absoluteFill, styles.backdrop, styles.savingOverlay]}>
-          <View style={styles.savingCard}>
-            <ActivityIndicator color={C.accent} />
-            <Text style={styles.savingText}>{savingPage}</Text>
-          </View>
-        </View>
       )}
       <StatusBar style={capture ? 'light' : 'dark'} />
     </View>
@@ -398,6 +451,7 @@ function Detail(props: {
   scan: Scan;
   editFirst: boolean;
   busy: boolean;
+  progressStatus: string;
   message: string;
   picked: string[] | null;
   onPick: (pages: string[] | null) => void;
@@ -845,6 +899,7 @@ function Detail(props: {
               <Text style={styles.doneText} maxFontSizeMultiplier={1.5}>{automaticEditor ? 'Save PDF' : 'Done'}</Text>
             </Pressable>
           </View>
+          {editing && <ProgressOverlay status={props.progressStatus} />}
         </View>
       </Modal>
       <Modal
@@ -939,6 +994,7 @@ function Detail(props: {
             </Pressable>
           </View>
         )}
+        {sheetOpen && <ProgressOverlay status={props.progressStatus} />}
       </Modal>
       <Modal
         visible={menuOpen}
@@ -965,6 +1021,7 @@ function Detail(props: {
           </Pressable>
         </View>
       </Modal>
+      {!editing && !sheetOpen && <ProgressOverlay status={props.progressStatus} />}
     </View>
   );
 }
@@ -1142,7 +1199,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   const [chooserOpen, setChooserOpen] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [cameraKey, setCameraKey] = useState(0);
-  const [saving, setSaving] = useState('');
+  const progress = useDelayedProgress();
   useEffect(() => { void queue.start(); }, [queue]);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [working, setWorking] = useState(false);
@@ -1164,6 +1221,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
       Alert.alert(errorTitle, errorText(e));
     } finally {
       inFlight.current = false;
+      progress.clear();
       setWorking(false);
     }
   }
@@ -1200,19 +1258,16 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   };
 
   const finish = async () => {
-    setSaving('Preparing pages…');
-    try {
-      await queue.retry();
-      const failed = queue.failed();
-      if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Finish scan to retry.`);
-      const scan = await finishDraft(props.draft, (n, total) => setSaving(`Saving page ${n} of ${total}`));
-      props.onEnd(scan);
-    } finally {
-      setSaving('');
-    }
+    progress.report('Preparing pages…');
+    await queue.retry();
+    const failed = queue.failed();
+    if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Finish scan to retry.`);
+    const scan = await finishDraft(props.draft, (n, total) => progress.report(`Saving page ${n} of ${total}`));
+    props.onEnd(scan);
   };
   const keep = (done: boolean) => step(async () => {
     if (!photo) return;
+    if (done) progress.report('Preparing pages…');
     const page = await acceptPage(props.draft, photo.uri, photo.corners, replacing);
     if (!pages.some(page => page.shot === photo.uri)) deleteQuietly(photo.uri);
     queue.enqueue(page, photo);
@@ -1319,12 +1374,13 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     return () => clearTimeout(timer);
   }, [cameraKey, photoWidth, ready, cameraError, finalizing]);
   const shutterDisabled = working || !ready || !!cameraError || preparing || finalizing || !!photo;
+  const waitingForCrop = preparing && !working;
   let cameraStatus = '';
   if (!cameraError && !finalizing) {
     if (shotStage === 'capturing') cameraStatus = 'Hold still';
     else if (shotStage === 'preparing') cameraStatus = 'Finding corners…';
     else if (!ready) cameraStatus = 'Opening camera…';
-    else if (preparing) cameraStatus = 'Preparing pages…';
+    else if (waitingForCrop) cameraStatus = 'Preparing pages…';
     else if (!working) cameraStatus = hasShot || pages.length ? 'Ready' : 'Tap the shutter';
   }
   const live = (
@@ -1389,7 +1445,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
           disabled={shutterDisabled}
           onPress={shoot}
           style={[styles.shutter, shutterDisabled && styles.disabled]}>
-          {shotStage || preparing ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
+          {shotStage || waitingForCrop ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
         </Pressable>
         <View style={[styles.captureSlot, styles.captureSlotEnd]}>
           {!!last && (
@@ -1429,14 +1485,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
           />
         </View>
       </Modal>
-      {!!saving && (
-        <View style={[StyleSheet.absoluteFill, styles.backdrop, styles.savingOverlay]}>
-          <View style={styles.savingCard}>
-            <ActivityIndicator color={C.accent} />
-            <Text style={styles.savingText}>{saving}</Text>
-          </View>
-        </View>
-      )}
+      <ProgressOverlay status={progress.status} />
     </>
   );
 }

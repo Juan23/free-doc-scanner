@@ -3,7 +3,7 @@ import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import App from './App';
 import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { heldPhoto } from './scans';
-import { savePdf } from './save';
+import { saveJpegs, savePdf } from './save';
 import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview } from './clean';
 import { Alert } from 'react-native';
 
@@ -54,7 +54,7 @@ jest.mock('./clean', () => ({
 }));
 jest.mock('./scans', () => ({ listScans: () => [], heldPhoto: jest.fn() }));
 jest.mock('./upright', () => ({}));
-jest.mock('./save', () => ({ clearScannerCache() {}, pagesToSave: (p: string[]) => p, savePdf: jest.fn() }));
+jest.mock('./save', () => ({ clearScannerCache() {}, pagesToSave: (p: string[]) => p, savePdf: jest.fn(), saveJpegs: jest.fn() }));
 jest.mock('./draft', () => ({ readDraft: jest.fn(() => null), discardDraft: jest.fn(), newDraft: jest.fn(), draftQueue: jest.fn(), acceptPage: jest.fn(), finishDraft: jest.fn() }));
 
 let root: Root;
@@ -206,14 +206,32 @@ it('magnifies the adjusted corner and saves that point with the handle offset in
 });
 
 it('returns to the camera after Next page and waits for the crop on Finish scan', async () => {
-  let release!: () => void;
-  jest.mocked(queue.retry).mockReturnValue(new Promise<void>(resolve => { release = resolve; }));
+  let cropReady!: () => void;
+  jest.mocked(queue.retry).mockReturnValue(new Promise<void>(resolve => { cropReady = resolve; }));
+  let published!: (result: typeof scan) => void;
+  jest.mocked(finishDraft).mockImplementation((_draft, report) => {
+    report(1, 1);
+    return new Promise(resolve => { published = resolve; });
+  });
   await acceptFirstPage();
   expect(label('Take photo').props.disabled).toBe(false);
-  await pressText('Finish scan');
-  expect(finishDraft).not.toHaveBeenCalled();
-  await act(async () => release());
-  expect(finishDraft).toHaveBeenCalledTimes(1);
+  jest.useFakeTimers();
+  try {
+    await pressText('Finish scan');
+    expect(finishDraft).not.toHaveBeenCalled();
+    expect(hasText('Preparing pages…')).toBe(false);
+    expect(label('Take photo').props.disabled).toBe(true);
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(hasText('Preparing pages…')).toBe(true);
+    await act(async () => cropReady());
+    expect(finishDraft).toHaveBeenCalledTimes(1);
+    expect(hasText('Saving page 1 of 1')).toBe(true);
+    await act(async () => published(scan));
+    expect(hasText('Saving page 1 of 1')).toBe(false);
+    expect(hasText('Save PDF')).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('waits for iOS to dismiss the one-page editor before opening the PDF picker', async () => {
@@ -226,6 +244,74 @@ it('waits for iOS to dismiss the one-page editor before opening the PDF picker',
   expect(savePdf).not.toHaveBeenCalled();
   await act(async () => editor.props.onDismiss());
   expect(savePdf).toHaveBeenCalledTimes(1);
+});
+
+it('delays PDF progress, shows the current stage during the write and clears it on completion', async () => {
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await press(label('Back to pages'));
+  jest.useFakeTimers();
+  try {
+    jest.mocked(savePdf).mockImplementationOnce(async (_pages, _name, report) => {
+      report?.('Creating PDF…');
+      return 'saved';
+    });
+    await pressText('Save PDF');
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(hasText('Creating PDF…')).toBe(false);
+
+    let reportStage!: (status: string) => void;
+    let saved!: (value: 'saved') => void;
+    jest.mocked(savePdf).mockImplementationOnce((_pages, _name, report) => {
+      reportStage = report!;
+      return new Promise(resolve => { saved = resolve; });
+    });
+    await pressText('Save PDF');
+    await act(async () => jest.advanceTimersByTime(2000));
+    await act(async () => reportStage('Creating PDF · page 1 of 5'));
+    await act(async () => jest.advanceTimersByTime(999));
+    expect(hasText('Creating PDF · page 1 of 5')).toBe(false);
+    expect(hasText('PDF saved')).toBe(false);
+    await act(async () => reportStage('Creating PDF · page 2 of 5'));
+    await act(async () => jest.advanceTimersByTime(1));
+    expect(hasText('Creating PDF · page 2 of 5')).toBe(true);
+    await act(async () => reportStage('Writing file…'));
+    expect(hasText('Writing file…')).toBe(true);
+    expect(hasText('PDF saved')).toBe(false);
+    await act(async () => saved('saved'));
+    expect(hasText('Writing file…')).toBe(false);
+    expect(hasText('PDF saved')).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('keeps JPEG progress until a library error and allows a fresh export', async () => {
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await press(label('Back to pages'));
+  let writeFailed!: (error: Error) => void;
+  jest.mocked(saveJpegs).mockImplementationOnce((_pages, _name, report) => {
+    report?.('Saving JPEG 1 of 1');
+    return new Promise((_resolve, reject) => { writeFailed = reject; });
+  });
+  jest.useFakeTimers();
+  try {
+    await pressText('Save JPEG');
+    expect(hasText('Saving JPEG 1 of 1')).toBe(false);
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(hasText('Saving JPEG 1 of 1')).toBe(true);
+    expect(hasText('JPEGs saved to Photos')).toBe(false);
+    await act(async () => writeFailed(new Error('disk full')));
+    expect(hasText('Saving JPEG 1 of 1')).toBe(false);
+    expect(Alert.alert).toHaveBeenCalledWith('Could not save', 'disk full');
+    expect(label('Save JPEG').props.disabled).toBe(false);
+    jest.mocked(saveJpegs).mockResolvedValueOnce('saved');
+    await pressText('Save JPEG');
+    expect(hasText('JPEGs saved to Photos')).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('disables Compare when an older page has no original', async () => {
@@ -338,7 +424,7 @@ it('shows a detail-sized strength preview in the same position as the original a
   });
   expect(page().queryAll(node => node.type === 'SkiaImage')).toHaveLength(1);
   await act(async () => label('Clean-up strength').props.onSlidingComplete(1.5));
-  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'clean', strength: 1.5 });
+  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'clean', strength: 1.5 }, expect.any(Function));
   expect(Alert.alert).not.toHaveBeenCalled();
   const saved = page().queryAll(node => node.props.source?.uri === 'p1.jpg?v=1')[0];
   expect(saved).toBeDefined();
@@ -346,6 +432,39 @@ it('shows a detail-sized strength preview in the same position as the original a
   await act(async () => saved.props.onLoad({ nativeEvent: { source: { width: 400, height: 600 } } }));
   expect(page().queryAll(node => node.type === 'SkiaImage')).toHaveLength(0);
   expect(transform()).toEqual(inspected);
+});
+
+it('shows delayed batch filter progress inside the editor and clears it after a partial failure', async () => {
+  jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg'] });
+  jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
+  let pageStarted!: (page: number, total: number) => void;
+  let filtered!: (failed: number) => void;
+  jest.mocked(cleanPages).mockImplementation((_pages, _filter, report) => {
+    pageStarted = (page, total) => report?.(page, total);
+    pageStarted(1, 2);
+    return new Promise(resolve => { filtered = resolve; });
+  });
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await press(label('Edit page 1'));
+  const editorHas = (status: string) => find(node => node.type === 'Modal' && node.props.visible)
+    .queryAll(node => node.type === 'Text' && node.children.includes(status)).length > 0;
+  jest.useFakeTimers();
+  try {
+    await pressText('Use on all 2 pages');
+    expect(editorHas('Processing page 1 of 2')).toBe(false);
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(editorHas('Processing page 1 of 2')).toBe(true);
+    await act(async () => pageStarted(2, 2));
+    expect(editorHas('Processing page 2 of 2')).toBe(true);
+    await act(async () => filtered(1));
+    expect(editorHas('Processing page 2 of 2')).toBe(false);
+    expect(editorHas('1 page changed')).toBe(true);
+    expect(Alert.alert).toHaveBeenCalledWith('Could not change filter', 'One page could not be changed.');
+    expect(setDefaultFilter).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('offers Retry when the camera never reports ready', async () => {
@@ -397,4 +516,46 @@ it('closes an empty camera without a discard prompt', async () => {
   await press(label('Close camera'));
   expect(Alert.alert).not.toHaveBeenCalled();
   expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Close camera')).toHaveLength(0);
+});
+
+it('selects only the unconfirmed pages after a partial JPEG export', async () => {
+  jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg'] });
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: ['p2.jpg'] });
+  await pressText('Save JPEG');
+  expect(label('Page 1').props.accessibilityState.checked).toBe(false);
+  expect(label('Page 2').props.accessibilityState.checked).toBe(true);
+  expect(Alert.alert).toHaveBeenCalledWith('Could not save', 'Saved 1 of 2 JPEGs. The remaining pages are selected for retry.');
+});
+
+it('shows the completed scan in history without waiting for another directory listing', async () => {
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await press(label('Back to pages'));
+  await pressText('Scans');
+  expect(hasText('No scans yet')).toBe(false);
+  await press(label('Scan, 1 page'));
+  expect(label('Edit page 1')).toBeDefined();
+});
+
+it('reports a slow single-page filter inside the editor', async () => {
+  jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
+  let finish!: (failed: number) => void;
+  jest.mocked(cleanPages).mockImplementation((_pages, _filter, report) => {
+    report?.(1, 1);
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  jest.useFakeTimers();
+  try {
+    await press(label('Original'));
+    await act(async () => jest.advanceTimersByTime(1000));
+    expect(hasText('Processing page 1 of 1')).toBe(true);
+    await act(async () => finish(0));
+    expect(hasText('Processing page 1 of 1')).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
 });
