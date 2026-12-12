@@ -893,3 +893,10 @@ it('warms the strength preview only for the page where a swipe settles', async (
     jest.useRealTimers();
   }
 });
+
+it('opens the camera without a system request when access is already granted', async () => {
+  jest.mocked(Camera.getCameraPermissionsAsync).mockResolvedValue(granted);
+  await openCamera();
+  expect(label('Close camera')).toBeDefined();
+  expect(Camera.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+});

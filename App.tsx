@@ -275,7 +275,8 @@ function Root() {
       }
       if (resumed?.finalizing) { setCapture(resumed); return; }
       // Android can prompt again after a dismissal or Settings change even when Expo cached a refusal.
-      const permission = await Camera.requestCameraPermissionsAsync();
+      let permission = await Camera.getCameraPermissionsAsync();
+      if (!permission.granted) permission = await Camera.requestCameraPermissionsAsync();
       if (permission.granted) {
         openCapture(scan, resumed);
       } else {
