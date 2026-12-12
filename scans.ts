@@ -19,6 +19,22 @@ const PAGE = /^p(\d+)\.jpg$/;
 // move over, so a copy cut short must never be renamed into place.
 const REPLACEMENT = /^([po]\d+\.jpg)\.tmp$/;
 const PART = /^[po]\d+\.jpg\.part$/;
+const PAGE_FILES = /^(?:[po](\d+)\.jpg(?:\.(?:tmp|part))?|f(\d+)\.json)$/;
+const LAYOUT = /^pages-(\d+)\.json$/;
+
+type PageLayout = { order: number[]; removed: number[] };
+
+function removeFile(file: File) {
+  try { file.delete(); } catch {}
+}
+
+function removeDeletedPages(entries: (File | Directory)[], removed: Set<number>) {
+  if (!removed.size) return;
+  for (const entry of entries) {
+    const match = PAGE_FILES.exec(entry.name);
+    if (match && entry instanceof File && removed.has(Number(match[1] ?? match[2]))) removeFile(entry);
+  }
+}
 
 /** The page's image. Throws when the file is not a readable image. */
 export async function readPage(uri: string): Promise<SkImage> {
@@ -79,22 +95,22 @@ export async function replacePage(uri: string, image: SkImage, beforeMove?: () =
   await tmp.move(new File(uri), { overwrite: true });
 }
 
-/** The folder's page files, sorted by number so p2 comes before p10. */
-function pagesIn(dir: Directory): { n: number; name: string }[] {
-  const entries = dir.list();
+/** The folder's page files, including finished replacements recovered after interruption. */
+function pagesIn(entries: (File | Directory)[], removed: Set<number>): { n: number; name: string }[] {
   const names = new Set(entries.map((f) => f.name));
   const pages: { n: number; name: string }[] = [];
   for (const f of entries) {
+    if (!(f instanceof File)) continue;
     let name = f.name;
-    if (f instanceof File && PART.test(name)) {
+    const match = PAGE_FILES.exec(name);
+    if (match && removed.has(Number(match[1] ?? match[2]))) continue;
+    if (PART.test(name)) {
       // A first copy can be incomplete, so it is never recovered.
-      try {
-        f.delete();
-      } catch {}
+      removeFile(f);
       continue;
     }
     const replaced = REPLACEMENT.exec(name);
-    if (replaced && f instanceof File) {
+    if (replaced) {
       const target = replaced[1];
       try {
         if (!names.has(target)) {
@@ -111,15 +127,70 @@ function pagesIn(dir: Directory): { n: number; name: string }[] {
     const m = PAGE.exec(name);
     if (m) pages.push({ n: Number(m[1]), name });
   }
-  return pages.sort((a, b) => a.n - b.n);
+  return pages;
 }
 
-// No index: the name comes from the folder's creation time and the pages from the files in it (originals and filter records sit beside them).
-export const toScan = (dir: Directory): Scan => ({
+function scanContents(dir: Directory) {
+  const entries = dir.list();
+  const revisions = entries.flatMap(file => {
+    const match = LAYOUT.exec(file.name);
+    return match && file instanceof File ? [{ file, n: Number(match[1]) }] : [];
+  }).sort((a, b) => b.n - a.n);
+  let layout: PageLayout = { order: [], removed: [] };
+  for (const { file } of revisions) {
+    const text = file.textSync();
+    try {
+      layout = JSON.parse(text) as PageLayout;
+      break;
+    } catch (error) {
+      // On older Android versions a rename can copy the file, leaving an incomplete revision.
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  const removed = new Set(layout.removed);
+  removeDeletedPages(entries, removed);
+  const pages = pagesIn(entries, removed);
+  const ranks = new Map(layout.order.map((n, i) => [n, i]));
+  const unranked = layout.order.length;
+  // New captures append by their reserved file numbers, including after a partial save.
+  pages.sort((a, b) => (ranks.get(a.n) ?? unranked) - (ranks.get(b.n) ?? unranked) || a.n - b.n);
+  return { entries, pages, removed, revisions };
+}
+
+const makeScan = (dir: Directory, pages: { name: string }[]): Scan => ({
   id: dir.name,
   name: scanName(new Date(Number(dir.name))),
-  pages: pagesIn(dir).map((p) => new File(dir, p.name).uri),
+  pages: pages.map((p) => new File(dir, p.name).uri),
 });
+
+export const toScan = (dir: Directory): Scan => makeScan(dir, scanContents(dir).pages);
+
+export type PageEdit = 'earlier' | 'later' | 'delete';
+
+/** Changes the visible order while keeping each surviving page at its existing URI. */
+export function editScanPage(id: string, uri: string, edit: PageEdit): Scan {
+  const dir = scanFolder(id);
+  const { entries, pages, removed, revisions } = scanContents(dir);
+  const index = pages.findIndex(page => new File(dir, page.name).uri === uri);
+  if (index < 0) throw new Error('This page is no longer in the scan.');
+  if (edit === 'delete') {
+    if (pages.length === 1) throw new Error('Use Delete scan to remove the last page.');
+    removed.add(pages[index].n);
+    pages.splice(index, 1);
+  } else {
+    const next = index + (edit === 'earlier' ? -1 : 1);
+    if (next < 0 || next >= pages.length) return makeScan(dir, pages);
+    [pages[index], pages[next]] = [pages[next], pages[index]];
+  }
+  const part = new File(dir, 'pages.part');
+  const layout: PageLayout = { order: pages.map(page => page.n), removed: [...removed] };
+  part.writeSync(JSON.stringify(layout));
+  // Publish the complete layout before removing any files the previous revision still needs.
+  part.rename(`pages-${(revisions[0]?.n ?? 0) + 1}.json`);
+  for (const { file } of revisions) removeFile(file);
+  removeDeletedPages(entries, removed);
+  return makeScan(dir, pages);
+}
 
 /** All kept scans, newest first. A folder with no pages never got its first page, so it is not a scan. */
 export function listScans(): Scan[] {
@@ -148,7 +219,8 @@ export function nextScanId(): string {
 }
 
 export function nextPageNumber(id: string): number {
-  return Math.max(0, ...pagesIn(scanFolder(id)).map(p => p.n)) + 1;
+  const { pages, removed } = scanContents(scanFolder(id));
+  return Math.max(0, ...removed, ...pages.map(p => p.n)) + 1;
 }
 
 /** Removes a scan and its pages from app storage. Files already saved elsewhere stay. Errors reach the caller. */

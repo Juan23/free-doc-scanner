@@ -386,14 +386,19 @@ it('on Android puts all pages in one album, in order, after the copies finished'
   expect(Asset.create).not.toHaveBeenCalled();
 });
 
-it('names each saved page from its own file name, not its place among the picks', async () => {
+it('names selected JPEGs by their displayed positions and saves them in the edited order', async () => {
   (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
-  mockFs.written.set('file:///scan/p1.jpg', new Uint8Array([1]));
-  mockFs.written.set('file:///scan/p3.jpg', new Uint8Array([3]));
-  expect(await saveJpegs(['file:///scan/p1.jpg', 'file:///scan/p3.jpg'], 'Scan X')).toBe('saved');
-  expect((Asset.create as jest.Mock).mock.calls.map((c) => c[0])).toEqual([
-    'file:///cache/DocumentScanner/Scan X p1.jpg',
-    'file:///cache/DocumentScanner/Scan X p3.jpg',
+  const [first, middle, last] = ['file:///scan/p3.jpg', 'file:///scan/p2.jpg', 'file:///scan/p1.jpg'];
+  mockFs.written.set(first, new Uint8Array([3]));
+  mockFs.written.set(last, new Uint8Array([1]));
+  const published: [string, Uint8Array | undefined][] = [];
+  (Asset.create as jest.Mock).mockImplementation(async (uri: string) => {
+    published.push([uri, mockFs.written.get(uri)]);
+  });
+  expect(await saveJpegs(['file:///scan/p3.jpg', 'file:///scan/p1.jpg'], 'Scan X', undefined, [first, middle, last])).toBe('saved');
+  expect(published).toEqual([
+    ['file:///cache/DocumentScanner/Scan X p1.jpg', new Uint8Array([3])],
+    ['file:///cache/DocumentScanner/Scan X p3.jpg', new Uint8Array([1])],
   ]);
 });
 

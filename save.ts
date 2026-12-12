@@ -229,14 +229,15 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
   return 'saved';
 }
 
-/** Saves the pages, in order, to Photos / Gallery as `<name> <page file name>`: `<name> p3.jpg` for `.../p3.jpg`. */
-export async function saveJpegs(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'denied' | { remaining: string[]; checkGallery: string[] }> {
+/** Saves JPEGs in order, using each page's position in the full scan for its filename. */
+export async function saveJpegs(pages: string[], name: string, report?: ExportProgress, scanOrder = pages): Promise<'saved' | 'denied' | { remaining: string[]; checkGallery: string[] }> {
   const { granted } = await requestPermissionsAsync(true);
   if (!granted) return 'denied';
   // Temps live in the scanner's folder so clearScannerCache sweeps them after a kill.
   const dir = new Directory(Paths.cache, 'DocumentScanner');
   dir.create({ idempotent: true });
-  const temps = pages.map((page) => new File(dir, `${name} ${page.slice(page.lastIndexOf('/') + 1)}`));
+  const positions = new Map(scanOrder.map((page, i) => [page, i + 1]));
+  const temps = pages.map(page => new File(dir, `${name} p${positions.get(page)}.jpg`));
   try {
     for (const [i, tmp] of temps.entries()) {
       report?.(`Preparing JPEG ${i + 1} of ${temps.length}`);

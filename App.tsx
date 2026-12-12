@@ -33,10 +33,10 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { cleanPages, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
 import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
-import { deleteScan, heldPhoto, listScans, type Scan } from './scans';
+import { deleteScan, editScanPage, heldPhoto, listScans, type PageEdit, type Scan } from './scans';
 import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
-import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
+import { acceptPage, discardDraft, draftPagePosition, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { useStrengthPreview } from './useStrengthPreview';
 import { InspectionPage, inspectionDensity } from './InspectionPage';
 import { animateTo, MotionButton } from './scannerMotion';
@@ -142,6 +142,7 @@ export default function App() {
 function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
+  const [managing, setManaging] = useState(false);
   // Detail reads this only when it mounts.
   const [editFirst, setEditFirst] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -186,12 +187,13 @@ function Root() {
       if (inFlight.current) return true;
       if (cameraRecovery) { cancelCameraRecovery(); return true; }
       if (!open) return false;
-      if (picked) setPicked(null);
+      if (managing) setManaging(false);
+      else if (picked) setPicked(null);
       else setOpen(null);
       return true;
     });
     return () => sub.remove();
-  }, [cameraRecovery, cancelCameraRecovery, open, picked]);
+  }, [cameraRecovery, cancelCameraRecovery, managing, open, picked]);
 
   const showToast = useCallback((text: string) => {
     setMessage(text);
@@ -349,7 +351,7 @@ function Root() {
         }
         return;
       }
-      const result = await saveJpegs(pages, scan.name, progress.report);
+      const result = await saveJpegs(pages, scan.name, progress.report, scan.pages);
       if (result === 'saved') {
         notify(true);
         showToast('JPEGs saved to Photos');
@@ -371,20 +373,51 @@ function Root() {
     }, 'Could not save');
   }
 
-  function confirmDelete() {
+  function resolvePageDraft(scan: Scan) {
+    const draft = readDraft();
+    // A resumed save still writes to its reserved page URIs.
+    if (draft?.scanId !== scan.id) return false;
+    setManaging(false);
+    offerDraft(draft);
+    return true;
+  }
+
+  function changePage(uri: string, edit: PageEdit) {
+    if (!open || inFlight.current) return;
+    const scan = open;
+    const apply = () => guarded(async () => {
+      if (resolvePageDraft(scan)) return;
+      const updated = editScanPage(scan.id, uri, edit);
+      setOpen(updated);
+      setScans(previous => previous.map(item => item.id === scan.id ? updated : item));
+      if (edit === 'delete') setPicked(previous => previous?.filter(page => page !== uri) ?? null);
+    }, edit === 'delete' ? 'Could not delete page' : 'Could not move page');
+    if (edit !== 'delete') { void apply(); return; }
+    if (scan.pages.length === 1) { confirmDelete(true); return; }
+    Alert.alert(`Delete page ${scan.pages.indexOf(uri) + 1}?`, 'Files you already saved stay.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: apply },
+    ]);
+  }
+
+  function confirmDelete(lastPage = false) {
     if (!open) return;
     const scan = open;
-    Alert.alert('Delete this scan?', 'It’s removed from this app. Files you already saved stay.', [
+    Alert.alert(lastPage ? 'Delete the last page?' : 'Delete this scan?', lastPage
+      ? 'This also deletes the scan. Files you already saved stay.'
+      : 'It’s removed from this app. Files you already saved stay.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () =>
           guarded(async () => {
+            if (lastPage && resolvePageDraft(scan)) return;
             try {
               deleteScan(scan);
             } finally {
               setScans(listScans());
+              setManaging(false);
               setOpen(null);
             }
           }, 'Could not delete'),
@@ -396,6 +429,8 @@ function Root() {
     <View style={styles.screen}>
       {capture ? (
         <Capture draft={capture} onEnd={endCapture} />
+      ) : open && managing ? (
+        <ManagePages scan={open} busy={busy} shown={shown} onEdit={changePage} onDone={() => setManaging(false)} />
       ) : open ? (
         <Detail
           scan={open}
@@ -408,7 +443,8 @@ function Root() {
           shown={shown}
           turns={turns}
           onBack={() => setOpen(null)}
-          onDelete={confirmDelete}
+          onDelete={() => confirmDelete()}
+          onManage={() => { setEditFirst(false); setManaging(true); }}
           onAdd={addToOpen}
           onRotate={rotate}
           onFilterPage={(page, filter, kindChanged) => filterPages([page], filter, false, kindChanged)}
@@ -446,6 +482,51 @@ function Root() {
         </View>
       )}
       <StatusBar style={capture ? 'light' : 'dark'} />
+    </View>
+  );
+}
+
+function ManagePages({ scan, busy, shown, onEdit, onDone }: {
+  scan: Scan;
+  busy: boolean;
+  shown: (uri: string) => string;
+  onEdit: (uri: string, edit: PageEdit) => void;
+  onDone: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.flex, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
+      <View style={styles.manageNav}>
+        <Text style={styles.navCount} maxFontSizeMultiplier={1.5}>Manage pages</Text>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={onDone} style={styles.navButton}>
+          <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Done</Text>
+        </Pressable>
+      </View>
+      <FlatList
+        data={scan.pages}
+        keyExtractor={uri => uri}
+        contentContainerStyle={styles.gridContent}
+        renderItem={({ item: uri, index }) => (
+          <View style={styles.manageRow}>
+            <Image source={{ uri: shown(uri) }} style={styles.manageThumb} resizeMode="contain" resizeMethod="resize" />
+            <Text style={styles.manageNumber} maxFontSizeMultiplier={1.5}>Page {index + 1}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Move page ${index + 1} earlier`}
+              disabled={busy || index === 0} onPress={() => onEdit(uri, 'earlier')}
+              style={[styles.navButton, (busy || index === 0) && styles.disabled]}>
+              <Text style={styles.moveArrow} maxFontSizeMultiplier={1.5}>↑</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Move page ${index + 1} later`}
+              disabled={busy || index === scan.pages.length - 1} onPress={() => onEdit(uri, 'later')}
+              style={[styles.navButton, (busy || index === scan.pages.length - 1) && styles.disabled]}>
+              <Text style={styles.moveArrow} maxFontSizeMultiplier={1.5}>↓</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Delete page ${index + 1}`}
+              disabled={busy} onPress={() => onEdit(uri, 'delete')} style={[styles.navButton, busy && styles.disabled]}>
+              <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete</Text>
+            </Pressable>
+          </View>
+        )}
+      />
     </View>
   );
 }
@@ -594,6 +675,7 @@ function Detail(props: {
   turns: Record<string, number>;
   onBack: () => void;
   onDelete: () => void;
+  onManage: () => void;
   onAdd: () => void;
   onRotate: (page: string) => void;
   onFilterPage: (page: string, filter: Filter, kindChanged?: boolean) => Promise<boolean>;
@@ -1139,6 +1221,12 @@ function Detail(props: {
           style={StyleSheet.absoluteFill}
         />
         <View style={[styles.menu, { top: insets.top + 8 + 44 }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Manage pages" onPress={() => {
+            setMenuOpen(false);
+            props.onManage();
+          }} style={styles.menuItem}>
+            <Text style={[styles.menuText, styles.manageMenuText]} maxFontSizeMultiplier={1.5}>Manage pages</Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Delete scan"
@@ -1147,7 +1235,7 @@ function Detail(props: {
               props.onDelete();
             }}
             style={styles.menuItem}>
-            <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete</Text>
+            <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete scan</Text>
           </Pressable>
         </View>
       </Modal>
@@ -1506,7 +1594,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   });
 
   const pad = { paddingTop: insets.top, paddingBottom: bottomPad(insets.bottom) };
-  const pageLabel = `Page ${props.draft.first + (replacing ?? pages.length)}`;
+  const pageLabel = `Page ${draftPagePosition(props.draft, replacing ?? pages.length)}`;
   const review = photo && (
     <Animated.View style={[styles.corners, pad, { opacity: cornerReveal }]}>
       <View style={styles.cornersBar}>
@@ -1685,12 +1773,15 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
             extraData={failedPages}
             numColumns={2}
             keyExtractor={page => page.shot}
-            renderItem={({ item, index }) => (
-              <Pressable disabled={working} onPress={() => reviewAccepted(index)} accessibilityLabel={`Review accepted page ${props.draft.first + index}`} style={[styles.flex, { padding: 12 }]}>
-                <Image source={{ uri: item.shot }} style={{ height: 180, width: '100%' }} resizeMode="contain" />
-                <Text style={styles.editorCount}>Page {props.draft.first + index}{failedPages.includes(props.draft.first + index) ? ' · Could not prepare' : ''}</Text>
-              </Pressable>
-            )}
+            renderItem={({ item, index }) => {
+              const position = draftPagePosition(props.draft, index);
+              return (
+                <Pressable disabled={working} onPress={() => reviewAccepted(index)} accessibilityLabel={`Review accepted page ${position}`} style={[styles.flex, { padding: 12 }]}>
+                  <Image source={{ uri: item.shot }} style={{ height: 180, width: '100%' }} resizeMode="contain" />
+                  <Text style={styles.editorCount}>Page {position}{failedPages.includes(position) ? ' · Could not prepare' : ''}</Text>
+                </Pressable>
+              );
+            }}
           />
         </View>
       </Modal>
@@ -2132,6 +2223,12 @@ const styles = StyleSheet.create({
   },
   menuItem: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' },
   menuText: { fontSize: 16, fontWeight: '500', color: C.danger },
+  manageMenuText: { color: C.text },
+  manageNav: { paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  manageRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.hairline },
+  manageThumb: { width: 44, height: 58, borderRadius: 5, backgroundColor: C.tile },
+  manageNumber: { flex: 1, paddingHorizontal: 8, color: C.text, fontSize: 16 },
+  moveArrow: { color: C.accent, fontSize: 22 },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',
