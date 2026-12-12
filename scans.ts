@@ -115,7 +115,7 @@ function pagesIn(dir: Directory): { n: number; name: string }[] {
 }
 
 // No index: the name comes from the folder's creation time and the pages from the files in it (originals and filter records sit beside them).
-const toScan = (dir: Directory): Scan => ({
+export const toScan = (dir: Directory): Scan => ({
   id: dir.name,
   name: scanName(new Date(Number(dir.name))),
   pages: pagesIn(dir).map((p) => new File(dir, p.name).uri),
