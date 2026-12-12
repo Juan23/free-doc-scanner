@@ -2,10 +2,12 @@ import React, { act } from 'react';
 import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import App from './App';
 import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
+import { heldPhoto } from './scans';
 import { savePdf } from './save';
 import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview } from './clean';
 import { Alert } from 'react-native';
 
+const mockDisposePhoto = jest.fn();
 let mockBack: () => boolean;
 const mockTakePicture = jest.fn<Promise<{ uri: string }>, []>();
 
@@ -43,14 +45,14 @@ jest.mock('expo-camera', () => {
   };
 });
 jest.mock('./crop', () => ({
-  reviewPhoto: async () => ({ image: {}, width: 100, height: 200, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }], crop: jest.fn(), dispose() {} }),
+  reviewPhoto: async () => ({ image: {}, width: 100, height: 200, corners: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }], crop: jest.fn(), dispose: mockDisposePhoto }),
   isConvex: jest.requireActual<typeof import('./crop')>('./crop').isConvex,
 }));
 jest.mock('./clean', () => ({
   cleanPages: jest.fn(), setDefaultFilter: jest.fn(), filterPreviews: async () => null,
   sharedFilter: jest.fn(), strengthPreview: jest.fn(),
 }));
-jest.mock('./scans', () => ({ listScans: () => [], heldPhoto: (p: string) => `original-${p}` }));
+jest.mock('./scans', () => ({ listScans: () => [], heldPhoto: jest.fn() }));
 jest.mock('./upright', () => ({}));
 jest.mock('./save', () => ({ clearScannerCache() {}, pagesToSave: (p: string[]) => p, savePdf: jest.fn() }));
 jest.mock('./draft', () => ({ readDraft: jest.fn(() => null), discardDraft: jest.fn(), newDraft: jest.fn(), draftQueue: jest.fn(), acceptPage: jest.fn(), finishDraft: jest.fn() }));
@@ -62,6 +64,7 @@ const scan = { id: '123', name: 'Scan', pages: ['p1.jpg'] };
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(heldPhoto).mockImplementation(p => `original-${p}`);
   mockTakePicture.mockResolvedValue({ uri: 'camera' });
   jest.mocked(readDraft).mockReturnValue(null);
   jest.mocked(sharedFilter).mockReturnValue(null);
@@ -89,6 +92,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 });
 
 function find(predicate: (node: TestInstance) => boolean) {
@@ -163,6 +167,21 @@ it('prompts for the first manual shot and gives one immediate response to quick 
   expect(label('Take photo').props.disabled).toBe(false);
 });
 
+it('keeps the photo alive for the last drawing frame after Retake', async () => {
+  await openCamera();
+  await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+  await press(label('Take photo'));
+  jest.useFakeTimers();
+  try {
+    await pressText('Retake');
+    expect(mockDisposePhoto).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(32);
+    expect(mockDisposePhoto).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('magnifies the adjusted corner and saves that point with the handle offset intact', async () => {
   await openCamera();
   await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
@@ -178,7 +197,7 @@ it('magnifies the adjusted corner and saves that point with the handle offset in
   const center = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   expect(100 * (center.x - image.x) / image.width).toBeCloseTo(20);
   expect(200 * (center.y - image.y) / image.height).toBeCloseTo(10);
-  expect(rect.y).toBeGreaterThan(50);
+  expect(rect.x).toBeGreaterThanOrEqual(140 + 28);
   await act(async () => review().props.onResponderMove(touch(344, 547)));
   await act(async () => review().props.onResponderTerminate());
   expect(review().queryAll(node => node.type === 'Group')).toHaveLength(0);
@@ -207,6 +226,15 @@ it('waits for iOS to dismiss the one-page editor before opening the PDF picker',
   expect(savePdf).not.toHaveBeenCalled();
   await act(async () => editor.props.onDismiss());
   expect(savePdf).toHaveBeenCalledTimes(1);
+});
+
+it('disables Compare when an older page has no original', async () => {
+  jest.mocked(heldPhoto).mockImplementation(p => p);
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  const compare = find(node => node.type === 'Pressable' && node.queryAll(
+    child => child.type === 'Text' && child.children.includes('Compare')).length > 0);
+  expect(compare.props.disabled).toBe(true);
 });
 
 it('shows the untouched photo on a tap of Compare or while holding the page without saving a filter', async () => {
@@ -298,6 +326,9 @@ it('shows a detail-sized strength preview in the same position as the original a
   await press(label('Clean'));
   expect(strengthPreview).toHaveBeenCalledWith('p1.jpg', 1024, expect.any(Function), 2048);
   expect(page().queryAll(node => node.type === 'SkiaImage')).toHaveLength(1);
+  const preview = page().queryAll(node => node.type === 'SkiaImage')[0];
+  expect(preview.props.width).toBeGreaterThan(400);
+  expect(preview.props.height / preview.props.width).toBeCloseTo(1.5);
   await pressText('Compare');
   expect(page().queryAll(node => node.props.source?.uri === 'original-p1.jpg')).toHaveLength(1);
   expect(transform()).toEqual(inspected);

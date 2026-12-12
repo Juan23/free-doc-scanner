@@ -1,7 +1,7 @@
 import type { SkImage } from '@shopify/react-native-skia';
 import { Canvas, Image as SkiaImage } from '@shopify/react-native-skia';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Image, PixelRatio, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { Image, PixelRatio, View, type GestureResponderEvent } from 'react-native';
 
 type Point = { x: number; y: number };
 type Box = { width: number; height: number };
@@ -202,8 +202,8 @@ export function InspectionPage(props: {
           }}
         />
         {props.live && !showOriginal && (
-          <Canvas style={StyleSheet.absoluteFill}>
-            <SkiaImage image={props.live} x={0} y={0} width={page.width} height={page.height} fit="contain" />
+          <Canvas style={imageBox}>
+            <SkiaImage image={props.live} x={0} y={0} width={imageBox.width} height={imageBox.height} fit="contain" />
           </Canvas>
         )}
         {showOriginal && props.original !== props.saved && (

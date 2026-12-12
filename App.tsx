@@ -439,6 +439,8 @@ function Detail(props: {
   const { scan, picked } = props;
   const editing = editorIndex !== null;
   const editedPage = scan.pages[current] as string | undefined;
+  const original = editing && editedPage ? heldPhoto(editedPage) : undefined;
+  const canCompare = !!original && original !== editedPage;
   const pickedPages = useMemo(() => scan.pages.filter((p) => picked?.includes(p)), [scan.pages, picked]);
   const filtering = sheetOpen && panel === 'filter';
   // The pages the filter strip is about: the edited page, or the picked ones in the filter panel.
@@ -720,9 +722,10 @@ function Detail(props: {
             <View style={styles.navRight}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ selected: comparing }}
+                disabled={!canCompare}
+                accessibilityState={{ selected: comparing, disabled: !canCompare }}
                 onPress={() => setComparing((on) => !on)}
-                style={[styles.navButton, comparing && styles.compareOn]}>
+                style={[styles.navButton, !canCompare && styles.disabled, comparing && styles.compareOn]}>
                 <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Compare</Text>
               </Pressable>
               <Pressable
@@ -771,7 +774,6 @@ function Detail(props: {
                 if (index !== current) {
                   return <Image source={{ uri: saved }} style={{ width, height: pagerHeight }} resizeMode="contain" resizeMethod="resize" />;
                 }
-                const original = heldPhoto(item);
                 return (
                   <InspectionPage
                     key={`${item}#${turned}`}
@@ -779,7 +781,7 @@ function Detail(props: {
                     width={width}
                     height={pagerHeight}
                     saved={saved}
-                    original={original === item ? saved : turned ? `${original}?v=${turned}` : original}
+                    original={!original || original === item ? saved : turned ? `${original}?v=${turned}` : original}
                     comparing={comparing}
                     live={livePreview.image}
                     onSavedLoad={livePreview.session.pageLoaded}
@@ -1190,7 +1192,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
 
   const retake = (replaceAgain = false) => {
     if (inFlight.current || !photo) return;
-    photo.dispose();
+    disposeNextFrame([photo]);
     if (!pages.some(page => page.shot === photo.uri)) deleteQuietly(photo.uri);
     setPhoto(null);
     if (!replaceAgain) setReplacing(undefined);
@@ -1320,7 +1322,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   let cameraStatus = '';
   if (!cameraError && !finalizing) {
     if (shotStage === 'capturing') cameraStatus = 'Hold still';
-    else if (shotStage === 'preparing') cameraStatus = 'Preparing page…';
+    else if (shotStage === 'preparing') cameraStatus = 'Finding corners…';
     else if (!ready) cameraStatus = 'Opening camera…';
     else if (preparing) cameraStatus = 'Preparing pages…';
     else if (!working) cameraStatus = hasShot || pages.length ? 'Ready' : 'Tap the shutter';
@@ -1489,16 +1491,17 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
   let loupe = null;
   const inset = 4;
   const fingerGap = 28;
-  // Leave room above or below the finger even in a short view.
-  const diameter = Math.min(108, box.width - 2 * inset, box.height / 2 - fingerGap - inset);
+  // A top corner needs room for the loupe beside the finger.
+  const diameter = Math.min(108, box.width / 2 - fingerGap - inset, box.height - 2 * inset);
   if (dragPoint && diameter > 0) {
     const { finger, corner } = dragPoint;
     const radius = diameter / 2;
     const min = inset + radius;
-    const x = Math.min(box.width - min, Math.max(min, finger.x));
     const offset = radius + fingerGap;
-    const preferredY = finger.y - offset >= min ? finger.y - offset : finger.y + offset;
-    const y = Math.min(box.height - min, Math.max(min, preferredY));
+    const above = finger.y - offset >= min;
+    const side = finger.x < box.width / 2 ? offset : -offset;
+    const x = Math.min(box.width - min, Math.max(min, above ? finger.x : finger.x + side));
+    const y = Math.min(box.height - min, Math.max(min, above ? finger.y - offset : finger.y));
     const clip = { rect: { x: x - radius, y: y - radius, width: diameter, height: diameter }, rx: radius, ry: radius };
     const detailScale = 3 * scale;
     const point = photo.corners[corner];

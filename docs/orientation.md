@@ -47,7 +47,7 @@ The named book controls are covers. This extra set has no separately labeled int
 #183's baseline protocol separates recoveries, misses, wrong turns on rotated inputs and false turns on upright controls. It calls for measurements on physical iPhone and Android devices. The table gives desktop wall time around `readUpright`, excluding crop and the test's deliberate quarter turn. Percentiles use nearest rank. Peak RSS is for the whole Jest process, including fixture images, CanvasKit and the test runner. These runs shared the host with the photo benchmark, so the timing and RSS differences cannot be attributed to the fallback.
 
 | Desktop sample | Reader | Calls | p50 | p95 | Process peak RSS |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| --- | --- | ---: | ---: | ---: | ---: |
 | Training photos | Current | 44 | 185 ms | 420 ms | 615,536 KiB |
 | Training photos | Prototype | 44 | 254 ms | 661 ms | 387,216 KiB |
 | SmartDoc tax forms | Current | 12 | 118 ms | 131 ms | 472,176 KiB |
@@ -58,10 +58,10 @@ Latency, peak memory and release package size remain unmeasured on iOS and Andro
 ## Reproduce the current DocUNet scores
 
 ```sh
-data=/Volumes/ExternalSSD/Datasets/free-doc-scanner
+data="$HOME/Datasets/free-doc-scanner"
 DOCUNET="$data/docunet-original" npx jest uprightphotos.test.ts --runInBand
 DOCUNET="$data/docunet-original" FIRST=16 LAST=65 npx jest uprightphotos.test.ts --runInBand
 SCANS="$data/docunet-scan" npx jest uprightphotos.test.ts --runInBand
 ```
 
-The existing test accepts `OUT` for per-case tab-separated results. The harness in this evaluation kept the Jest cache and per-case output in memory because the sandbox denied writes to the SSD scratch folder. The aggregate results contain no document pixels.
+The existing test accepts `OUT` for per-case tab-separated results.

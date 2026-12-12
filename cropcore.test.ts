@@ -361,7 +361,7 @@ function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, 
   const { lines, right, total } = scoreFolder(smartdocFramed!, process.env.OUT);
   console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${total} within 2% of diagonal`);
   expect(total).toBe(95);
-  expect(right).toBeGreaterThanOrEqual(88);
+  expect(right).toBeGreaterThanOrEqual(89);
 }, 60000);
 
 // The owner accepted this receipt at 2.11%: the finder keeps a desk margin around its torn edge (#164).
