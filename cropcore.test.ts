@@ -156,6 +156,32 @@ const benchCases = [
   }
 });
 
+const captures = process.env.CAPTURES;
+(captures ? it : it.skip)('keeps the crumpled top and item list of a handheld receipt', () => {
+  const image = decode(readFileSync(join(captures!, 'cord-validation-010.jpg')));
+  try {
+    expectCorners(image, findPageCore(image).corners, [
+      { x: 94, y: 48 }, { x: 804, y: 38 }, { x: 754, y: 1204 }, { x: 48, y: 1178 },
+    ]);
+  } finally {
+    image.dispose();
+  }
+});
+
+(captures ? it : it.skip)('keeps the patterned fabric above a curled receipt out of the scan', () => {
+  const image = decode(readFileSync(join(captures!, 'cord-validation-009.jpg')));
+  try {
+    const [left, right, bottomRight, bottomLeft] = findPageCore(image).corners;
+    const tolerance = Math.hypot(image.width(), image.height()) * 0.02;
+    expect(Math.hypot(left.x - 210, left.y - 213)).toBeLessThan(tolerance);
+    expect(Math.hypot(right.x - 906, right.y - 198)).toBeLessThan(tolerance);
+    // The bottom curls into shadow below the last printed rule.
+    expect(Math.min(bottomLeft.y, bottomRight.y)).toBeGreaterThan(1400);
+  } finally {
+    image.dispose();
+  }
+});
+
 const cord = process.env.CORD;
 // Receipts on a desk with the phone's shadow across part of the page.
 const shadowedReceipts = [
