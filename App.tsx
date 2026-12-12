@@ -4,7 +4,7 @@ import { Camera, CameraView } from 'expo-camera';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -1520,7 +1520,6 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   }, [reviewOpen, cornerReveal]);
   const [working, setWorking] = useState(false);
   const [shotStage, setShotStage] = useState<'capturing' | 'preparing' | null>(null);
-  const [hasShot, setHasShot] = useState(false);
   const [ready, setReady] = useState(false);
   const [shutterSound, setShutterSound] = useState(false);
   const [torch, setTorch] = useState(false);
@@ -1557,7 +1556,6 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
         setShotStage('preparing');
         try {
           setPhoto({ uri: picture.uri, ...(await reviewPhoto(picture.uri)) });
-          setHasShot(true);
           impactFeedback(true);
         } catch (e) {
           deleteQuietly(picture.uri);
@@ -1665,7 +1663,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
         <View style={styles.cornersSide} />
       </View>
       <PageEditor photo={photo} onChange={(corners) => setPhoto({ ...photo, corners })} />
-      <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag a corner to the page’s edge</Text>
+      <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag corners to the page edges</Text>
       <View style={styles.cornersRow}>
         <MotionButton
           accessibilityRole="button"
@@ -1673,10 +1671,6 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
           disabled={working}
           onPress={() => keep(false)}
           style={[styles.cornersPill, styles.nextPill, working && styles.disabled]}>
-          <View style={styles.plus}>
-            <View style={[styles.plusBar, styles.plusH, styles.plusWhite]} />
-            <View style={[styles.plusBar, styles.plusV, styles.plusWhite]} />
-          </View>
           <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Next page</Text>
         </MotionButton>
         <MotionButton
@@ -1692,6 +1686,9 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   );
   const last = pages[pages.length - 1]?.shot;
   const photoWidth = Math.min(viewfinder.width, (viewfinder.height * 3) / 4);
+  const photoHeight = (photoWidth * 4) / 3;
+  const toolsOverlap = (viewfinder.height - photoHeight) / 2 < insets.top + 50;
+  const cameraButton = [styles.cameraButton, toolsOverlap && styles.cameraBackdrop];
   const finalizing = !!props.draft.finalizing;
   useEffect(() => {
     if (ready || cameraError || photoWidth <= 0 || finalizing) return;
@@ -1706,59 +1703,74 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     else if (shotStage === 'preparing') cameraStatus = 'Finding corners…';
     else if (!ready) cameraStatus = 'Opening camera…';
     else if (waitingForCrop) cameraStatus = 'Preparing pages…';
-    else if (!working) cameraStatus = hasShot || pages.length ? 'Ready' : 'Tap the shutter';
   }
   const live = (
     <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
         {/* Sized to the photo's 4:3 so the preview shows exactly what the shutter takes. */}
         {photoWidth > 0 && !props.draft.finalizing && (
-          <CameraView
-            key={cameraKey}
-            ref={camera}
-            onMountError={(e) => { setReady(false); setCameraError(e.message); }}
-            style={{ width: photoWidth, height: (photoWidth * 4) / 3 }}
-            facing="back"
-            ratio="4:3"
-            animateShutter={false}
-            enableTorch={torch && !photo}
-            onCameraReady={() => { setReady(true); setCameraError(''); }}
-          />
+          <View style={{ width: photoWidth, height: photoHeight }}>
+            <CameraView
+              key={cameraKey}
+              ref={camera}
+              onMountError={(e) => { setReady(false); setCameraError(e.message); }}
+              style={styles.flex}
+              facing="back"
+              ratio="4:3"
+              animateShutter={false}
+              enableTorch={torch && !photo}
+              onCameraReady={() => { setReady(true); setCameraError(''); }}
+            />
+            {ready && !cameraError && (
+              <View pointerEvents="none" style={styles.frameGuides}>
+                <View style={[styles.guide, { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3 }]} />
+                <View style={[styles.guide, { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3 }]} />
+                <View style={[styles.guide, { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3 }]} />
+                <View style={[styles.guide, { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3 }]} />
+              </View>
+            )}
+          </View>
         )}
         <Animated.View
           pointerEvents="none"
           style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: shutterShade }]}
         />
         {!!cameraError && <Pressable onPress={() => { setCameraError(''); setReady(false); setCameraKey(k => k + 1); }}><Text style={styles.pillText}>{cameraError} — Retry camera</Text></Pressable>}
-        <View style={[styles.captureTop, { top: insets.top + 8 }]} pointerEvents="none">
-          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
+        <View style={[styles.cameraTools, { top: insets.top + 6 }]} pointerEvents="box-none">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close camera"
+            accessibilityState={{ disabled: working }}
+            disabled={working}
+            onPress={cancel}
+            style={[cameraButton, working && styles.disabled]}>
+            <View style={[styles.closeBar, { transform: [{ rotate: '45deg' }] }]} />
+            <View style={[styles.closeBar, { transform: [{ rotate: '-45deg' }] }]} />
+          </Pressable>
+          <View style={styles.flex} pointerEvents="none" />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={shutterSound ? 'Sound on' : 'Sound off'}
+            disabled={working}
+            style={cameraButton}
+            onPress={() => setShutterSound(enabled => !enabled)}>
+            <Canvas style={styles.cameraIcon} pointerEvents="none">
+              <Path path="M 2 8 H 6 L 11 3 V 19 L 6 14 H 2 Z" style="stroke" strokeWidth={1.7} strokeJoin="round" color="#fff" />
+              <Path path={shutterSound ? 'M 14 8 Q 17 11 14 14 M 17 5 Q 23 11 17 17' : 'M 15 9 L 20 14 M 20 9 L 15 14'}
+                style="stroke" strokeWidth={1.7} strokeCap="round" color="#fff" />
+            </Canvas>
+          </Pressable>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Torch"
+            accessibilityState={{ checked: torch }}
+            onPress={() => setTorch(!torch)}
+            style={[cameraButton, torch && styles.torchOn]}>
+            <Canvas style={styles.cameraIcon} pointerEvents="none">
+              <Path path="M 13 2 L 4 13 H 10 L 9 20 L 18 9 H 12 Z" style="stroke" strokeWidth={1.8} strokeJoin="round" color={torch ? '#000' : '#fff'} />
+            </Canvas>
+          </Pressable>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close camera"
-          accessibilityState={{ disabled: working }}
-          disabled={working}
-          onPress={cancel}
-          style={[styles.closeButton, { top: insets.top + 8 }, working && styles.disabled]}>
-          <View style={[styles.closeBar, { transform: [{ rotate: '45deg' }] }]} />
-          <View style={[styles.closeBar, { transform: [{ rotate: '-45deg' }] }]} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityLabel="Torch"
-          accessibilityState={{ checked: torch }}
-          onPress={() => setTorch(!torch)}
-          style={[styles.closeButton, styles.torchButton, { top: insets.top + 8 }, torch && styles.torchOn]}>
-          <Canvas style={styles.torchIcon} pointerEvents="none">
-            <Path path="M 11 1 L 3 12 L 9 12 L 7 21 L 15 9 L 9 9 Z" color={torch ? '#000' : '#fff'} />
-          </Canvas>
-        </Pressable>
-        <Pressable
-          disabled={working}
-          style={[styles.soundButton, { top: insets.top + 56 }]}
-          onPress={() => setShutterSound(enabled => !enabled)}>
-          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{shutterSound ? 'Sound on' : 'Sound off'}</Text>
-        </Pressable>
         {!!cameraStatus && <View style={styles.captureStatus} pointerEvents="none">
           <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{cameraStatus}</Text>
         </View>}
@@ -1784,9 +1796,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
                   }}
                 />
               </Animated.View>
-              <View style={styles.thumbBadge}>
-                <Text style={styles.thumbBadgeText} maxFontSizeMultiplier={1.5}>{pages.length}</Text>
-              </View>
+              <Text style={styles.thumbCount} maxFontSizeMultiplier={1.5}>{pages.length}</Text>
             </Pressable>
           )}
         </View>
@@ -1800,14 +1810,14 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
           style={[styles.shutter, shutterDisabled && styles.disabled]}>
           {shotStage || waitingForCrop ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
         </MotionButton>
-        <View style={[styles.captureSlot, styles.captureSlotEnd]}>
+        <View style={styles.captureSlot}>
           {!!last && (
             <MotionButton
               accessibilityRole="button"
               accessibilityState={{ disabled: working }}
               disabled={working}
               onPress={() => step(finish, 'Could not save pages')}
-              style={[styles.donePillCam, working && styles.disabled]}>
+              style={[styles.finishCamera, working && styles.disabled]}>
               <Text style={styles.finishScanText} maxFontSizeMultiplier={1.5}>Finish scan</Text>
             </MotionButton>
           )}
@@ -1853,8 +1863,8 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
   const [box, setBox] = useState({ width: 0, height: 0, pageX: 0, pageY: 0 });
   const [dragPoint, setDragPoint] = useState<{ corner: number; finger: Point } | null>(null);
   const { photo } = props;
-  // Keeps edge handles whole on screen and, with the editor's 20 margin, 48 from the sides, out of Android's swipe-back zone, which would take the drag.
-  const sideMargin = 28;
+  // Android's back gesture can take a drag near the edge of the screen.
+  const sideMargin = Platform.OS === 'android' ? 48 : 16;
   const endMargin = 20;
   const scale = Math.max(
     0,
@@ -1944,12 +1954,13 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
       {scale > 0 && (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
           <SkiaImage image={photo.image} fit="fill" x={left} y={top} width={photo.width * scale} height={photo.height * scale} />
-          <Path path={outline} color="rgba(76,125,255,0.14)" />
-          <Path path={outline} style="stroke" strokeWidth={2.5} color="#6E97FF" />
+          <Path path={outline} color="rgba(61,120,255,0.10)" />
+          <Path path={outline} style="stroke" strokeWidth={2} color="#397BFF" />
           {onScreen.map((p, i) => (
-            <Circle key={i} cx={p.x} cy={p.y} r={12} color="#fff">
-              <Circle cx={p.x} cy={p.y} r={12} style="stroke" strokeWidth={3} color={C.accent} />
-            </Circle>
+            <Fragment key={i}>
+              <Circle cx={p.x} cy={p.y} r={15} color="#fff" />
+              <Circle cx={p.x} cy={p.y} r={12} color="#397BFF" />
+            </Fragment>
           ))}
           {loupe}
         </Canvas>
@@ -2315,47 +2326,45 @@ const styles = StyleSheet.create({
   sheetCancel: { backgroundColor: C.tile },
   sheetCancelText: { fontSize: 16, fontWeight: '600', color: C.text },
   capture: { flex: 1, backgroundColor: '#000' },
-  captureTop: { position: 'absolute', left: 0, right: 0, height: 44, alignItems: 'center', justifyContent: 'center' },
+  frameGuides: { position: 'absolute', left: 22, right: 22, top: 26, bottom: 26 },
+  guide: { position: 'absolute', width: 34, height: 34, borderColor: '#fff' },
   captureStatus: { position: 'absolute', left: 0, right: 0, bottom: 20, alignItems: 'center' },
   captureChip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.5)', fontSize: 13, color: '#fff' },
-  closeButton: { position: 'absolute', left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  soundButton: { position: 'absolute', right: 16, minHeight: 44, justifyContent: 'center' },
-  torchButton: { left: undefined, right: 16 },
+  cameraTools: { position: 'absolute', left: 7, right: 7, flexDirection: 'row', gap: 4 },
+  cameraButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  cameraBackdrop: { backgroundColor: 'rgba(0,0,0,0.45)' },
   torchOn: { backgroundColor: '#FFD60A' },
-  torchIcon: { width: 18, height: 22 },
+  cameraIcon: { width: 22, height: 22 },
   viewfinder: { alignItems: 'center', justifyContent: 'center' },
   closeBar: { position: 'absolute', width: 18, height: 2, borderRadius: 1, backgroundColor: '#fff' },
-  captureBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 16, backgroundColor: '#000' },
-  captureSlot: { flex: 1 },
-  captureSlotEnd: { alignItems: 'flex-end' },
-  camThumbBox: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
-  camThumb: { width: 42, height: 56, borderRadius: 4 },
-  thumbBadge: { position: 'absolute', top: -6, right: -4, minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 5, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  thumbBadgeText: { fontSize: 12, fontWeight: '700', color: '#fff' },
-  donePillCam: { minHeight: 48, maxWidth: '100%', borderRadius: 24, paddingHorizontal: 10, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  finishScanText: { fontSize: 15, fontWeight: '600', color: '#fff', textAlign: 'center' },
+  captureBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, paddingTop: 12 },
+  captureSlot: { flex: 1, alignItems: 'center' },
+  camThumbBox: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  camThumb: { width: 44, height: 60, borderRadius: 6 },
+  thumbCount: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  finishCamera: { minHeight: 48, maxWidth: '100%', justifyContent: 'center' },
+  finishScanText: { fontSize: 16, fontWeight: '600', color: '#fff', textAlign: 'center' },
   pillText: { fontSize: 16, fontWeight: '600', color: '#fff' },
-  cornersPillText: { fontSize: 17, fontWeight: '600', color: '#fff' },
-  corners: { ...StyleSheet.absoluteFill, backgroundColor: '#0E0F12' },
-  cornersBar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
+  cornersPillText: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  corners: { ...StyleSheet.absoluteFill, backgroundColor: '#111317' },
+  cornersBar: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10 },
   cornersSide: { width: 88, minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
-  retakeText: { fontSize: 17, color: '#C9CDD4' },
-  cornersTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '600', color: '#fff' },
-  editorArea: { flex: 1, borderRadius: 16, overflow: 'hidden', marginTop: 8, marginHorizontal: 20, backgroundColor: '#2B2D31' },
-  cornersHint: { marginTop: 16, textAlign: 'center', fontSize: 14, color: '#A9AFBA' },
-  cornersRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 16 },
-  cornersPill: { flex: 1, height: 52, borderRadius: 26, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  nextPill: { backgroundColor: '#22252B' },
-  donePill: { backgroundColor: C.accent },
-  plusWhite: { backgroundColor: '#fff' },
+  retakeText: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  cornersTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700', color: '#fff' },
+  editorArea: { flex: 1 },
+  cornersHint: { marginTop: 10, textAlign: 'center', fontSize: 15, color: '#C5CBD4' },
+  cornersRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 20, marginTop: 24 },
+  cornersPill: { flex: 1, minHeight: 52, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  nextPill: { backgroundColor: '#30343D' },
+  donePill: { backgroundColor: '#3566F6' },
   shutter: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    borderWidth: 4,
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 3,
     borderColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shutterInner: { width: 62, height: 62, borderRadius: 31, backgroundColor: '#fff' },
+  shutterInner: { width: 68, height: 68, borderRadius: 34, backgroundColor: '#fff' },
 });

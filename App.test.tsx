@@ -167,6 +167,10 @@ const pressText = (text: string) => press(find(node => node.type === 'Pressable'
 async function openCamera() {
   await act(async () => root.render(<App />));
   await pressText('Scan');
+  await layoutCamera();
+}
+
+async function layoutCamera() {
   await act(async () => {
     find(node => node.type === 'View' && node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 400, height: 600 } } });
   });
@@ -255,6 +259,9 @@ it('resumes the existing draft after choosing Ask every time in Settings from Ad
 
   expect(Camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(2);
   expect(label('Close camera')).toBeDefined();
+  await layoutCamera();
+  await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+  await press(label('Take photo'));
   expect(hasText('Page 3')).toBe(true);
 });
 
@@ -279,12 +286,11 @@ it('dims and blocks the shutter until the previous page is prepared', async () =
   expect(mockTakePicture).toHaveBeenCalledTimes(1);
   expect(mockTakePicture).toHaveBeenCalledWith(expect.objectContaining({ shutterSound: false }));
   await act(async () => prepared());
-  expect(hasText('Ready')).toBe(true);
   expect(label('Take photo').props.disabled).toBe(false);
   expect(label('Take photo').props.style).toEqual(readyStyle);
 });
 
-it('prompts for the first manual shot and gives one immediate response to quick taps', async () => {
+it('waits for camera readiness and gives one immediate response to quick taps', async () => {
   let deliverPicture!: (picture: { uri: string }) => void;
   mockTakePicture.mockReturnValueOnce(new Promise(resolve => { deliverPicture = resolve; }));
   await openCamera();
@@ -292,7 +298,6 @@ it('prompts for the first manual shot and gives one immediate response to quick 
   await press(label('Take photo'));
   expect(mockTakePicture).not.toHaveBeenCalled();
   await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
-  expect(hasText('Tap the shutter')).toBe(true);
   const shutter = label('Take photo');
   await act(async () => { shutter.props.onPress(); shutter.props.onPress(); });
   expect(mockTakePicture).toHaveBeenCalledTimes(1);
@@ -302,7 +307,6 @@ it('prompts for the first manual shot and gives one immediate response to quick 
   await act(async () => deliverPicture({ uri: 'camera' }));
   expect(mockImpact.mock.calls.filter(([style]) => style === 'rigid')).toHaveLength(1);
   await pressText('Retake');
-  expect(hasText('Ready')).toBe(true);
   expect(label('Take photo').props.disabled).toBe(false);
 });
 
@@ -963,7 +967,7 @@ it('uses session sound for the shutter and once per confirmed export', async () 
   await press(label('Take photo'));
   expect(mockTakePicture).toHaveBeenLastCalledWith(expect.objectContaining({ shutterSound: false }));
   await pressText('Retake');
-  await pressText('Sound off');
+  await press(label('Sound off'));
   await press(label('Take photo'));
   expect(mockTakePicture).toHaveBeenLastCalledWith(expect.objectContaining({ shutterSound: true }));
   await pressText('Finish scan');
