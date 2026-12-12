@@ -230,7 +230,7 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
 }
 
 /** Saves the pages, in order, to Photos / Gallery as `<name> <page file name>`: `<name> p3.jpg` for `.../p3.jpg`. */
-export async function saveJpegs(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'denied' | { remaining: string[]; checkGallery?: string }> {
+export async function saveJpegs(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'denied' | { remaining: string[]; checkGallery: string[] }> {
   const { granted } = await requestPermissionsAsync(true);
   if (!granted) return 'denied';
   // Temps live in the scanner's folder so clearScannerCache sweeps them after a kill.
@@ -243,6 +243,7 @@ export async function saveJpegs(pages: string[], name: string, report?: ExportPr
       if (tmp.exists) tmp.delete();
       await new File(pages[i]).copy(tmp);
     }
+    const checkGallery: string[] = [];
     // One acknowledgement per page lets a retry skip the JPEGs already saved.
     for (const [i, tmp] of temps.entries()) {
       report?.(`Saving JPEG ${i + 1} of ${temps.length}`);
@@ -253,12 +254,14 @@ export async function saveJpegs(pages: string[], name: string, report?: ExportPr
         // SDK 58 looks up the album after publishing the file on both Android storage paths.
         if (Platform.OS === 'android' &&
           /newly created album was not found in the MediaStore|Could not find album with relativePath/i.test(String(error))) {
-          return { remaining: pages.slice(i + 1), checkGallery: pages[i].split('/').pop() };
+          checkGallery.push(tmp.name);
+          continue;
         }
         if (!i) throw error;
-        return { remaining: pages.slice(i) };
+        return { remaining: pages.slice(i), checkGallery };
       }
     }
+    if (checkGallery.length) return { remaining: [], checkGallery };
   } finally {
     for (const tmp of temps) {
       try {

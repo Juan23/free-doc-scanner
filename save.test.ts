@@ -54,6 +54,7 @@ jest.mock('expo-file-system', () => {
     constructor(...parts: any[]) {
       this.uri = join(parts);
     }
+    get name() { return this.uri.split('/').pop()!; }
     get exists() {
       mockFs.probed.push(this.uri);
       return mockFs.existing.has(this.uri);
@@ -414,7 +415,7 @@ it.each(['ios','android'] as const)('on %s offers only unconfirmed JPEGs for ret
   (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
   ((os === 'android' ? Album.create : Asset.create) as jest.Mock).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'));
   const report = jest.fn();
-  expect(await saveJpegs(pages, 'Scan X', report)).toEqual({ remaining: ['file:///p2.jpg'] });
+  expect(await saveJpegs(pages, 'Scan X', report)).toEqual({ remaining: ['file:///p2.jpg'], checkGallery: [] });
   expect(report.mock.calls.slice(-2)).toEqual([['Saving JPEG 1 of 2'], ['Saving JPEG 2 of 2']]);
   expect([...mockFs.existing]).toEqual(pages);
   expect(pages.map(uri => mockFs.written.get(uri))).toEqual([new Uint8Array([1]), new Uint8Array([2])]);
@@ -460,5 +461,8 @@ it('keeps a published Android JPEG out of retry when the album lookup fails', as
   (Album.create as jest.Mock).mockRejectedValueOnce(new Error(
     'Failed to create album: newly created album was not found in the MediaStore.',
   ));
-  expect(await saveJpegs(pages, 'Scan X')).toEqual({ remaining: ['file:///p2.jpg'], checkGallery: 'p1.jpg' });
+  (Album.create as jest.Mock).mockRejectedValueOnce(new Error('Could not find album with relativePath: Pictures/Free Doc Scanner'));
+  expect(await saveJpegs(pages, 'Scan X')).toEqual({
+    remaining: [], checkGallery: ['Scan X p1.jpg', 'Scan X p2.jpg'],
+  });
 });

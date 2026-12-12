@@ -271,13 +271,17 @@ function Root() {
       } else if (result === 'denied') {
         askForSettings('Photo access needed', 'Allow photo access in Settings to save JPEGs.');
       } else {
-        setPicked(result.remaining.length ? result.remaining : null);
-        if (result.checkGallery) {
-          const next = result.remaining.length ? ' The unattempted pages are selected.' : '';
-          throw new Error(`Check Gallery for ${scan.name} ${result.checkGallery} before retrying.${next}`);
+        const gallery = result.checkGallery.length
+          ? `Check Gallery for these files:\n${result.checkGallery.join('\n')}`
+          : '';
+        if (!result.remaining.length) {
+          Alert.alert('JPEGs saved', gallery);
+          return;
         }
+        setPicked(result.remaining);
         const saved = pages.length - result.remaining.length;
-        throw new Error(`Saved ${saved} of ${pages.length} JPEGs. The remaining pages are selected for retry.`);
+        const retry = `Saved ${saved} of ${pages.length} JPEGs. The remaining pages are selected for retry.`;
+        throw new Error(gallery ? `${retry}\n\n${gallery}` : retry);
       }
     }, 'Could not save');
   }

@@ -522,7 +522,7 @@ it('selects only the unconfirmed pages after a partial JPEG export', async () =>
   jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg'] });
   await acceptFirstPage();
   await pressText('Finish scan');
-  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: ['p2.jpg'] });
+  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: ['p2.jpg'], checkGallery: [] });
   await pressText('Save JPEG');
   expect(label('Page 1').props.accessibilityState.checked).toBe(false);
   expect(label('Page 2').props.accessibilityState.checked).toBe(true);
@@ -558,4 +558,14 @@ it('reports a slow single-page filter inside the editor', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('reports published JPEGs together without offering a retry when only album lookup failed', async () => {
+  jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg'] });
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: [], checkGallery: ['Scan p1.jpg', 'Scan p2.jpg'] });
+  await pressText('Save JPEG');
+  expect(Alert.alert).toHaveBeenCalledWith('JPEGs saved', 'Check Gallery for these files:\nScan p1.jpg\nScan p2.jpg');
+  expect(label('Save JPEG').props.disabled).toBe(false);
 });
