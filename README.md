@@ -6,10 +6,14 @@ A lightweight, free document scanner for iOS and Android. Scan a document and sa
 
 - Frame the page and tap the shutter when ready. The camera shows when it is opening, capturing or finding corners. Drag a corner to see a magnified view of the edge. Choose Next page or Finish scan. While the previous page is being prepared the shutter is disabled. If saving fails, tap Finish scan to retry.
 - Pinch or double-tap a page to zoom. Drag to pan, then zoom out to fit before swiping between pages. Tap Compare or hold the page to inspect the same area of the unfiltered scan when available.
-- Multi-page capture and retakes.
+- Camera access is requested when you scan. If access is denied, choose **Retry** or **Open Settings**. A draft keeps its original scan when you resume.
+- The shutter starts silent. Tap **Sound off** to enable the camera sound for this session. Export confirmation stays silent.
+- A new one-page scan opens with **Save JPEG** and **Save PDF**. Tap **Pages** to return to the grid. In a multi-page scan, **Done** closes the editor.
 - Choose pages to save: tap Select on a scan and pick pages; Save or filter then offers Save as PDF, Save as JPEG or a filter for only those pages, saved in page order.
-- Clean is the default for new scans at Normal strength and brightens shaded paper, darkens text and preserves the colour of pictures. Grayscale cleans to grey, and Original keeps the photos. The last filter you pick on a scan's page becomes the one for new scans.
-- Change a saved scan's filter at any time: tap a page, then pick a filter under it ("Use on all N pages" applies it to the whole scan), and each later change starts from the page's untouched photo, so changes never stack.
+- New scans start with Clean at Normal strength. Clean brightens shaded paper, darkens text and preserves the colour of pictures. Grayscale cleans to grey, and Original keeps the photos.
+- Clean and Grayscale show a Light-to-Strong slider at the current strength. The preview updates as you drag, and the slider snaps to Normal near the middle. Original hides the slider.
+- Page edits affect the current scan. **Use on all N pages** applies the current page's filter and strength to the whole scan. Each edit starts from the untouched photo.
+- Tap **Use for new scans** to save the current filter and strength as the default. The choice survives closing the app. A resumed capture keeps the settings it started with.
 - Upright pages: a page of text scanned sideways or upside down is turned upright when the app can tell which way is up, whatever the filter, and Rotate in the page editor turns it by hand.
 - History: every scan stays in the app, so you can add pages to it later or save it again.
 - No accounts, no sign-up, no ads.

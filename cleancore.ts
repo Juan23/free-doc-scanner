@@ -414,7 +414,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   const paper = morphChain(smallImage, [[radius, true], [radius, false]]);
   let outside = new Uint8Array(w * h);
   // Desk removal leaves white flecks on the shaded edges of coloured pages.
-  if (reference.coloured) return { paper, art: null, open: null, outside, reference };
+  if (reference.coloured) return { paper, art: null, open: null, outside, reference, hasBroadShadow: false };
 
   const candidate = new Uint8Array(w * h);
   const ink = new Uint8Array(w * h);
@@ -503,7 +503,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   const seeds: number[] = [];
   for (let i = 0; i < paperish.length; i++) if (paperish[i] && !art[4 * i]) seeds.push(i);
   const open = flood(paperish, w, seeds);
-  return { paper, art, open, outside, reference };
+  return { paper, art, open, outside, reference, hasBroadShadow: shadedPaper.includes(1) };
 }
 
 function mapImage(pixels: Uint16Array, width: number, height: number) {
@@ -547,7 +547,15 @@ export function prepareClean(image: SkImage): PreparedClean {
   } finally {
     smallImage.dispose();
   }
-  const { paper, art, open, outside, reference } = analysis;
+  const { paper, art, open, outside, reference, hasBroadShadow } = analysis;
+  // Keep paper near artwork even on tinted pages, where the paper estimate is capped.
+  let tintedArtwork = false;
+  if (reference.tinted && art) {
+    let artworkPixels = 0;
+    for (let i = 0; i < art.length; i += 4) artworkPixels += art[i];
+    tintedArtwork = artworkPixels >= 0.1 * w * h;
+  }
+  const highlightHeadroom = reference.coloured || tintedArtwork || hasBroadShadow ? 0 : 0.015;
   const scales = new Uint16Array(w * h * 4);
   const masks = new Uint16Array(w * h * 4);
   const { red, blue, brightness } = reference;
@@ -579,8 +587,9 @@ export function prepareClean(image: SkImage): PreparedClean {
       const outH = source.height();
       const amount = Math.max(0, Math.min(2, strength));
       const black = 0.13 + 0.09 * amount;
-      // Light 0.98, Normal 0.97 keeps print 8 to 15% under the paper, Strong 0.86 whitens grey paper.
-      const white = 0.98 - 0.01 * Math.min(amount, 1) - 0.11 * Math.max(0, amount - 1);
+      const aboveNormal = Math.max(0, amount - 1);
+      const white = 0.98 - 0.01 * Math.min(amount, 1) - 0.11 * aboveNormal
+        + highlightHeadroom * (1 - aboveNormal);
       return withDisposables(own => {
         const offscreen = gpu ? Skia.Surface.MakeOffscreen(outW, outH) : null;
         const surface = offscreen ?? Skia.Surface.Make(outW, outH);

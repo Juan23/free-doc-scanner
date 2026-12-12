@@ -1,7 +1,8 @@
 import type { SkImage } from '@shopify/react-native-skia';
 import { Canvas, Image as SkiaImage } from '@shopify/react-native-skia';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Image, PixelRatio, View, type GestureResponderEvent } from 'react-native';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Animated, Image, PixelRatio, StyleSheet, useAnimatedValue, View, type GestureResponderEvent } from 'react-native';
+import { animateTo } from './scannerMotion';
 
 type Point = { x: number; y: number };
 type Box = { width: number; height: number };
@@ -67,12 +68,17 @@ export function InspectionPage(props: {
   original: string;
   comparing: boolean;
   live: SkImage | null;
+  animateTurn: boolean;
   onSavedLoad: () => void;
   lockPager: (locked: boolean) => void;
 }) {
   const { width, height } = props;
   const box = { width, height };
   const [photo, setPhoto] = useState<Box | null>(null);
+  const lastLoaded = useRef<string | null>(null);
+  const opacity = useAnimatedValue(1);
+  const turn = useAnimatedValue(props.animateTurn ? 0 : 1);
+  const rotation = useMemo(() => turn.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] }), [turn]);
   const page = photo ? fitted(box, photo) : box;
   const [position, setPosition] = useState(FIT);
   const latest = useRef(FIT);
@@ -188,19 +194,30 @@ export function InspectionPage(props: {
         ...page,
         transform: [{ translateX: view.x * page.width }, { translateY: view.y * page.height }, { scale: view.scale }],
       }}>
-        <Image
-          key={props.saved}
-          source={{ uri: props.saved }}
-          style={imageBox}
-          resizeMode="contain"
-          resizeMethod="resize"
-          fadeDuration={0}
-          onLoad={(event) => {
-            const { width, height } = event.nativeEvent.source;
-            if (width && height) setPhoto((known) => known ?? { width, height });
-            props.onSavedLoad();
-          }}
-        />
+        <Animated.View style={[StyleSheet.absoluteFill, { opacity, transform: [{ rotate: rotation }] }]}>
+          <Image
+            key={props.saved}
+            source={{ uri: props.saved }}
+            style={imageBox}
+            resizeMode="contain"
+            resizeMethod="resize"
+            fadeDuration={0}
+            onLoad={(event) => {
+              const { width, height } = event.nativeEvent.source;
+              if (width && height) setPhoto((known) => known ?? { width, height });
+              if (props.saved !== lastLoaded.current) {
+                if (props.animateTurn) {
+                  animateTo(turn, 1, 200);
+                } else if (lastLoaded.current && !props.live && !showOriginal) {
+                  opacity.setValue(0.84);
+                  animateTo(opacity, 1, 120);
+                }
+                lastLoaded.current = props.saved;
+              }
+              props.onSavedLoad();
+            }}
+          />
+        </Animated.View>
         {props.live && !showOriginal && (
           <Canvas style={imageBox}>
             <SkiaImage image={props.live} x={0} y={0} width={imageBox.width} height={imageBox.height} fit="contain" />

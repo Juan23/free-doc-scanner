@@ -1,6 +1,6 @@
 import { acceptPage, newDraft, readDraft, draftQueue, finishDraft } from './draft';
 import { cropPage, type Quad } from './crop';
-import { cleanPages } from './clean';
+import { cleanPages, defaultFilter } from './clean';
 import { keepOriginal, listScans } from './scans';
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
@@ -8,7 +8,7 @@ const DIR = '<dir>';
 
 jest.mock('@shopify/react-native-skia', () => ({}));
 jest.mock('./crop', () => ({ cropPage: jest.fn() }));
-jest.mock('./clean', () => ({ defaultFilter: () => ({ kind: 'clean', strength: 1 }), cleanPages: jest.fn() }));
+jest.mock('./clean', () => ({ defaultFilter: jest.fn(), cleanPages: jest.fn() }));
 
 jest.mock('expo-file-system', () => {
   const tick = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -85,6 +85,7 @@ jest.mock('expo-file-system', () => {
 const corners: Quad = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 30 }, { x: 0, y: 30 }];
 beforeEach(() => {
   mockFs.nodes.clear(); mockFs.failMoveAt = 0; mockFs.moves = 0;
+  jest.mocked(defaultFilter).mockReturnValue({ kind: 'clean', strength: 1 });
   jest.mocked(cleanPages).mockReset().mockImplementation(async ([page]) => { await keepOriginal(page); return 0; });
   jest.mocked(cropPage).mockReset().mockImplementation(async (shot, _corners, out) => { mockFs.nodes.set(out, 'crop-' + mockFs.nodes.get(shot)); });
   mockFs.nodes.set('camera', 'photo');
@@ -93,14 +94,17 @@ it('accepts durably before processing and resumes the accepted corners after cac
   const draft = newDraft();
   await acceptPage(draft, 'camera', corners);
   mockFs.nodes.delete('camera');
+  jest.mocked(defaultFilter).mockReturnValue({ kind: 'gray', strength: 1.5 });
   const resumed = readDraft()!;
   expect(resumed.pages[0].corners).toEqual(corners);
   expect(cropPage).not.toHaveBeenCalled();
   await draftQueue(resumed, () => {}).start();
   const scan = await finishDraft(resumed, () => {});
+  expect(cleanPages).toHaveBeenCalledWith(scan.pages, { kind: 'clean', strength: 1 });
   expect(mockFs.nodes.get(scan.pages[0])).toBe('crop-photo');
   expect(mockFs.nodes.get(scan.pages[0].replace('/p1', '/o1'))).toBe('crop-photo');
   expect(readDraft()).toBeNull();
+  expect(newDraft().filter).toEqual({ kind: 'gray', strength: 1.5 });
 });
 it('keeps the previous manifest when acceptance is interrupted', async () => {
   const draft = newDraft();
