@@ -187,9 +187,17 @@ it('asks on Scan and waits for Retry before asking again after a refusal', async
   expect(label('Close camera')).toBeDefined();
 });
 
-it('resumes the existing draft after granting camera access in Settings from Add pages', async () => {
+it('asks again on Scan when Android can prompt after a cached refusal', async () => {
+  jest.mocked(Camera.getCameraPermissionsAsync).mockResolvedValue(blocked);
+  await act(async () => root.render(<App />));
+  await pressText('Scan');
+  expect(label('Close camera')).toBeDefined();
+});
+
+it('resumes the existing draft after choosing Ask every time in Settings from Add pages', async () => {
   jest.mocked(listScans).mockReturnValue([scan]);
   jest.mocked(Camera.getCameraPermissionsAsync).mockResolvedValue(blocked);
+  jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValueOnce(blocked);
   await act(async () => root.render(<App />));
   await press(label('Scan, 1 page'));
   jest.mocked(readDraft).mockReturnValue({ ...draft, added: true, first: 2, pages: [{
@@ -205,10 +213,9 @@ it('resumes the existing draft after granting camera access in Settings from Add
   expect(Linking.openSettings).toHaveBeenCalledTimes(1);
 
   await act(async () => mockAppStateChange?.('background'));
-  jest.mocked(Camera.getCameraPermissionsAsync).mockResolvedValue(granted);
   await act(async () => mockAppStateChange?.('active'));
 
-  expect(Camera.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+  expect(Camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(2);
   expect(label('Close camera')).toBeDefined();
   expect(hasText('Page 3')).toBe(true);
 });
@@ -644,12 +651,12 @@ it('shows a detail-sized strength preview in the same position as the original a
   const transform = () => page().queryAll(node => !!node.props.style?.transform)[0].props.style.transform;
   const inspected = transform();
   expect(inspected).toEqual([{ translateX: 40 }, { translateY: 0 }, { scale: 2 }]);
-  expect(strengthPreview).toHaveBeenCalledWith('p1.jpg', 1024, expect.any(Function), 2048);
   await act(async () => {
     label('Clean-up strength').props.onSlidingStart();
     label('Clean-up strength').props.onValueChange(1.25);
   });
   expect(page().queryAll(node => node.type === 'SkiaImage')).toHaveLength(1);
+  expect(strengthPreview).toHaveBeenCalledWith('p1.jpg', 1024, expect.any(Function), 2048);
   const preview = page().queryAll(node => node.type === 'SkiaImage')[0];
   expect(preview.props.width).toBeGreaterThan(400);
   expect(preview.props.height / preview.props.width).toBeCloseTo(1.5);
@@ -864,4 +871,25 @@ it('keeps grid export available after a late tap from a dismissed editor', async
   await press(label('Save JPEG'));
   expect(saveJpegs).toHaveBeenCalledTimes(1);
   expect(savePdf).not.toHaveBeenCalled();
+});
+
+it('warms the strength preview only for the page where a swipe settles', async () => {
+  jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg', 'p3.jpg'] });
+  jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  jest.useFakeTimers();
+  try {
+    await press(label('Edit page 1'));
+    const pager = () => find(node => node.type === 'FlatList' && node.props.pagingEnabled);
+    await act(async () => pager().props.onScrollBeginDrag());
+    for (const x of [400, 800]) {
+      await act(async () => pager().props.onScroll({ nativeEvent: { contentOffset: { x } } }));
+      await act(async () => jest.advanceTimersByTime(40));
+    }
+    await act(async () => jest.advanceTimersByTime(100));
+    expect(jest.mocked(strengthPreview).mock.calls.map(([uri]) => uri)).toEqual(['p3.jpg']);
+  } finally {
+    jest.useRealTimers();
+  }
 });

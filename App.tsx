@@ -253,11 +253,7 @@ function Root() {
       if (state !== 'active') return;
       subscription.remove();
       settingsReturn.current = null;
-      void guarded(async () => {
-        const { granted, canAskAgain } = await Camera.getCameraPermissionsAsync();
-        if (granted) openCapture(recovery.scan, recovery.resumed);
-        else setCameraRecovery({ ...recovery, canAskAgain });
-      }, 'Scan failed');
+      void scanPages(recovery.scan, recovery.resumed);
     });
     settingsReturn.current = subscription;
     void Linking.openSettings().catch(e => {
@@ -271,15 +267,15 @@ function Root() {
   function scanPages(scan?: Scan, resumed?: Draft) {
     // Neither VisionKit nor Google's scanner can open in manual capture, so both platforms use our camera.
     return guarded(async () => {
-      if (!scan && !resumed) impactFeedback();
+      if (!scan && !resumed && !cameraRecovery) impactFeedback();
       setMessage('');
       if (!resumed) {
         const draft = readDraft();
         if (draft) { offerDraft(draft); return; }
       }
       if (resumed?.finalizing) { setCapture(resumed); return; }
-      let permission = await Camera.getCameraPermissionsAsync();
-      if (!permission.granted && permission.canAskAgain) permission = await Camera.requestCameraPermissionsAsync();
+      // Android can prompt again after a dismissal or Settings change even when Expo cached a refusal.
+      const permission = await Camera.requestCameraPermissionsAsync();
       if (permission.granted) {
         openCapture(scan, resumed);
       } else {
