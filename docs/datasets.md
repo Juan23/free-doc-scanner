@@ -26,3 +26,5 @@ The nine original camera subjects overlap `training-docs/`. The files can have d
 Compared with `2f29a8a`, manual corrections fell from 6 to 4 among 19 complete, normally framed photos. The crop excluded the fabric above CORD validation 009 and recovered both items on 010. The remaining four were CORD test 16 and validation 000, 011 and 012.
 
 Of the other 18 photos, 3 cut off page edges at capture and 11 of 15 wide SmartDoc frames kept the desk. With the same SmartDoc frames reframed around the page using the local frame 85 annotations, all 15 passed the 2% corner check. Keep this separate from scores on the original files.
+
+The background check exits with 10 failures on this set, both before and after the crop change. Nine are wide SmartDoc frames. The other is CORD validation 004, a partial receipt. Compare the flagged filenames as well as the count.
