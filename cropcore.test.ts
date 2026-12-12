@@ -317,6 +317,17 @@ function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: strin
 const smartdocFramed = process.env.SMARTDOC_FRAMED;
 const training = process.env.TRAINING;
 
+(smartdocFramed ? it : it.skip)('keeps the corners of a pale letter on a similar-toned desk', () => {
+  const filename = 'background02_letter002.jpg';
+  const truth = JSON.parse(readFileSync(join(smartdocFramed!, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
+  const image = decode(readFileSync(join(smartdocFramed!, filename)));
+  try {
+    expectCorners(image, findPageCore(image).corners, truth[filename].map(([x, y]) => ({ x, y })));
+  } finally {
+    image.dispose();
+  }
+});
+
 function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, number> = {}) {
   const truth = JSON.parse(readFileSync(join(folder, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
   const files = Object.keys(truth).sort();

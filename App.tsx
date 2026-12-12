@@ -1,4 +1,4 @@
-import { Canvas, Circle, Image as SkiaImage, Path, type SkImage } from '@shopify/react-native-skia';
+import { Canvas, Circle, Group, Image as SkiaImage, Path, type SkImage } from '@shopify/react-native-skia';
 import { Camera, CameraView } from 'expo-camera';
 import { File } from 'expo-file-system';
 import { StatusBar } from 'expo-status-bar';
@@ -34,6 +34,7 @@ import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
 import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { useStrengthPreview } from './useStrengthPreview';
+import { InspectionPage, inspectionDensity } from './InspectionPage';
 
 const NAV_HEIGHT = 44;
 const C = {
@@ -415,7 +416,8 @@ function Detail(props: {
   const [editorIndex, setEditorIndex] = useState<number | null>(props.editFirst ? 0 : null);
   const [automaticEditor, setAutomaticEditor] = useState(props.editFirst);
   const [current, setCurrent] = useState(0);
-  const [holding, setHolding] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const [lockedPage, setLockedPage] = useState<string | null>(null);
   const [pagerHeight, setPagerHeight] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [strengthsOpen, setStrengthsOpen] = useState(false);
@@ -451,6 +453,7 @@ function Detail(props: {
   );
   const turned = previewPage ? (props.turns[previewPage] ?? 0) : 0;
   const previewKey = previewPage ? `${previewPage}#${turned}` : '';
+  const pagerLocked = lockedPage === previewKey;
   const thumbs = previewKey && previews.key === previewKey ? previews.images : null;
   useEffect(() => {
     if (!previewPage || previews.key === previewKey) return;
@@ -470,8 +473,10 @@ function Detail(props: {
   }, [previewPage, previewKey, previews.key]);
   // Runs when the images are replaced and when Detail unmounts.
   useEffect(() => () => disposeNextFrame(Object.values(previews.images ?? {})), [previews]);
-  // Size the source for the viewport so opening controls doesn't invalidate a warm preview.
-  const livePreview = useStrengthPreview(previewPage, (editing ? width : panelPreviewBox.width) * PixelRatio.get(), (height - insets.top - insets.bottom) * PixelRatio.get(), subjectKey, strengthsOpen ? recorded : null);
+  // Keep the preview size stable through zoom and slider layout changes so they can share a warm source.
+  const previewHeight = height - insets.top - insets.bottom;
+  const previewDensity = PixelRatio.get() * (editing ? inspectionDensity(width, previewHeight) : 1);
+  const livePreview = useStrengthPreview(previewPage, (editing ? width : panelPreviewBox.width) * previewDensity, previewHeight * previewDensity, subjectKey, strengthsOpen ? recorded : null);
   // A tapped filter's thumbnail stands in on the Select panel while the picked pages are stored.
   const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
   const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
@@ -516,7 +521,8 @@ function Detail(props: {
   const closeEditor = () => {
     setAutomaticEditor(false);
     setEditorIndex(null);
-    setHolding(false);
+    setLockedPage(null);
+    setComparing(false);
     closeFilterPanel();
   };
   return (
@@ -711,23 +717,33 @@ function Detail(props: {
             <Text style={styles.editorCount} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.5}>
               Page {current + 1} of {scan.pages.length}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Rotate page ${current + 1}`}
-              accessibilityState={{ disabled: busy }}
-              disabled={busy}
-              onPress={() => props.onRotate(scan.pages[current])}
-              style={[styles.navButton, disabled]}>
-              <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Rotate</Text>
-            </Pressable>
+            <View style={styles.navRight}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: comparing }}
+                onPress={() => setComparing((on) => !on)}
+                style={[styles.navButton, comparing && styles.compareOn]}>
+                <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Compare</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Rotate page ${current + 1}`}
+                accessibilityState={{ disabled: busy }}
+                disabled={busy}
+                onPress={() => props.onRotate(scan.pages[current])}
+                style={[styles.navButton, disabled]}>
+                <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Rotate</Text>
+              </Pressable>
+            </View>
           </View>
           <View style={styles.flex}>
-            <FlatList
+            {editing && <FlatList
               style={styles.flex}
               onLayout={(e) => setPagerHeight(e.nativeEvent.layout.height)}
               data={scan.pages}
               horizontal
               pagingEnabled
+              scrollEnabled={!pagerLocked}
               windowSize={3}
               initialNumToRender={1}
               showsHorizontalScrollIndicator={false}
@@ -735,46 +751,43 @@ function Detail(props: {
               initialScrollIndex={editorIndex ?? 0}
               getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
               scrollEventThrottle={16}
-              // The live preview sits over the pager, so it would cover the pages sliding under it.
               onScrollBeginDrag={livePreview.session.swipe}
               // Updated during the slide, not after it: Rotate turns this page and takes taps mid-slide.
               onScroll={(e) => {
+                if (pagerLocked) return;
                 const slid = Math.round(e.nativeEvent.contentOffset.x / width);
                 // A horizontal list is mirrored on right-to-left phones, so page 1 sits at the far end.
                 const page = I18nManager.isRTL ? scan.pages.length - 1 - slid : slid;
-                if (page !== current) {
+                if (scan.pages[page] && page !== current) {
                   setCurrent(page);
                   showStrengths(false);
-                  setHolding(false);
+                  setComparing(false);
                   // Android reads the count's live region itself; iOS needs an explicit announcement.
                   if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(`Page ${page + 1} of ${scan.pages.length}`);
                 }
               }}
-              renderItem={({ item, index }) => (
-                <Pressable
-                  accessibilityRole="image"
-                  accessibilityLabel={`Page ${index + 1} of ${scan.pages.length}`}
-                  accessibilityHint="Hold to show the untouched photo"
-                  onLongPress={() => setHolding(true)}
-                  onPressOut={() => setHolding(false)}
-                  style={{ width, height: pagerHeight }}>
-                  <Image
-                    source={{
-                      uri:
-                        index === current && holding
-                          ? heldPhoto(item) + props.shown(item).slice(item.length)
-                          : props.shown(item),
-                    }}
-                    style={{ width, height: pagerHeight }}
-                    resizeMode="contain"
-                    onLoadEnd={index === current && !holding ? livePreview.session.pageLoaded : undefined}
+              renderItem={({ item, index }) => {
+                const saved = props.shown(item);
+                if (index !== current) {
+                  return <Image source={{ uri: saved }} style={{ width, height: pagerHeight }} resizeMode="contain" resizeMethod="resize" />;
+                }
+                const original = heldPhoto(item);
+                return (
+                  <InspectionPage
+                    key={`${item}#${turned}`}
+                    label={`Page ${index + 1} of ${scan.pages.length}`}
+                    width={width}
+                    height={pagerHeight}
+                    saved={saved}
+                    original={original === item ? saved : turned ? `${original}?v=${turned}` : original}
+                    comparing={comparing}
+                    live={livePreview.image}
+                    onSavedLoad={livePreview.session.pageLoaded}
+                    lockPager={(locked) => setLockedPage(locked ? previewKey : null)}
                   />
-                </Pressable>
-              )}
-            />
-            {livePreview.image && !holding && (
-              <LivePage image={livePreview.image} style={StyleSheet.absoluteFill} width={width} height={pagerHeight} />
-            )}
+                );
+              }}
+            />}
             {/* Over the pager's top edge, so the pager and strip never move. The grid's toast sits behind this Modal. */}
             <View
               style={styles.editorToastSlot}
@@ -785,7 +798,21 @@ function Detail(props: {
             </View>
           </View>
           {editedPage && (
-            <FilterStrip {...stripProps} onFilter={(filter) => livePreview.session.store(filter, (f) => props.onFilterPage(editedPage, f), { keep: 'untilPageLoads' })} />
+            <FilterStrip
+              {...stripProps}
+              onStrengths={(open) => {
+                setComparing(false);
+                showStrengths(open);
+              }}
+              onPreview={(filter) => {
+                setComparing(false);
+                livePreview.preview(filter);
+              }}
+              onFilter={(filter) => {
+                setComparing(false);
+                return livePreview.session.store(filter, (f) => props.onFilterPage(editedPage, f), { keep: 'untilPageLoads' });
+              }}
+            />
           )}
           <View style={styles.editorDone}>
             {recorded && scan.pages.length > 1 && (
@@ -1117,6 +1144,8 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   useEffect(() => { void queue.start(); }, [queue]);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const [working, setWorking] = useState(false);
+  const [shotStage, setShotStage] = useState<'capturing' | 'preparing' | null>(null);
+  const [hasShot, setHasShot] = useState(false);
   const [ready, setReady] = useState(false);
   const [torch, setTorch] = useState(false);
   const [viewfinder, setViewfinder] = useState({ width: 0, height: 0 });
@@ -1137,18 +1166,27 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     }
   }
 
-  const shoot = () =>
-    step(async () => {
-      if (!ready || queue.pending() >= MAX_PENDING_CROPS) return;
-      const picture = await camera.current?.takePictureAsync({ quality: 0.9, shutterSound: false });
-      if (!picture) return;
+  const shoot = () => {
+    const view = camera.current;
+    if (!view || !ready || cameraError || photo || props.draft.finalizing || queue.pending() >= MAX_PENDING_CROPS) return;
+    return step(async () => {
+      setShotStage('capturing');
       try {
-        setPhoto({ uri: picture.uri, ...(await reviewPhoto(picture.uri)) });
-      } catch (e) {
-        deleteQuietly(picture.uri);
-        throw e;
+        const picture = await view.takePictureAsync({ quality: 0.9, shutterSound: false });
+        if (!picture) return;
+        setShotStage('preparing');
+        try {
+          setPhoto({ uri: picture.uri, ...(await reviewPhoto(picture.uri)) });
+          setHasShot(true);
+        } catch (e) {
+          deleteQuietly(picture.uri);
+          throw e;
+        }
+      } finally {
+        setShotStage(null);
       }
     }, 'Could not take photo');
+  };
 
   const retake = (replaceAgain = false) => {
     if (inFlight.current || !photo) return;
@@ -1164,7 +1202,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     try {
       await queue.retry();
       const failed = queue.failed();
-      if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Done to retry.`);
+      if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Finish scan to retry.`);
       const scan = await finishDraft(props.draft, (n, total) => setSaving(`Saving page ${n} of ${total}`));
       props.onEnd(scan);
     } finally {
@@ -1265,7 +1303,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
           disabled={working}
           onPress={() => keep(true)}
           style={[styles.cornersPill, styles.donePill, working && styles.disabled]}>
-          <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Done</Text>
+          <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Finish scan</Text>
         </Pressable>
       </View>
     </View>
@@ -1278,7 +1316,15 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     const timer = setTimeout(() => setCameraError('Camera did not start'), CAMERA_READY_TIMEOUT_MS);
     return () => clearTimeout(timer);
   }, [cameraKey, photoWidth, ready, cameraError, finalizing]);
-  const shutterDisabled = working || !ready || preparing || finalizing;
+  const shutterDisabled = working || !ready || !!cameraError || preparing || finalizing || !!photo;
+  let cameraStatus = '';
+  if (!cameraError && !finalizing) {
+    if (shotStage === 'capturing') cameraStatus = 'Hold still';
+    else if (shotStage === 'preparing') cameraStatus = 'Preparing page…';
+    else if (!ready) cameraStatus = 'Opening camera…';
+    else if (preparing) cameraStatus = 'Preparing pages…';
+    else if (!working) cameraStatus = hasShot || pages.length ? 'Ready' : 'Tap the shutter';
+  }
   const live = (
     <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
@@ -1319,9 +1365,9 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
             <Path path="M 11 1 L 3 12 L 9 12 L 7 21 L 15 9 L 9 9 Z" color={torch ? '#000' : '#fff'} />
           </Canvas>
         </Pressable>
-        <View style={styles.captureHold} pointerEvents="none">
-          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{preparing ? 'Preparing pages…' : 'Hold still'}</Text>
-        </View>
+        {!!cameraStatus && <View style={styles.captureStatus} pointerEvents="none">
+          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{cameraStatus}</Text>
+        </View>}
       </View>
       <View style={[styles.captureBar, { paddingBottom: bottomPad(insets.bottom) }]}>
         <View style={styles.captureSlot}>
@@ -1340,8 +1386,8 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
           accessibilityState={{ disabled: shutterDisabled }}
           disabled={shutterDisabled}
           onPress={shoot}
-          style={[styles.shutter, !ready && styles.disabled]}>
-          {working ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
+          style={[styles.shutter, shutterDisabled && styles.disabled]}>
+          {shotStage || preparing ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
         </Pressable>
         <View style={[styles.captureSlot, styles.captureSlotEnd]}>
           {!!last && (
@@ -1351,7 +1397,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
               disabled={working}
               onPress={() => step(finish, 'Could not save pages')}
               style={[styles.donePillCam, working && styles.disabled]}>
-              <Text style={styles.pillText} maxFontSizeMultiplier={1.5}>Done</Text>
+              <Text style={styles.finishScanText} maxFontSizeMultiplier={1.5}>Finish scan</Text>
             </Pressable>
           )}
         </View>
@@ -1398,6 +1444,7 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
   // Touches use page coordinates: locationX/Y is relative to whichever child view the finger lands on.
   const view = useRef<React.ComponentRef<typeof View>>(null);
   const [box, setBox] = useState({ width: 0, height: 0, pageX: 0, pageY: 0 });
+  const [dragPoint, setDragPoint] = useState<{ corner: number; finger: Point } | null>(null);
   const { photo } = props;
   // Keeps edge handles whole on screen and, with the editor's 20 margin, 48 from the sides, out of Android's swipe-back zone, which would take the drag.
   const sideMargin = 28;
@@ -1413,22 +1460,63 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
   const drag = useRef<{ corner: number; startOnScreen: Point; startInPhoto: Point } | null>(null);
   const onGrant = (e: GestureResponderEvent) => {
     const { pageX, pageY } = e.nativeEvent;
-    const distances = onScreen.map((p) => Math.hypot(p.x - (pageX - box.pageX), p.y - (pageY - box.pageY)));
+    const finger = { x: pageX - box.pageX, y: pageY - box.pageY };
+    const distances = onScreen.map((p) => Math.hypot(p.x - finger.x, p.y - finger.y));
     const corner = distances.indexOf(Math.min(...distances));
-    drag.current = distances[corner] < 60 ? { corner, startOnScreen: { x: pageX, y: pageY }, startInPhoto: photo.corners[corner] } : null;
+    if (scale <= 0 || distances[corner] >= 60) return;
+    drag.current = { corner, startOnScreen: { x: pageX, y: pageY }, startInPhoto: photo.corners[corner] };
+    setDragPoint({ corner, finger });
   };
   const onMove = (e: GestureResponderEvent) => {
     const d = drag.current;
-    if (!d) return;
+    if (!d || scale <= 0) return;
+    const { pageX, pageY } = e.nativeEvent;
+    setDragPoint({ corner: d.corner, finger: { x: pageX - box.pageX, y: pageY - box.pageY } });
     const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
     const corners = [...photo.corners] as Quad;
     corners[d.corner] = {
-      x: clamp(d.startInPhoto.x + (e.nativeEvent.pageX - d.startOnScreen.x) / scale, photo.width),
-      y: clamp(d.startInPhoto.y + (e.nativeEvent.pageY - d.startOnScreen.y) / scale, photo.height),
+      x: clamp(d.startInPhoto.x + (pageX - d.startOnScreen.x) / scale, photo.width),
+      y: clamp(d.startInPhoto.y + (pageY - d.startOnScreen.y) / scale, photo.height),
     };
     // A corner dragged past another would cut out a mirrored or twisted page.
     if (isConvex(corners)) props.onChange(corners);
   };
+  const endDrag = () => {
+    drag.current = null;
+    setDragPoint(null);
+  };
+
+  let loupe = null;
+  const inset = 4;
+  const fingerGap = 28;
+  // Leave room above or below the finger even in a short view.
+  const diameter = Math.min(108, box.width - 2 * inset, box.height / 2 - fingerGap - inset);
+  if (dragPoint && diameter > 0) {
+    const { finger, corner } = dragPoint;
+    const radius = diameter / 2;
+    const min = inset + radius;
+    const x = Math.min(box.width - min, Math.max(min, finger.x));
+    const offset = radius + fingerGap;
+    const preferredY = finger.y - offset >= min ? finger.y - offset : finger.y + offset;
+    const y = Math.min(box.height - min, Math.max(min, preferredY));
+    const clip = { rect: { x: x - radius, y: y - radius, width: diameter, height: diameter }, rx: radius, ry: radius };
+    const detailScale = 3 * scale;
+    const point = photo.corners[corner];
+    const arm = Math.min(12, radius / 2);
+    const crosshair = `M ${x - arm} ${y} H ${x + arm} M ${x} ${y - arm} V ${y + arm}`;
+    loupe = (
+      <>
+        <Group clip={clip}>
+          <Circle cx={x} cy={y} r={radius} color="#17181B" />
+          <SkiaImage image={photo.image} fit="fill" x={x - point.x * detailScale} y={y - point.y * detailScale}
+            width={photo.width * detailScale} height={photo.height * detailScale} />
+          <Path path={crosshair} style="stroke" strokeWidth={3} color="#000" />
+          <Path path={crosshair} style="stroke" strokeWidth={1} color="#fff" />
+        </Group>
+        <Circle cx={x} cy={y} r={radius} style="stroke" strokeWidth={2} color="#fff" />
+      </>
+    );
+  }
 
   const outline = `M ${onScreen.map((p) => `${p.x} ${p.y}`).join(' L ')} Z`;
   return (
@@ -1442,23 +1530,20 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
       onResponderTerminationRequest={() => false}
       onResponderGrant={onGrant}
       onResponderMove={onMove}
-      onResponderRelease={() => (drag.current = null)}>
+      onResponderRelease={endDrag}
+      onResponderTerminate={endDrag}>
       {scale > 0 && (
-        <>
-          <Image
-            source={{ uri: photo.uri }}
-            style={{ position: 'absolute', left, top, width: photo.width * scale, height: photo.height * scale }}
-          />
-          <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-            <Path path={outline} color="rgba(76,125,255,0.14)" />
-            <Path path={outline} style="stroke" strokeWidth={2.5} color="#6E97FF" />
-            {onScreen.map((p, i) => (
-              <Circle key={i} cx={p.x} cy={p.y} r={12} color="#fff">
-                <Circle cx={p.x} cy={p.y} r={12} style="stroke" strokeWidth={3} color={C.accent} />
-              </Circle>
-            ))}
-          </Canvas>
-        </>
+        <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+          <SkiaImage image={photo.image} fit="fill" x={left} y={top} width={photo.width * scale} height={photo.height * scale} />
+          <Path path={outline} color="rgba(76,125,255,0.14)" />
+          <Path path={outline} style="stroke" strokeWidth={2.5} color="#6E97FF" />
+          {onScreen.map((p, i) => (
+            <Circle key={i} cx={p.x} cy={p.y} r={12} color="#fff">
+              <Circle cx={p.x} cy={p.y} r={12} style="stroke" strokeWidth={3} color={C.accent} />
+            </Circle>
+          ))}
+          {loupe}
+        </Canvas>
       )}
     </View>
   );
@@ -1681,6 +1766,7 @@ const styles = StyleSheet.create({
   editor: { flex: 1, backgroundColor: C.text },
   editorCount: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: '#fff' },
   editorAction: { fontSize: 16, fontWeight: '500', color: '#fff' },
+  compareOn: { backgroundColor: '#383D47', borderRadius: 12 },
   strip: { paddingTop: 12, gap: 12 },
   strengths: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 10, backgroundColor: '#22252B', borderRadius: 12, height: 44, paddingHorizontal: 14 },
   strengthText: { fontSize: 15, color: '#C9CDD4' },
@@ -1853,7 +1939,7 @@ const styles = StyleSheet.create({
   sheetCancelText: { fontSize: 16, fontWeight: '600', color: C.text },
   capture: { flex: 1, backgroundColor: '#000' },
   captureTop: { position: 'absolute', left: 0, right: 0, height: 44, alignItems: 'center', justifyContent: 'center' },
-  captureHold: { position: 'absolute', left: 0, right: 0, bottom: 20, alignItems: 'center' },
+  captureStatus: { position: 'absolute', left: 0, right: 0, bottom: 20, alignItems: 'center' },
   captureChip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.5)', fontSize: 13, color: '#fff' },
   closeButton: { position: 'absolute', left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   torchButton: { left: undefined, right: 16 },
@@ -1861,14 +1947,15 @@ const styles = StyleSheet.create({
   torchIcon: { width: 18, height: 22 },
   viewfinder: { alignItems: 'center', justifyContent: 'center' },
   closeBar: { position: 'absolute', width: 18, height: 2, borderRadius: 1, backgroundColor: '#fff' },
-  captureBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 28, paddingTop: 16, backgroundColor: '#000' },
-  captureSlot: { width: 96 },
+  captureBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 16, backgroundColor: '#000' },
+  captureSlot: { flex: 1 },
   captureSlotEnd: { alignItems: 'flex-end' },
   camThumbBox: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
   camThumb: { width: 42, height: 56, borderRadius: 4 },
   thumbBadge: { position: 'absolute', top: -6, right: -4, minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 5, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   thumbBadgeText: { fontSize: 12, fontWeight: '700', color: '#fff' },
-  donePillCam: { height: 48, minWidth: 80, borderRadius: 24, paddingHorizontal: 18, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  donePillCam: { minHeight: 48, maxWidth: '100%', borderRadius: 24, paddingHorizontal: 10, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  finishScanText: { fontSize: 15, fontWeight: '600', color: '#fff', textAlign: 'center' },
   pillText: { fontSize: 16, fontWeight: '600', color: '#fff' },
   cornersPillText: { fontSize: 17, fontWeight: '600', color: '#fff' },
   corners: { ...StyleSheet.absoluteFill, backgroundColor: '#0E0F12' },

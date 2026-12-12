@@ -183,9 +183,9 @@ export async function finishDraft(draft: Draft, progress: (n: number, total: num
     pageFailure('save', failedCopies),
     pageFailure('filter', failedFilters),
   ].filter(Boolean);
-  if (errors.length) throw new Error(`${errors.join(' ')} Tap Done to retry.`);
+  if (errors.length) throw new Error(`${errors.join(' ')} Tap Finish scan to retry.`);
   const scan = listScans().find(s => s.id === draft.scanId);
-  if (!scan) throw new Error('Could not read saved scan. Tap Done to retry.');
+  if (!scan) throw new Error('Could not read saved scan. Tap Finish scan to retry.');
   discardDraft();
   return scan;
 }
