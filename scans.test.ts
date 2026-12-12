@@ -30,7 +30,6 @@ jest.mock('expo-file-system', () => {
     }
   }
   class File extends Node {
-    textSync() { return mockFs.nodes.get(this.uri)!; }
     writeSync(text: string) { mockFs.nodes.set(this.uri, text); }
     async bytes() {
       mockFs.reads++;
