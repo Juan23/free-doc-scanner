@@ -1,8 +1,8 @@
 /// <reference types="jest" />
-import { copyPage, deleteScan, heldPhoto, keepOriginal, listScans, scanName } from './scans';
+import { copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScans, renameScan, nextPageNumber, scanName } from './scans';
 
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
-const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
+const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRename: false, reads: 0 };
 const DIR = '<dir>';
 
 jest.mock('@shopify/react-native-skia', () => ({}));
@@ -30,6 +30,7 @@ jest.mock('expo-file-system', () => {
     }
   }
   class File extends Node {
+    writeSync(text: string) { mockFs.nodes.set(this.uri, text); }
     async bytes() {
       mockFs.reads++;
       const text = mockFs.nodes.get(this.uri);
@@ -38,7 +39,16 @@ jest.mock('expo-file-system', () => {
       for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
       return bytes;
     }
-    async write(bytes: Uint8Array) {
+    textSync() {
+      const text = mockFs.nodes.get(this.uri);
+      if (text === undefined) throw new Error('not found');
+      return text;
+    }
+    async write(bytes: Uint8Array | string) {
+      if (typeof bytes === 'string') {
+        mockFs.nodes.set(this.uri, bytes);
+        return;
+      }
       let text = '';
       for (const b of bytes) text += String.fromCharCode(b);
       mockFs.nodes.set(this.uri, text);
@@ -57,6 +67,7 @@ jest.mock('expo-file-system', () => {
       mockFs.nodes.delete(this.uri);
     }
     rename(name: string) {
+      if (mockFs.failRename) throw new Error('rename failed');
       const to = this.uri.replace(/[^/]+$/, name);
       mockFs.nodes.set(to, mockFs.nodes.get(this.uri)!);
       mockFs.nodes.delete(this.uri);
@@ -89,6 +100,7 @@ beforeEach(() => {
   mockFs.failMoveAt = 0;
   mockFs.moves = 0;
   mockFs.failDelete = false;
+  mockFs.failRename = false;
   mockFs.reads = 0;
   jest.spyOn(Date, 'now').mockReturnValue(1000);
 });
@@ -103,6 +115,34 @@ it('listScans returns newest first and names each scan from its id', () => {
   ]);
 });
 
+it('reopens a renamed scan under the same identity with its original and pages intact', async () => {
+  putScan('100', ['p1.jpg', 'o1.jpg', 'p2.jpg']);
+  const [before] = listScans();
+  await renameScan(before, '  Tax receipts  ');
+
+  expect(listScans()).toEqual([{ ...before, name: 'Tax receipts' }]);
+  expect(mockFs.nodes.get(heldPhoto(before.pages[0]))).toBe('img-o1.jpg');
+  expect(before.pages.map(page => mockFs.nodes.get(page))).toEqual(['img-p1.jpg', 'img-p2.jpg']);
+});
+
+it('keeps the previous name when publishing a rename fails, then accepts a blank reset', async () => {
+  putScan('100', ['p1.jpg']);
+  const [before] = listScans();
+  mockFs.failMoveAt = 1;
+  await expect(renameScan(before, 'Unpublished')).rejects.toThrow('move failed');
+  expect(listScans()).toEqual([before]);
+
+  const longName = '📄'.repeat(100);
+  await renameScan(before, longName);
+  const [renamed] = listScans();
+  expect(renamed.name).toBe('📄'.repeat(28));
+  mockFs.failMoveAt = mockFs.moves + 2;
+  await expect(renameScan(renamed, 'Still unpublished')).rejects.toThrow('move failed');
+  expect(listScans()).toEqual([renamed]);
+  await renameScan(renamed, '   ');
+  expect(listScans()).toEqual([before]);
+});
+
 it('listScans orders pages numerically and skips empty or non-numeric folders', () => {
   putScan('5', ['p10.jpg', 'p2.jpg', 'p1.jpg']);
   putScan('6');
@@ -115,6 +155,34 @@ it('listScans orders pages numerically and skips empty or non-numeric folders', 
       pages: [`${ROOT}/5/p1.jpg`, `${ROOT}/5/p2.jpg`, `${ROOT}/5/p10.jpg`],
     },
   ]);
+});
+
+it('keeps the edited order and page identities on reload, even when deleted files survive', () => {
+  putScan('5', ['p1.jpg', 'o1.jpg', 'f1.json', 'p2.jpg', 'p3.jpg', 'o3.jpg', 'f3.json']);
+  const [first, second, third] = listScans()[0].pages;
+  editScanPage('5', third, 'earlier');
+  expect(listScans()[0].pages).toEqual([first, third, second]);
+  mockFs.failDelete = true;
+  expect(editScanPage('5', first, 'delete').pages).toEqual([third, second]);
+  expect(listScans()[0].pages).toEqual([third, second]);
+  expect(heldPhoto(third)).toBe(`${ROOT}/5/o3.jpg`);
+  expect(mockFs.nodes.get(`${ROOT}/5/f3.json`)).toBe('img-f3.json');
+  mockFs.failDelete = false;
+  expect(listScans()[0].pages).toEqual([third, second]);
+  expect(['p1.jpg', 'o1.jpg', 'f1.json'].filter(name => mockFs.nodes.has(`${ROOT}/5/${name}`))).toEqual([]);
+});
+
+it('keeps the previous order and source files when publishing a deletion fails', () => {
+  putScan('5', ['p1.jpg', 'p2.jpg', 'o2.jpg', 'f2.json']);
+  const [first, second] = listScans()[0].pages;
+  editScanPage('5', second, 'earlier');
+  mockFs.failRename = true;
+  expect(() => editScanPage('5', second, 'delete')).toThrow('rename failed');
+  expect(listScans()[0].pages).toEqual([second, first]);
+  expect(heldPhoto(second)).toBe(`${ROOT}/5/o2.jpg`);
+  mockFs.failRename = false;
+  expect(editScanPage('5', second, 'delete').pages).toEqual([first]);
+  expect(nextPageNumber('5')).toBe(3);
 });
 
 it('listScans puts back a page killed mid-replace and drops replacements cut short', () => {

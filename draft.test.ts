@@ -1,7 +1,7 @@
 import { acceptPage, newDraft, readDraft, draftQueue, finishDraft } from './draft';
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter } from './clean';
-import { keepOriginal, listScans } from './scans';
+import { editScanPage, keepOriginal, listScans } from './scans';
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
 const DIR = '<dir>';
@@ -42,6 +42,7 @@ jest.mock('expo-file-system', () => {
       return bytes;
     }
     textSync() { return mockFs.nodes.get(this.uri)!; }
+    writeSync(text: string) { mockFs.nodes.set(this.uri, text); }
     async write(bytes: Uint8Array | string) {
       if (typeof bytes === 'string') { mockFs.nodes.set(this.uri, bytes); return; }
       let text = '';
@@ -142,7 +143,7 @@ it('saves later additions after a filter failure and retries at the same page nu
   await acceptPage(draft, 'camera', corners);
   await draftQueue(draft, () => {}).start();
   jest.mocked(cleanPages).mockResolvedValueOnce(1);
-  await expect(finishDraft(draft, () => {})).rejects.toThrow('Could not filter page 4');
+  await expect(finishDraft(draft, () => {})).rejects.toThrow('Could not filter page 2');
   expect(listScans()[0].pages.map(p => p.split('/').pop())).toEqual(['p3.jpg', 'p4.jpg', 'p5.jpg']);
   expect(mockFs.nodes.get('file:///doc/scans/100/o5.jpg')).toBe('crop-photo');
   expect(readDraft()!.finalizing).toBe(true);
@@ -183,27 +184,31 @@ it('resumes a new scan after publishing its first page was interrupted', async (
   expect(mockFs.nodes.get(scan.pages[0].replace('/p1', '/o1'))).toBe('crop-photo');
 });
 
-it('resumes two additions after only the first reaches a two-page scan, with p1–p4 exactly once in order', async () => {
+it('resumes Add pages in capture order after a reorder, deletion and partial publication', async () => {
   const root = 'file:///doc/scans';
   mockFs.nodes.set(root, DIR);
   mockFs.nodes.set(`${root}/100`, DIR);
-  for (const n of [1, 2]) {
+  for (const n of [1, 2, 3]) {
     mockFs.nodes.set(`${root}/100/p${n}.jpg`, `existing-${n}`);
     mockFs.nodes.set(`${root}/100/o${n}.jpg`, `untouched-${n}`);
   }
+  const [first, second, third] = listScans()[0].pages;
+  editScanPage('100', second, 'earlier');
+  editScanPage('100', third, 'delete');
+  expect(listScans()[0].pages).toEqual([second, first]);
   const draft = newDraft(listScans()[0]);
   for (const name of ['third', 'fourth']) {
     mockFs.nodes.set('camera', name);
     await acceptPage(draft, 'camera', corners);
   }
   await draftQueue(draft, () => {}).start();
-  // The manifest, p3 and o3 succeed. Publication of p4 is interrupted.
-  mockFs.failMoveAt = mockFs.moves + 4;
-  await expect(finishDraft(draft, () => {})).rejects.toThrow('page 4');
-  expect(listScans()[0].pages.map(p => p.split('/').pop())).toEqual(['p1.jpg', 'p2.jpg', 'p3.jpg']);
+  // The manifest succeeds, then the first copy is interrupted.
+  mockFs.failMoveAt = mockFs.moves + 2;
+  await expect(finishDraft(draft, () => {})).rejects.toThrow('Could not save page 3.');
+  expect(listScans()[0].pages.map(p => p.split('/').pop())).toEqual(['p2.jpg', 'p1.jpg', 'p5.jpg']);
   const scan = await finishDraft(readDraft()!, () => {});
-  expect(scan.pages.map(p => p.split('/').pop())).toEqual(['p1.jpg', 'p2.jpg', 'p3.jpg', 'p4.jpg']);
-  expect(scan.pages.map(p => mockFs.nodes.get(p))).toEqual(['existing-1', 'existing-2', 'crop-third', 'crop-fourth']);
+  expect(scan.pages.map(p => p.split('/').pop())).toEqual(['p2.jpg', 'p1.jpg', 'p4.jpg', 'p5.jpg']);
+  expect(scan.pages.map(p => mockFs.nodes.get(p))).toEqual(['existing-2', 'existing-1', 'crop-third', 'crop-fourth']);
   expect(mockFs.nodes.get(`${root}/100/o1.jpg`)).toBe('untouched-1');
   expect(mockFs.nodes.get(`${root}/100/o2.jpg`)).toBe('untouched-2');
 });

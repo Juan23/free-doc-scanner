@@ -4,7 +4,7 @@ import { cleanPages, defaultFilter, type Filter } from './clean';
 import { copyNewPage, nextPageNumber, nextScanId, scanFolder, toScan, type Scan } from './scans';
 
 export type DraftPage = { shot: string; corners: Quad; output: string };
-export type Draft = { revision: number; scanId: string; first: number; added: boolean; pages: DraftPage[]; filter: Filter; finalizing?: boolean };
+export type Draft = { revision: number; scanId: string; first: number; firstPosition?: number; added: boolean; pages: DraftPage[]; filter: Filter; finalizing?: boolean };
 type ReviewedPhoto = { crop: (corners: Quad, dest: string) => Promise<void>; dispose: () => void };
 
 const folder = () => new Directory(Paths.document, 'capture-draft');
@@ -60,11 +60,15 @@ export function newDraft(scan?: Scan): Draft {
     revision: 0,
     scanId: scan?.id ?? nextScanId(),
     first: scan ? nextPageNumber(scan.id) : 1,
+    firstPosition: (scan?.pages.length ?? 0) + 1,
     added: !!scan,
     pages: [],
     filter: defaultFilter(),
   };
 }
+
+// Older draft manifests used the reserved filename number for the capture label.
+export const draftPagePosition = (draft: Draft, index: number) => (draft.firstPosition ?? draft.first) + index;
 
 export async function acceptPage(draft: Draft, uri: string, corners: Quad, replace?: number): Promise<DraftPage> {
   if (draft.finalizing) throw new Error('Finish saving this draft before changing pages.');
@@ -145,7 +149,7 @@ export function draftQueue(draft: Draft, changed: () => void) {
       failed.clear();
       return start();
     },
-    failed: () => draft.pages.flatMap((page, i) => failed.has(page) ? [draft.first + i] : []),
+    failed: () => draft.pages.flatMap((page, i) => failed.has(page) ? [draftPagePosition(draft, i)] : []),
   };
 }
 
@@ -169,15 +173,15 @@ export async function finishDraft(draft: Draft, progress: (n: number, total: num
   const failedFilters: number[] = [];
   for (const [i, page] of draft.pages.entries()) {
     progress(i + 1, draft.pages.length);
-    const number = draft.first + i;
-    const dest = new File(dir, `p${number}.jpg`);
+    const position = draftPagePosition(draft, i);
+    const dest = new File(dir, `p${draft.first + i}.jpg`);
     try {
       if (!dest.exists) await copyNewPage(page.output, dest.uri);
     } catch {
-      failedCopies.push(number);
+      failedCopies.push(position);
       continue;
     }
-    if (await cleanPages([dest.uri], draft.filter)) failedFilters.push(number);
+    if (await cleanPages([dest.uri], draft.filter)) failedFilters.push(position);
   }
   const errors = [
     pageFailure('save', failedCopies),

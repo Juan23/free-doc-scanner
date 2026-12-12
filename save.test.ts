@@ -291,6 +291,24 @@ it('on iOS picks "(2)" when <name>.pdf is taken', async () => {
   expect(mockFs.finished.has('file:///picked/Scan X (2).pdf')).toBe(true);
 });
 
+it('exports a renamed scan as safe PDF and JPEG filenames and keeps the first PDF on a collision', async () => {
+  pickFolder();
+  (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
+  const first = 'file:///first/p1.jpg';
+  const second = 'file:///second/p1.jpg';
+  mockFs.written.set(first, new Uint8Array([11, 22, 33]));
+  mockFs.written.set(second, new Uint8Array([44, 55, 66]));
+
+  await savePdf([first], 'Tax/2026');
+  await savePdf([second], 'Tax-2026');
+  expect(mockFs.created.map(({ name }) => name)).toEqual(['Tax-2026.pdf', 'Tax-2026 (2).pdf']);
+  expect(Buffer.from(mockFs.written.get('file:///picked/Tax-2026.pdf')!).includes(Buffer.from([11, 22, 33]))).toBe(true);
+  expect(Buffer.from(mockFs.written.get('file:///picked/Tax-2026 (2).pdf')!).includes(Buffer.from([44, 55, 66]))).toBe(true);
+
+  await saveJpegs([first], 'Tax/2026');
+  expect(Asset.create).toHaveBeenCalledWith('file:///cache/DocumentScanner/Tax-2026 p1.jpg');
+});
+
 it('on iOS keeps a subfolder named <name>.pdf and saves as "(2)"', async () => {
   pickFolder();
   mockFs.dirs.add('file:///picked/Scan X.pdf');
@@ -353,6 +371,14 @@ it('on iOS saves pages in order as p1..pN, each after its copy finished', async 
   ]);
 });
 
+it('keeps punctuation in a renamed Android JPEG while passing a valid image URL to Gallery', async () => {
+  Platform.OS = 'android';
+  (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
+  mockFs.written.set('file:///p1.jpg', new Uint8Array([1]));
+  await saveJpegs(['file:///p1.jpg'], 'Travel & meals');
+  expect(Album.create).toHaveBeenCalledWith('Free Doc Scanner', ['file:///cache/DocumentScanner/Travel%20%26%20meals%20p1.jpg']);
+});
+
 it('on Android puts all pages in one album, in order, after the copies finished', async () => {
   Platform.OS = 'android';
   (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
@@ -366,8 +392,8 @@ it('on Android puts all pages in one album, in order, after the copies finished'
   const writing = new Promise<void>(resolve => { startedWrite = resolve; });
   const report = jest.fn();
   (Album.create as jest.Mock).mockImplementation(async (_name: string, uris: string[]) => {
-    finishedAtCreate.push(...uris.map((u) => mockFs.finished.has(u)));
-    contents.push(...uris.map((u) => mockFs.written.get(u)));
+    finishedAtCreate.push(...uris.map((u) => mockFs.finished.has(decodeURI(u))));
+    contents.push(...uris.map((u) => mockFs.written.get(decodeURI(u))));
     startedWrite();
     await pendingWrite;
   });
@@ -379,21 +405,26 @@ it('on Android puts all pages in one album, in order, after the copies finished'
   expect(report.mock.calls).toEqual([
     ['Preparing JPEG 1 of 2'], ['Preparing JPEG 2 of 2'], ['Saving JPEG 1 of 2'], ['Saving JPEG 2 of 2'],
   ]);
-  expect(Album.create).toHaveBeenNthCalledWith(1, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan X p1.jpg']);
-  expect(Album.create).toHaveBeenNthCalledWith(2, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan X p2.jpg']);
+  expect(Album.create).toHaveBeenNthCalledWith(1, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan%20X%20p1.jpg']);
+  expect(Album.create).toHaveBeenNthCalledWith(2, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan%20X%20p2.jpg']);
   expect(contents).toEqual([new Uint8Array([1]), new Uint8Array([2])]);
   expect(finishedAtCreate).toEqual([true, true]);
   expect(Asset.create).not.toHaveBeenCalled();
 });
 
-it('names each saved page from its own file name, not its place among the picks', async () => {
+it('names selected JPEGs by their displayed positions and saves them in the edited order', async () => {
   (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
-  mockFs.written.set('file:///scan/p1.jpg', new Uint8Array([1]));
-  mockFs.written.set('file:///scan/p3.jpg', new Uint8Array([3]));
-  expect(await saveJpegs(['file:///scan/p1.jpg', 'file:///scan/p3.jpg'], 'Scan X')).toBe('saved');
-  expect((Asset.create as jest.Mock).mock.calls.map((c) => c[0])).toEqual([
-    'file:///cache/DocumentScanner/Scan X p1.jpg',
-    'file:///cache/DocumentScanner/Scan X p3.jpg',
+  const [first, middle, last] = ['file:///scan/p3.jpg', 'file:///scan/p2.jpg', 'file:///scan/p1.jpg'];
+  mockFs.written.set(first, new Uint8Array([3]));
+  mockFs.written.set(last, new Uint8Array([1]));
+  const published: [string, Uint8Array | undefined][] = [];
+  (Asset.create as jest.Mock).mockImplementation(async (uri: string) => {
+    published.push([uri, mockFs.written.get(uri)]);
+  });
+  expect(await saveJpegs(['file:///scan/p3.jpg', 'file:///scan/p1.jpg'], 'Scan X', undefined, [first, middle, last])).toBe('saved');
+  expect(published).toEqual([
+    ['file:///cache/DocumentScanner/Scan X p1.jpg', new Uint8Array([3])],
+    ['file:///cache/DocumentScanner/Scan X p3.jpg', new Uint8Array([1])],
   ]);
 });
 

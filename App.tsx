@@ -1,4 +1,5 @@
 import { Canvas, Circle, Group, Image as SkiaImage, Path, type SkImage } from '@shopify/react-native-skia';
+import { requireOptionalNativeModule } from 'expo';
 import { Camera, CameraView } from 'expo-camera';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
@@ -23,6 +24,7 @@ import {
   type StyleProp,
   StyleSheet,
   Text,
+  TextInput,
   useAnimatedValue,
   useWindowDimensions,
   type ViewStyle,
@@ -33,14 +35,15 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { cleanPages, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
 import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
-import { deleteScan, heldPhoto, listScans, type Scan } from './scans';
+import { deleteScan, editScanPage, heldPhoto, listScans, MAX_SCAN_NAME_LENGTH, renameScan, type PageEdit, type Scan } from './scans';
 import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
-import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
+import { acceptPage, discardDraft, draftPagePosition, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { useStrengthPreview } from './useStrengthPreview';
 import { InspectionPage, inspectionDensity } from './InspectionPage';
 import { animateTo, MotionButton } from './scannerMotion';
 
+const exportSound = requireOptionalNativeModule<{ play(): Promise<void> }>('ExportSound');
 const NAV_HEIGHT = 44;
 const C = {
   text: '#15171C',
@@ -142,11 +145,14 @@ export default function App() {
 function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
+  const [managing, setManaging] = useState(false);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   // Detail reads this only when it mounts.
   const [editFirst, setEditFirst] = useState(false);
   const [busy, setBusy] = useState(false);
   const progress = useDelayedProgress();
   const [message, setMessage] = useState('');
+  const [exportSoundEnabled, setExportSoundEnabled] = useState(false);
   const [capture, setCapture] = useState<Draft | null>(null);
   const [cameraRecovery, setCameraRecovery] = useState<{ scan?: Scan; resumed?: Draft; canAskAgain: boolean } | null>(null);
   // Pages picked in Select mode, or null outside it.
@@ -186,12 +192,14 @@ function Root() {
       if (inFlight.current) return true;
       if (cameraRecovery) { cancelCameraRecovery(); return true; }
       if (!open) return false;
-      if (picked) setPicked(null);
+      if (managing) setManaging(false);
+      else if (nameDraft !== null) setNameDraft(null);
+      else if (picked) setPicked(null);
       else setOpen(null);
       return true;
     });
     return () => sub.remove();
-  }, [cameraRecovery, cancelCameraRecovery, open, picked]);
+  }, [cameraRecovery, cancelCameraRecovery, managing, nameDraft, open, picked]);
 
   const showToast = useCallback((text: string) => {
     setMessage(text);
@@ -287,7 +295,8 @@ function Root() {
   }
   const scanNew = () => scanPages();
   const addToOpen = () => open && scanPages(open);
-  const endCapture = (scan?: Scan) => {
+  const endCapture = (scan?: Scan, sound = false) => {
+    setExportSoundEnabled(sound);
     setEditFirst(!!scan && !capture?.added && scan.pages.length === 1);
     setCapture(null);
     if (!scan) {
@@ -335,6 +344,13 @@ function Root() {
 
   const shown = (page: string) => (edits[page] ? `${page}?v=${edits[page]}` : page);
 
+  function confirmExport(message: string, gallery?: string) {
+    notify(true);
+    if (gallery) Alert.alert(message, gallery);
+    else showToast(message);
+    if (exportSoundEnabled) void exportSound?.play().catch(() => {});
+  }
+
   function save(kind: ExportKind, dismiss?: () => Promise<void>) {
     if (!open) return;
     const scan = open;
@@ -344,15 +360,13 @@ function Root() {
       if (dismiss) await dismiss();
       if (kind === 'pdf') {
         if ((await savePdf(pages, scan.name, progress.report)) === 'saved') {
-          notify(true);
-          showToast('PDF saved');
+          confirmExport('PDF saved');
         }
         return;
       }
-      const result = await saveJpegs(pages, scan.name, progress.report);
+      const result = await saveJpegs(pages, scan.name, progress.report, scan.pages);
       if (result === 'saved') {
-        notify(true);
-        showToast('JPEGs saved to Photos');
+        confirmExport('JPEGs saved to Photos');
       } else if (result === 'denied') {
         askForSettings('Photo access needed', 'Allow photo access in Settings to save JPEGs.');
       } else {
@@ -360,7 +374,7 @@ function Root() {
           ? `Check Gallery for these files:\n${result.checkGallery.join('\n')}`
           : '';
         if (!result.remaining.length) {
-          Alert.alert('JPEGs saved', gallery);
+          confirmExport('JPEGs saved', gallery);
           return;
         }
         setPicked(result.remaining);
@@ -371,20 +385,65 @@ function Root() {
     }, 'Could not save');
   }
 
-  function confirmDelete() {
+  function saveName() {
+    if (!open || nameDraft === null) return;
+    const scan = open;
+    guarded(async () => {
+      if (nameDraft.trim() !== scan.name) {
+        const name = await renameScan(scan, nameDraft);
+        const renamed = { ...scan, name };
+        setOpen(renamed);
+        setScans(previous => previous.map(item => item.id === scan.id ? renamed : item));
+      }
+      setNameDraft(null);
+    }, 'Could not rename');
+  }
+
+  function resolvePageDraft(scan: Scan) {
+    const draft = readDraft();
+    // A resumed save still writes to its reserved page URIs.
+    if (draft?.scanId !== scan.id) return false;
+    setManaging(false);
+    offerDraft(draft);
+    return true;
+  }
+
+  function changePage(uri: string, edit: PageEdit) {
+    if (!open || inFlight.current) return;
+    const scan = open;
+    const apply = () => guarded(async () => {
+      if (resolvePageDraft(scan)) return;
+      const updated = editScanPage(scan.id, uri, edit);
+      setOpen(updated);
+      setScans(previous => previous.map(item => item.id === scan.id ? updated : item));
+      if (edit === 'delete') setPicked(previous => previous?.filter(page => page !== uri) ?? null);
+    }, edit === 'delete' ? 'Could not delete page' : 'Could not move page');
+    if (edit !== 'delete') { void apply(); return; }
+    if (scan.pages.length === 1) { confirmDelete(true); return; }
+    Alert.alert(`Delete page ${scan.pages.indexOf(uri) + 1}?`, 'Files you already saved stay.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: apply },
+    ]);
+  }
+
+  function confirmDelete(lastPage = false) {
     if (!open) return;
     const scan = open;
-    Alert.alert('Delete this scan?', 'It’s removed from this app. Files you already saved stay.', [
+    Alert.alert(lastPage ? 'Delete the last page?' : 'Delete this scan?', lastPage
+      ? 'This also deletes the scan. Files you already saved stay.'
+      : 'It’s removed from this app. Files you already saved stay.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
         style: 'destructive',
         onPress: () =>
           guarded(async () => {
+            if (lastPage && resolvePageDraft(scan)) return;
             try {
               deleteScan(scan);
             } finally {
               setScans(listScans());
+              setManaging(false);
               setOpen(null);
             }
           }, 'Could not delete'),
@@ -396,6 +455,8 @@ function Root() {
     <View style={styles.screen}>
       {capture ? (
         <Capture draft={capture} onEnd={endCapture} />
+      ) : open && managing ? (
+        <ManagePages scan={open} busy={busy} shown={shown} onEdit={changePage} onDone={() => setManaging(false)} />
       ) : open ? (
         <Detail
           scan={open}
@@ -408,7 +469,11 @@ function Root() {
           shown={shown}
           turns={turns}
           onBack={() => setOpen(null)}
-          onDelete={confirmDelete}
+          onDelete={() => confirmDelete()}
+          onManage={() => { setEditFirst(false); setManaging(true); }}
+          nameDraft={nameDraft}
+          onNameChange={setNameDraft}
+          onSaveName={saveName}
           onAdd={addToOpen}
           onRotate={rotate}
           onFilterPage={(page, filter, kindChanged) => filterPages([page], filter, false, kindChanged)}
@@ -422,7 +487,7 @@ function Root() {
           busy={busy}
           shown={shown}
           onScan={scanNew}
-          onOpen={(s) => { setMessage(''); setPicked(null); setEditFirst(false); setOpen(s); }}
+          onOpen={(s) => { setExportSoundEnabled(false); setMessage(''); setPicked(null); setEditFirst(false); setOpen(s); }}
         />
       )}
       {cameraRecovery && (
@@ -446,6 +511,51 @@ function Root() {
         </View>
       )}
       <StatusBar style={capture ? 'light' : 'dark'} />
+    </View>
+  );
+}
+
+function ManagePages({ scan, busy, shown, onEdit, onDone }: {
+  scan: Scan;
+  busy: boolean;
+  shown: (uri: string) => string;
+  onEdit: (uri: string, edit: PageEdit) => void;
+  onDone: () => void;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={[styles.flex, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
+      <View style={styles.manageNav}>
+        <Text style={styles.navCount} maxFontSizeMultiplier={1.5}>Manage pages</Text>
+        <Pressable accessibilityRole="button" disabled={busy} onPress={onDone} style={styles.navButton}>
+          <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Done</Text>
+        </Pressable>
+      </View>
+      <FlatList
+        data={scan.pages}
+        keyExtractor={uri => uri}
+        contentContainerStyle={styles.gridContent}
+        renderItem={({ item: uri, index }) => (
+          <View style={styles.manageRow}>
+            <Image source={{ uri: shown(uri) }} style={styles.manageThumb} resizeMode="contain" resizeMethod="resize" />
+            <Text style={styles.manageNumber} maxFontSizeMultiplier={1.5}>Page {index + 1}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Move page ${index + 1} earlier`}
+              disabled={busy || index === 0} onPress={() => onEdit(uri, 'earlier')}
+              style={[styles.navButton, (busy || index === 0) && styles.disabled]}>
+              <Text style={styles.moveArrow} maxFontSizeMultiplier={1.5}>↑</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Move page ${index + 1} later`}
+              disabled={busy || index === scan.pages.length - 1} onPress={() => onEdit(uri, 'later')}
+              style={[styles.navButton, (busy || index === scan.pages.length - 1) && styles.disabled]}>
+              <Text style={styles.moveArrow} maxFontSizeMultiplier={1.5}>↓</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Delete page ${index + 1}`}
+              disabled={busy} onPress={() => onEdit(uri, 'delete')} style={[styles.navButton, busy && styles.disabled]}>
+              <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete</Text>
+            </Pressable>
+          </View>
+        )}
+      />
     </View>
   );
 }
@@ -506,7 +616,7 @@ function Home(props: {
               </View>
             </View>
             <View>
-              <Text style={styles.cardName}>{item.name}</Text>
+              <Text style={styles.cardName} numberOfLines={2}>{item.name}</Text>
               <Text style={styles.cardSub}>{pagesLabel(item.pages.length)}</Text>
             </View>
           </Pressable>
@@ -563,6 +673,7 @@ function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportK
       <MotionButton
         accessibilityRole="button"
         accessibilityLabel="Save JPEG"
+        android_disableSound
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('jpeg')}
@@ -572,6 +683,7 @@ function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportK
       <MotionButton
         accessibilityRole="button"
         accessibilityLabel="Save PDF"
+        android_disableSound
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('pdf')}
@@ -593,7 +705,11 @@ function Detail(props: {
   shown: (page: string) => string;
   turns: Record<string, number>;
   onBack: () => void;
+  nameDraft: string | null;
+  onNameChange: (text: string | null) => void;
+  onSaveName: () => void;
   onDelete: () => void;
+  onManage: () => void;
   onAdd: () => void;
   onRotate: (page: string) => void;
   onFilterPage: (page: string, filter: Filter, kindChanged?: boolean) => Promise<boolean>;
@@ -672,7 +788,8 @@ function Detail(props: {
   const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
   const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
   // Until a lift's store starts, another action would take its turn in Root's queue and drop it.
-  const busy = props.busy || livePreview.finishing;
+  const renaming = props.nameDraft !== null;
+  const busy = props.busy || livePreview.finishing || renaming;
   const stripProps = {
     thumbs,
     recorded,
@@ -800,6 +917,7 @@ function Detail(props: {
       </View>
       <FlatList
         style={styles.flex}
+        keyboardShouldPersistTaps="handled"
         data={data}
         numColumns={2}
         keyExtractor={(c) => c.key}
@@ -807,7 +925,45 @@ function Detail(props: {
         columnWrapperStyle={styles.gridRow}
         ListHeaderComponent={
           <View style={styles.detailHeader}>
-            <Text style={styles.detailTitle} accessibilityRole="header">{scan.name}</Text>
+            {renaming ? (
+              <>
+                <TextInput
+                  accessibilityLabel="Scan name"
+                  value={props.nameDraft ?? ''}
+                  onChangeText={props.onNameChange}
+                  onSubmitEditing={props.onSaveName}
+                  submitBehavior="submit"
+                  returnKeyType="done"
+                  placeholder="Scan name"
+                  placeholderTextColor={C.muted}
+                  autoFocus
+                  editable={!props.busy}
+                  maxLength={MAX_SCAN_NAME_LENGTH}
+                  style={styles.nameInput}
+                />
+                <View style={[styles.navRight, styles.nameActions]}>
+                  <Pressable accessibilityRole="button" disabled={props.busy} onPress={() => props.onNameChange(null)} style={styles.navButton}>
+                    <Text style={styles.backText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" disabled={props.busy} onPress={props.onSaveName} style={styles.navButton}>
+                    <Text style={styles.selectText}>Save name</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <View style={styles.titleRow}>
+                <Text style={styles.detailTitle} accessibilityRole="header" numberOfLines={2}>{scan.name}</Text>
+                {!picked && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => props.onNameChange(scan.name)}
+                    style={[styles.navButton, disabled]}>
+                    <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Rename</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
             <Text style={styles.subtitle}>{pagesLabel(scan.pages.length)}</Text>
           </View>
         }
@@ -1139,6 +1295,12 @@ function Detail(props: {
           style={StyleSheet.absoluteFill}
         />
         <View style={[styles.menu, { top: insets.top + 8 + 44 }]}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Manage pages" onPress={() => {
+            setMenuOpen(false);
+            props.onManage();
+          }} style={styles.menuItem}>
+            <Text style={[styles.menuText, styles.manageMenuText]} maxFontSizeMultiplier={1.5}>Manage pages</Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Delete scan"
@@ -1147,7 +1309,7 @@ function Detail(props: {
               props.onDelete();
             }}
             style={styles.menuItem}>
-            <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete</Text>
+            <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete scan</Text>
           </Pressable>
         </View>
       </Modal>
@@ -1300,6 +1462,7 @@ function SheetRow(props: { icon: 'pdf' | 'jpeg' | 'filter'; title: string; subti
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.title}
+      android_disableSound={props.icon !== 'filter'}
       accessibilityState={{ disabled: props.busy }}
       disabled={props.busy}
       onPress={props.onPress}
@@ -1343,7 +1506,7 @@ const deleteQuietly = (uri: string) => {
 };
 
 // Only unaccepted shots are temporary; accepted photos and corners live in the durable draft.
-function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
+function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) => void }) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [, redraw] = useState(0);
@@ -1442,7 +1605,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Finish scan to retry.`);
     const scan = await finishDraft(props.draft, (n, total) => progress.report(`Saving page ${n} of ${total}`));
     notify(true);
-    props.onEnd(scan);
+    props.onEnd(scan, shutterSound);
   };
   const keep = (done: boolean) => step(async () => {
     if (!photo) return;
@@ -1506,7 +1669,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
   });
 
   const pad = { paddingTop: insets.top, paddingBottom: bottomPad(insets.bottom) };
-  const pageLabel = `Page ${props.draft.first + (replacing ?? pages.length)}`;
+  const pageLabel = `Page ${draftPagePosition(props.draft, replacing ?? pages.length)}`;
   const review = photo && (
     <Animated.View style={[styles.corners, pad, { opacity: cornerReveal }]}>
       <View style={styles.cornersBar}>
@@ -1650,6 +1813,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
         <MotionButton
           accessibilityRole="button"
           accessibilityLabel="Take photo"
+          android_disableSound
           accessibilityState={{ disabled: shutterDisabled }}
           disabled={shutterDisabled}
           onPress={shoot}
@@ -1685,12 +1849,15 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
             extraData={failedPages}
             numColumns={2}
             keyExtractor={page => page.shot}
-            renderItem={({ item, index }) => (
-              <Pressable disabled={working} onPress={() => reviewAccepted(index)} accessibilityLabel={`Review accepted page ${props.draft.first + index}`} style={[styles.flex, { padding: 12 }]}>
-                <Image source={{ uri: item.shot }} style={{ height: 180, width: '100%' }} resizeMode="contain" />
-                <Text style={styles.editorCount}>Page {props.draft.first + index}{failedPages.includes(props.draft.first + index) ? ' · Could not prepare' : ''}</Text>
-              </Pressable>
-            )}
+            renderItem={({ item, index }) => {
+              const position = draftPagePosition(props.draft, index);
+              return (
+                <Pressable disabled={working} onPress={() => reviewAccepted(index)} accessibilityLabel={`Review accepted page ${position}`} style={[styles.flex, { padding: 12 }]}>
+                  <Image source={{ uri: item.shot }} style={{ height: 180, width: '100%' }} resizeMode="contain" />
+                  <Text style={styles.editorCount}>Page {position}{failedPages.includes(position) ? ' · Could not prepare' : ''}</Text>
+                </Pressable>
+              );
+            }}
           />
         </View>
       </Modal>
@@ -2059,7 +2226,10 @@ const styles = StyleSheet.create({
   navButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   selectText: { fontSize: 16, fontWeight: '500', color: C.accent },
   detailHeader: { paddingTop: 12, paddingBottom: 20 },
-  detailTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.24, color: C.text },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  detailTitle: { flex: 1, fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.24, color: C.text },
+  nameInput: { minHeight: 44, borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 12, color: C.text, fontSize: 18 },
+  nameActions: { justifyContent: 'flex-end' },
   gridContent: { paddingHorizontal: 20 },
   gridRow: { gap: 16, marginBottom: 16 },
   pickMark: {
@@ -2132,6 +2302,12 @@ const styles = StyleSheet.create({
   },
   menuItem: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' },
   menuText: { fontSize: 16, fontWeight: '500', color: C.danger },
+  manageMenuText: { color: C.text },
+  manageNav: { paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  manageRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.hairline },
+  manageThumb: { width: 44, height: 58, borderRadius: 5, backgroundColor: C.tile },
+  manageNumber: { flex: 1, paddingHorizontal: 8, color: C.text, fontSize: 16 },
+  moveArrow: { color: C.accent, fontSize: 22 },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',

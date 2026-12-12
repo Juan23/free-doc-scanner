@@ -7,8 +7,10 @@ A lightweight, free document scanner for iOS and Android. Scan a document and sa
 - Frame the page and tap the shutter when ready. The camera shows when it is opening, capturing or finding corners. Drag a corner to see a magnified view of the edge. Choose Next page or Finish scan. While the previous page is being prepared the shutter is disabled. If saving fails, tap Finish scan to retry.
 - Pinch or double-tap a page to zoom. Drag to pan, then zoom out to fit before swiping between pages. Tap Compare or hold the page to inspect the same area of the unfiltered scan when available.
 - Camera access is requested when you scan. If access is denied, choose **Retry** or **Open Settings**. A draft keeps its original scan when you resume.
-- The shutter starts silent. Tap **Sound off** to enable the camera sound for this session. Export confirmation stays silent.
+- Sound starts off. Tap **Sound off** in the camera to hear the shutter and a short confirmation after each successful export. Opening a scan from history starts silent.
 - A new one-page scan opens with **Save JPEG** and **Save PDF**. Tap **Pages** to return to the grid. In a multi-page scan, **Done** closes the editor.
+- Tap **Rename** beside a scan title to change the name used in history and exports. Save an empty name to restore the date and time.
+- Open **More** and choose **Manage pages** to move or delete a page. Exports follow the saved order. Deleting the last page asks you to delete the scan.
 - Choose pages to save: tap Select on a scan and pick pages; Save or filter then offers Save as PDF, Save as JPEG or a filter for only those pages, saved in page order.
 - New scans start with Clean at Normal strength. Clean brightens shaded paper, darkens text and preserves the colour of pictures. Grayscale cleans to grey, and Original keeps the photos.
 - Clean and Grayscale show a Light-to-Strong slider at the current strength. The preview updates as you drag, and the slider snaps to Normal near the middle. Original hides the slider.

@@ -152,6 +152,11 @@ function shrunkJpeg(jpeg: Uint8Array, w: number, h: number): Uint8Array {
 
 const COPY_CHUNK = 1024 * 1024;
 
+function exportStem(name: string): string {
+  // The display name can contain path separators and characters reserved by file providers.
+  return name.trim().replace(/[<>:"/\\|?*%#]|\p{Cc}/gu, '-').replace(/[. ]+$/, '') || 'Scan';
+}
+
 /** Asks the user for a folder and writes the pages there as `<name>.pdf`, never overwriting. */
 export async function savePdf(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'cancelled'> {
   let dir: Directory;
@@ -167,7 +172,8 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
   report?.('Creating PDF…');
   const cacheDir = new Directory(Paths.cache, 'DocumentScanner');
   cacheDir.create({ idempotent: true });
-  const tmp = new File(cacheDir, `${name}.pdf`);
+  const stem = exportStem(name);
+  const tmp = new File(cacheDir, `${stem}.pdf`);
   let handle: FileHandle | undefined;
   const write = async (chunk: Uint8Array) => {
     if (!handle) {
@@ -182,14 +188,14 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
     handle = undefined;
 
     report?.('Writing file…');
-    let fileName = `${name}.pdf`;
+    let fileName = `${stem}.pdf`;
     // Android's SAF provider renames a taken name itself; iOS would fail on a file or delete a folder.
     for (
       let n = 2;
       Platform.OS !== 'android' && (new File(dir, fileName).exists || new Directory(dir, fileName).exists);
       n++
     ) {
-      fileName = `${name} (${n}).pdf`;
+      fileName = `${stem} (${n}).pdf`;
     }
     const out = dir.createFile(fileName, 'application/pdf');
     let src: FileHandle | undefined;
@@ -229,14 +235,16 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
   return 'saved';
 }
 
-/** Saves the pages, in order, to Photos / Gallery as `<name> <page file name>`: `<name> p3.jpg` for `.../p3.jpg`. */
-export async function saveJpegs(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'denied' | { remaining: string[]; checkGallery: string[] }> {
+/** Saves JPEGs in order, using each page's position in the full scan for its filename. */
+export async function saveJpegs(pages: string[], name: string, report?: ExportProgress, scanOrder = pages): Promise<'saved' | 'denied' | { remaining: string[]; checkGallery: string[] }> {
   const { granted } = await requestPermissionsAsync(true);
   if (!granted) return 'denied';
   // Temps live in the scanner's folder so clearScannerCache sweeps them after a kill.
   const dir = new Directory(Paths.cache, 'DocumentScanner');
   dir.create({ idempotent: true });
-  const temps = pages.map((page) => new File(dir, `${name} ${page.slice(page.lastIndexOf('/') + 1)}`));
+  const stem = exportStem(name);
+  const positions = new Map(scanOrder.map((page, i) => [page, i + 1]));
+  const temps = pages.map(page => new File(dir, `${stem} p${positions.get(page)}.jpg`));
   try {
     for (const [i, tmp] of temps.entries()) {
       report?.(`Preparing JPEG ${i + 1} of ${temps.length}`);
@@ -248,8 +256,11 @@ export async function saveJpegs(pages: string[], name: string, report?: ExportPr
     for (const [i, tmp] of temps.entries()) {
       report?.(`Saving JPEG ${i + 1} of ${temps.length}`);
       try {
-        if (Platform.OS === 'android') await Album.create(ALBUM, [tmp.uri]);
-        else await Asset.create(tmp.uri); // iOS albums would require full library access.
+        if (Platform.OS === 'android') {
+          // Android's MimeTypeMap rejects raw punctuation when reading the extension from the URL.
+          const filename = encodeURIComponent(tmp.name).replace(/[!'~*]/g, c => '%' + c.charCodeAt(0).toString(16));
+          await Album.create(ALBUM, [tmp.uri.slice(0, tmp.uri.lastIndexOf('/') + 1) + filename]);
+        } else await Asset.create(tmp.uri); // iOS albums would require full library access.
       } catch (error) {
         // SDK 58 looks up the album after publishing the file on both Android storage paths.
         if (Platform.OS === 'android' &&

@@ -3,7 +3,7 @@ import { Camera, type PermissionResponse, type PermissionStatus } from 'expo-cam
 import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import App from './App';
 import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
-import { heldPhoto, listScans } from './scans';
+import { deleteScan, editScanPage, heldPhoto, listScans, renameScan } from './scans';
 import { saveJpegs, savePdf } from './save';
 import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview } from './clean';
 import { rotatePage } from './upright';
@@ -20,7 +20,7 @@ jest.mock('react-native', () => ({
     useImperativeHandle(ref, () => ({ measure: (callback: (...box: number[]) => void) => callback(0, 0, 400, 500, 20, 60) }));
     return createElement('View', props);
   },
-  Text: 'Text', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner',
+  Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner',
   Animated: {
     View: 'AnimatedView',
     createAnimatedComponent: (component: unknown) => component,
@@ -30,10 +30,10 @@ jest.mock('react-native', () => ({
     const { useState } = jest.requireActual<typeof React>('react');
     return useState(() => ({ setValue() {}, interpolate() { return 0; } }))[0];
   },
-  FlatList: (props: { pagingEnabled?: boolean; numColumns?: number; data: unknown[]; renderItem: (item: { item: unknown; index: number }) => React.ReactNode }) => {
+  FlatList: (props: { ListHeaderComponent?: React.ReactNode; data: unknown[]; renderItem: (item: { item: unknown; index: number }) => React.ReactNode }) => {
     const { createElement, Fragment } = jest.requireActual<typeof React>('react');
-    return createElement('FlatList', props, props.pagingEnabled || props.numColumns === 2 ? props.data.map((item, index) =>
-      createElement(Fragment, { key: index }, props.renderItem({ item, index }))) : null);
+    return createElement('FlatList', props, props.ListHeaderComponent, props.data.map((item, index) =>
+      createElement(Fragment, { key: index }, props.renderItem({ item, index }))));
   },
   StyleSheet: { create: (s: unknown) => s, absoluteFill: {} },
   useWindowDimensions: () => ({ width: 400, height: 800 }), PixelRatio: { get: () => 2 },
@@ -46,6 +46,10 @@ jest.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility() {} }, Alert: { alert: jest.fn() }, Linking: { openSettings: jest.fn() },
 }));
 jest.mock('@shopify/react-native-skia', () => ({ Canvas: 'Canvas', Circle: 'Circle', Group: 'Group', Image: 'SkiaImage', Path: 'Path' }));
+const mockExportSound = jest.fn<Promise<void>, []>();
+jest.mock('expo', () => ({
+  requireOptionalNativeModule: (name: string) => name === 'ExportSound' ? { play: () => mockExportSound() } : null,
+}));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn<Promise<void>, [string]>(),
@@ -84,13 +88,16 @@ jest.mock('./clean', () => ({
   cleanPages: jest.fn(), setDefaultFilter: jest.fn(), filterPreviews: async () => null,
   sharedFilter: jest.fn(), strengthPreview: jest.fn(),
 }));
-jest.mock('./scans', () => ({ listScans: jest.fn(), heldPhoto: jest.fn() }));
+jest.mock('./scans', () => ({ deleteScan: jest.fn(), listScans: jest.fn(), heldPhoto: jest.fn(), renameScan: jest.fn(), MAX_SCAN_NAME_LENGTH: 56, editScanPage: jest.fn() }));
 jest.mock('./upright', () => ({ rotatePage: jest.fn() }));
 jest.mock('./save', () => ({
   pagesToSave: jest.requireActual<typeof import('./save')>('./save').pagesToSave,
   clearScannerCache() {}, savePdf: jest.fn(), saveJpegs: jest.fn(),
 }));
-jest.mock('./draft', () => ({ readDraft: jest.fn(() => null), discardDraft: jest.fn(), newDraft: jest.fn(), draftQueue: jest.fn(), acceptPage: jest.fn(), finishDraft: jest.fn() }));
+jest.mock('./draft', () => ({
+  draftPagePosition: jest.requireActual<typeof import('./draft')>('./draft').draftPagePosition,
+  readDraft: jest.fn(() => null), discardDraft: jest.fn(), newDraft: jest.fn(), draftQueue: jest.fn(), acceptPage: jest.fn(), finishDraft: jest.fn(),
+}));
 
 let root: Root;
 let draft: Draft;
@@ -108,6 +115,7 @@ beforeEach(() => {
   jest.mocked(Linking.openSettings).mockResolvedValue(undefined);
   jest.mocked(listScans).mockReturnValue([]);
   jest.mocked(Animated.timing).mockImplementation(() => ({ start() {}, stop() {}, reset() {} }));
+  mockExportSound.mockResolvedValue(undefined);
   mockImpact.mockResolvedValue(undefined);
   mockNotification.mockResolvedValue(undefined);
   mockAndroidHaptics.mockResolvedValue(undefined);
@@ -170,6 +178,33 @@ async function acceptFirstPage() {
   await press(label('Take photo'));
   await pressText('Next page');
 }
+
+it('cancels an inline name edit and uses the saved name in detail, history and exports', async () => {
+  jest.mocked(listScans).mockReturnValue([scan]);
+  jest.mocked(renameScan).mockResolvedValue('Tax receipts');
+  jest.mocked(savePdf).mockResolvedValue('saved');
+  jest.mocked(saveJpegs).mockResolvedValue('saved');
+  await act(async () => root.render(<App />));
+  await pressText(scan.name);
+  await pressText('Rename');
+  await act(async () => label('Scan name').props.onChangeText('Discard me'));
+  await pressText('Cancel');
+  expect(renameScan).not.toHaveBeenCalled();
+  expect(hasText(scan.name)).toBe(true);
+
+  await pressText('Rename');
+  await act(async () => label('Scan name').props.onChangeText('Tax receipts'));
+  await pressText('Save name');
+  expect(renameScan).toHaveBeenCalledWith(scan, 'Tax receipts');
+  expect(hasText('Tax receipts')).toBe(true);
+  await pressText('Save PDF');
+  await pressText('Save JPEG');
+  expect(savePdf).toHaveBeenCalledWith(scan.pages, 'Tax receipts', expect.any(Function));
+  expect(saveJpegs).toHaveBeenCalledWith(scan.pages, 'Tax receipts', expect.any(Function), scan.pages);
+  await press(label('Back to Scans'));
+  await pressText('Tax receipts');
+  expect(hasText('Tax receipts')).toBe(true);
+});
 
 it('asks on Scan and waits for Retry before asking again after a refusal', async () => {
   jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValueOnce(denied);
@@ -376,7 +411,7 @@ it('saves JPEG directly from the one-page editor and keeps the edit when photo a
   expect(saveJpegs).not.toHaveBeenCalled();
   await act(async () => editor.props.onDismiss());
 
-  expect(saveJpegs).toHaveBeenCalledWith(['p1.jpg'], 'Scan', expect.any(Function));
+  expect(saveJpegs).toHaveBeenCalledWith(['p1.jpg'], 'Scan', expect.any(Function), ['p1.jpg']);
   expect(Alert.alert).toHaveBeenCalledWith('Photo access needed', expect.any(String), expect.any(Array));
   expect(label('Edit page 1').queryAll(node => node.type === 'Image')[0].props.source.uri).toBe('p1.jpg?v=1');
 });
@@ -782,6 +817,77 @@ it('shows the completed scan in history without waiting for another directory li
   expect(label('Edit page 1')).toBeDefined();
 });
 
+it('moves a saved page and asks before deleting the page at its new position', async () => {
+  const original = { ...scan, pages: ['p1.jpg', 'p2.jpg', 'p3.jpg'] };
+  jest.mocked(listScans).mockReturnValue([original]);
+  jest.mocked(editScanPage)
+    .mockReturnValueOnce({ ...scan, pages: ['p2.jpg', 'p1.jpg', 'p3.jpg'] })
+    .mockReturnValueOnce({ ...scan, pages: ['p2.jpg', 'p3.jpg'] });
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 3 pages'));
+  await press(label('More'));
+  expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Manage pages')).toHaveLength(1);
+  await press(label('Manage pages'));
+  await press(label('Move page 2 earlier'));
+  expect(editScanPage).toHaveBeenCalledWith(scan.id, 'p2.jpg', 'earlier');
+  await press(label('Delete page 2'));
+  expect(editScanPage).toHaveBeenCalledTimes(1);
+  expect(Alert.alert).toHaveBeenLastCalledWith('Delete page 2?', expect.any(String), expect.any(Array));
+  await act(async () => { jest.mocked(Alert.alert).mock.lastCall![2]!.find(button => button.text === 'Delete')?.onPress?.(); });
+  expect(editScanPage).toHaveBeenLastCalledWith(scan.id, 'p1.jpg', 'delete');
+  await pressText('Done');
+  expect(label('Edit page 1').queryAll(node => node.props.source?.uri === 'p2.jpg')).toHaveLength(1);
+  expect(label('Edit page 2').queryAll(node => node.props.source?.uri === 'p3.jpg')).toHaveLength(1);
+  await pressText('Scans');
+  await press(label('Scan, 2 pages'));
+  expect(label('Edit page 1').queryAll(node => node.props.source?.uri === 'p2.jpg')).toHaveLength(1);
+});
+
+it('uses the restored order for detail and exports when reopening the app', async () => {
+  const restored = { ...scan, pages: ['p3.jpg', 'p1.jpg'] };
+  jest.mocked(listScans).mockReturnValue([restored]);
+  jest.mocked(savePdf).mockResolvedValue('cancelled');
+  jest.mocked(saveJpegs).mockResolvedValue('saved');
+  await act(async () => root.render(<App />));
+  expect(label('Scan, 2 pages').queryAll(node => node.props.source?.uri === 'p3.jpg')).toHaveLength(1);
+  await press(label('Scan, 2 pages'));
+  expect(label('Edit page 1').queryAll(node => node.props.source?.uri === 'p3.jpg')).toHaveLength(1);
+  await press(label('Save PDF'));
+  expect(savePdf).toHaveBeenCalledWith(restored.pages, scan.name, expect.any(Function));
+  await press(label('Save JPEG'));
+  expect(saveJpegs).toHaveBeenCalledWith(restored.pages, scan.name, expect.any(Function), restored.pages);
+});
+
+it('asks to delete the scan when its last page is deleted', async () => {
+  jest.mocked(listScans).mockReturnValueOnce([scan]).mockReturnValue([]);
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 1 page'));
+  await press(label('More'));
+  await press(label('Manage pages'));
+  await press(label('Delete page 1'));
+  expect(deleteScan).not.toHaveBeenCalled();
+  const [title, message, buttons] = jest.mocked(Alert.alert).mock.lastCall!;
+  expect(title).toBe('Delete the last page?');
+  expect(message).toContain('This also deletes the scan.');
+  await act(async () => { buttons?.find(button => button.text === 'Delete')?.onPress?.(); });
+  expect(deleteScan).toHaveBeenCalledWith(scan);
+  expect(editScanPage).not.toHaveBeenCalled();
+  expect(hasText('Scans')).toBe(true);
+});
+
+it('offers draft recovery before changing the order of a partially published scan', async () => {
+  const partial = { ...scan, pages: ['p1.jpg', 'p2.jpg'] };
+  jest.mocked(listScans).mockReturnValue([partial]);
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 2 pages'));
+  await press(label('More'));
+  await press(label('Manage pages'));
+  jest.mocked(readDraft).mockReturnValue({ ...draft, finalizing: true, added: true, first: 2 });
+  await press(label('Move page 2 earlier'));
+  expect(editScanPage).not.toHaveBeenCalled();
+  expect(jest.mocked(Alert.alert).mock.lastCall?.[0]).toBe('Resume scan?');
+});
+
 it('changes one page to Grayscale without changing the default for the next scan', async () => {
   jest.mocked(cleanPages).mockResolvedValue(0);
   await acceptFirstPage();
@@ -848,7 +954,7 @@ it('reports published JPEGs together without offering a retry when only album lo
   expect(label('Save JPEG').props.disabled).toBe(false);
 });
 
-it('keeps the shutter quiet until sound is enabled for this capture session', async () => {
+it('uses session sound for the shutter and once per confirmed export', async () => {
   await openCamera();
   await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
   await press(label('Take photo'));
@@ -857,6 +963,31 @@ it('keeps the shutter quiet until sound is enabled for this capture session', as
   await pressText('Sound off');
   await press(label('Take photo'));
   expect(mockTakePicture).toHaveBeenLastCalledWith(expect.objectContaining({ shutterSound: true }));
+  await pressText('Finish scan');
+  await press(label('Back to pages'));
+  jest.mocked(savePdf).mockResolvedValueOnce('cancelled').mockResolvedValueOnce('saved');
+  await pressText('Save PDF');
+  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: scan.pages, checkGallery: [] });
+  await pressText('Save JPEG');
+  expect(mockExportSound).not.toHaveBeenCalled();
+  await press(label('Cancel selecting'));
+
+  await pressText('Save PDF');
+  expect(mockExportSound).toHaveBeenCalledTimes(1);
+  jest.mocked(saveJpegs).mockResolvedValueOnce('saved');
+  await pressText('Save JPEG');
+  expect(mockExportSound).toHaveBeenCalledTimes(2);
+
+  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: [], checkGallery: ['Scan p1.jpg'] });
+  await pressText('Save JPEG');
+  expect(mockExportSound).toHaveBeenCalledTimes(3);
+
+  await press(label('Back to Scans'));
+  await press(label('Scan, 1 page'));
+  jest.mocked(savePdf).mockResolvedValueOnce('saved');
+  await pressText('Save PDF');
+  expect(hasText('PDF saved')).toBe(true);
+  expect(mockExportSound).toHaveBeenCalledTimes(3);
 });
 
 it('keeps grid export available after a late tap from a dismissed editor', async () => {
