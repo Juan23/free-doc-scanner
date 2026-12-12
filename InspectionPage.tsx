@@ -1,0 +1,215 @@
+import type { SkImage } from '@shopify/react-native-skia';
+import { Canvas, Image as SkiaImage } from '@shopify/react-native-skia';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { Image, PixelRatio, View, type GestureResponderEvent } from 'react-native';
+
+type Point = { x: number; y: number };
+type Box = { width: number; height: number };
+// Offsets are fractions of the fitted page so slider layout changes preserve the inspected point.
+type Position = Point & { scale: number };
+type Touches = GestureResponderEvent['nativeEvent']['touches'];
+type Grip = Point & { span: number };
+type Gesture = { grip: Grip; position: Position; tap: boolean; started: number };
+
+const FIT: Position = { x: 0, y: 0, scale: 1 };
+const MAX_ZOOM = 3;
+const TAP_SLOP = 10;
+const DOUBLE_TAP_MS = 375;
+const HOLD_MS = 500;
+const DETAIL_PIXELS = 2048;
+
+const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
+const point = (touch: Touches[number]): Point => ({ x: touch.locationX, y: touch.locationY });
+const pageTouches = ({ nativeEvent }: GestureResponderEvent) =>
+  nativeEvent.touches.filter((touch) => touch.target === nativeEvent.target);
+
+function grip(touches: Touches): Grip {
+  const a = point(touches[0]);
+  if (touches.length === 1) return { ...a, span: 0 };
+  const b = point(touches[1]);
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.max(1, distance(a, b)) };
+}
+
+function fitted(box: Box, photo: Box): Box {
+  if (!photo.width || !photo.height) return box;
+  const ratio = Math.min(box.width / photo.width, box.height / photo.height);
+  return { width: photo.width * ratio, height: photo.height * ratio };
+}
+
+function bounded(position: Position, page: Box, box: Box): Position {
+  const clamp = (offset: number, size: number, viewport: number) => {
+    const limit = size ? Math.max(0, (position.scale - viewport / size) / 2) : 0;
+    return Math.min(limit, Math.max(-limit, offset));
+  };
+  return { scale: position.scale, x: clamp(position.x, page.width, box.width), y: clamp(position.y, page.height, box.height) };
+}
+
+function anchored(from: Position, scale: number, start: Point, end: Point, page: Box, box: Box): Position {
+  const ratio = scale / from.scale;
+  const offset = (old: number, a: number, b: number, size: number, viewport: number) =>
+    size ? ((b - viewport / 2) - (a - viewport / 2) * ratio) / size + old * ratio : 0;
+  return bounded({
+    scale,
+    x: offset(from.x, start.x, end.x, page.width, box.width),
+    y: offset(from.y, start.y, end.y, page.height, box.height),
+  }, page, box);
+}
+
+export function inspectionDensity(width: number, height: number) {
+  return Math.max(1, Math.min(MAX_ZOOM, DETAIL_PIXELS / (Math.max(width, height) * PixelRatio.get())));
+}
+
+export function InspectionPage(props: {
+  label: string;
+  width: number;
+  height: number;
+  saved: string;
+  original: string;
+  comparing: boolean;
+  live: SkImage | null;
+  onSavedLoad: () => void;
+  lockPager: (locked: boolean) => void;
+}) {
+  const { width, height } = props;
+  const box = { width, height };
+  const [photo, setPhoto] = useState<Box | null>(null);
+  const page = photo ? fitted(box, photo) : box;
+  const [position, setPosition] = useState(FIT);
+  const latest = useRef(FIT);
+  const [holding, setHolding] = useState(false);
+  const gesture = useRef<Gesture | null>(null);
+  const lastTap = useRef<(Point & { time: number }) | null>(null);
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => () => clearTimeout(hold.current), []);
+
+  const view = bounded(position, page, box);
+  const current = () => bounded(latest.current, page, box);
+  const positionAt = (next: Position) => {
+    latest.current = next;
+    setPosition(next);
+  };
+  const begin = (event: GestureResponderEvent) => {
+    const touches = pageTouches(event);
+    if (!touches.length) return;
+    const contact = grip(touches);
+    clearTimeout(hold.current);
+    const tap = touches.length === 1;
+    gesture.current = { grip: contact, position: current(), tap, started: event.nativeEvent.timestamp };
+    if (tap) {
+      hold.current = setTimeout(() => {
+        if (gesture.current) gesture.current.tap = false;
+        lastTap.current = null;
+        setHolding(true);
+      }, HOLD_MS);
+    } else {
+      lastTap.current = null;
+      setHolding(false);
+      props.lockPager(true);
+    }
+  };
+  const move = (event: GestureResponderEvent) => {
+    const touches = pageTouches(event);
+    const start = gesture.current;
+    if (!start || !touches.length) return;
+    const contact = grip(touches);
+    if (start.tap && distance(start.grip, contact) > TAP_SLOP) {
+      start.tap = false;
+      lastTap.current = null;
+      clearTimeout(hold.current);
+    }
+    if (contact.span && start.grip.span) {
+      const scale = Math.min(MAX_ZOOM, Math.max(1, start.position.scale * contact.span / start.grip.span));
+      positionAt(anchored(start.position, scale, start.grip, contact, page, box));
+    } else if (!contact.span && start.position.scale > 1 && !start.tap) {
+      positionAt(anchored(start.position, start.position.scale, start.grip, contact, page, box));
+    }
+  };
+  const end = (event: GestureResponderEvent) => {
+    const touches = pageTouches(event);
+    const position = current();
+    clearTimeout(hold.current);
+    setHolding(false);
+    if (touches.length) {
+      gesture.current = { grip: grip(touches), position, tap: false, started: event.nativeEvent.timestamp };
+      return;
+    }
+    const finished = gesture.current;
+    gesture.current = null;
+    if (finished?.tap && event.nativeEvent.timestamp - finished.started < HOLD_MS) {
+      const here = finished.grip;
+      const previous = lastTap.current;
+      if (previous && finished.started - previous.time <= DOUBLE_TAP_MS && distance(previous, here) <= TAP_SLOP * 2) {
+        const next = position.scale > 1 ? FIT : anchored(FIT, 2, here, here, page, box);
+        positionAt(next);
+        props.lockPager(next.scale > 1);
+        lastTap.current = null;
+        return;
+      }
+      lastTap.current = { ...here, time: event.nativeEvent.timestamp };
+    }
+    props.lockPager(position.scale > 1);
+  };
+  const cancel = () => {
+    gesture.current = null;
+    lastTap.current = null;
+    clearTimeout(hold.current);
+    setHolding(false);
+    props.lockPager(current().scale > 1);
+  };
+
+  // Native image decoders size their requests from layout before applying transforms.
+  const density = view.scale > 1 ? inspectionDensity(page.width, page.height) : 1;
+  const imageBox = {
+    width: page.width * density,
+    height: page.height * density,
+    left: (page.width * (1 - density)) / 2,
+    top: (page.height * (1 - density)) / 2,
+    position: 'absolute' as const,
+    transform: [{ scale: 1 / density }],
+  };
+  const showOriginal = holding || props.comparing;
+  return (
+    <View
+      collapsable={false}
+      accessibilityRole="image"
+      accessibilityLabel={props.label}
+      accessibilityHint="Hold to show the untouched photo"
+      // Claim a pinch before the pager receives its next scrollEnabled update.
+      onStartShouldSetResponder={(event) => pageTouches(event).length > 1}
+      onResponderGrant={() => true}
+      onResponderTerminationRequest={() => false}
+      onResponderTerminate={cancel}
+      onTouchStart={begin}
+      onTouchMove={move}
+      onTouchEnd={end}
+      onTouchCancel={cancel}
+      style={{ width, height, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+      <View pointerEvents="none" style={{
+        ...page,
+        transform: [{ translateX: view.x * page.width }, { translateY: view.y * page.height }, { scale: view.scale }],
+      }}>
+        <Image
+          key={props.saved}
+          source={{ uri: props.saved }}
+          style={imageBox}
+          resizeMode="contain"
+          resizeMethod="resize"
+          fadeDuration={0}
+          onLoad={(event) => {
+            const { width, height } = event.nativeEvent.source;
+            if (width && height) setPhoto((known) => known ?? { width, height });
+            props.onSavedLoad();
+          }}
+        />
+        {props.live && !showOriginal && (
+          <Canvas style={imageBox}>
+            <SkiaImage image={props.live} x={0} y={0} width={imageBox.width} height={imageBox.height} fit="contain" />
+          </Canvas>
+        )}
+        {showOriginal && props.original !== props.saved && (
+          <Image source={{ uri: props.original }} style={imageBox} resizeMode="contain" resizeMethod="resize" fadeDuration={0} />
+        )}
+      </View>
+    </View>
+  );
+}

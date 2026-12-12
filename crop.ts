@@ -40,7 +40,7 @@ export async function findPage(uri: string): Promise<FoundPage> {
   }
 }
 
-/** Holds the captured image between finding the corners and saving the adjusted crop. */
+/** Shares one decoded image with corner review until crop() or dispose() takes ownership. */
 export async function reviewPhoto(uri: string) {
   const bytes = await new File(uri).bytes();
   const image = decodePage(bytes);
@@ -48,6 +48,7 @@ export async function reviewPhoto(uri: string) {
   try {
     return {
       ...findPageInImage(image),
+      image,
       crop(corners: Quad, dest: string) {
         const captured = source;
         source = undefined;

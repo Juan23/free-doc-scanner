@@ -568,9 +568,9 @@ export function findPageCore(image: SkImage): { corners: Quad } {
   const mask = new Uint8Array(luma.length);
   // Each row can start at most one run for every two pixels, rounded up.
   const runs = new Int32Array((width + width % 2) * height);
-  function segmentedPage(values: Uint8Array, threshold: number) {
+  function segmentedPage(values: Uint8Array, threshold: number, edgesOnAllSides = false) {
     for (let i = 0; i < values.length; i++) mask[i] = values[i] > threshold ? 1 : 0;
-    return largestPage(mask, luma, width, height, runs);
+    return largestPage(mask, luma, width, height, runs, false, edgesOnAllSides);
   }
   const threshold = otsu(histogram);
   const contrast = otsu(distances);
@@ -586,8 +586,13 @@ export function findPageCore(image: SkImage): { corners: Quad } {
     const margin = minDeskMargin * max(width, height);
     return page?.every(({ x, y }) => x >= margin && x <= width - margin && y >= margin && y <= height - margin) ? page : undefined;
   }
-  const found = largestPage(mask, luma, width, height, runs) ?? segmentedPage(paper, threshold) ??
-    segmentedPage(distance, contrast) ?? segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
+  let found = largestPage(mask, luma, width, height, runs);
+  // A bright desk patch can join the page in the combined mask and leave a side without an edge.
+  if (found && found.some((point, i, quad) => !sideEdge(point, quad[(i + 1) % 4], luma, width, height))) {
+    found = segmentedPage(distance, contrast, true) ?? found;
+  }
+  found ??= segmentedPage(paper, threshold) ?? segmentedPage(distance, contrast) ??
+    segmentedPage(paper, (threshold + otsu(histogram, threshold + 1)) >> 1) ??
     largestPage(edgeRegions(luma, width, height), luma, width, height, runs, true) ?? colouredPage();
   if (!found) return { corners: whole };
   const page = extendShadowCorner(found, luma, chroma, width, height);

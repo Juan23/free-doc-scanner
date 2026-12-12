@@ -4,7 +4,8 @@ A lightweight, free document scanner for iOS and Android. Scan a document and sa
 
 ## Features
 
-- Edges are detected and the page is cropped and straightened automatically. The app has its own camera screen, the same on iPhone and Android: point it at the page, tap the shutter, then check or drag the corners and choose Next page or Done.
+- Frame the page and tap the shutter when ready. The camera shows when it is opening, capturing or finding corners. Drag a corner to see a magnified view of the edge. Choose Next page or Finish scan. While the previous page is being prepared the shutter is disabled. If saving fails, tap Finish scan to retry.
+- Pinch or double-tap a page to zoom. Drag to pan, then zoom out to fit before swiping between pages. Tap Compare or hold the page to inspect the same area of the unfiltered scan when available.
 - Multi-page capture and retakes.
 - Choose pages to save: tap Select on a scan and pick pages; Save or filter then offers Save as PDF, Save as JPEG or a filter for only those pages, saved in page order.
 - Clean is the default for new scans at Normal strength and brightens shaded paper, darkens text and preserves the colour of pictures. Grayscale cleans to grey, and Original keeps the photos. The last filter you pick on a scan's page becomes the one for new scans.

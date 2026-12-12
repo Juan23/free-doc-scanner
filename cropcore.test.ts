@@ -317,6 +317,17 @@ function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: strin
 const smartdocFramed = process.env.SMARTDOC_FRAMED;
 const training = process.env.TRAINING;
 
+(smartdocFramed ? it : it.skip)('keeps the corners of a pale letter on a similar-toned desk', () => {
+  const filename = 'background02_letter002.jpg';
+  const truth = JSON.parse(readFileSync(join(smartdocFramed!, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
+  const image = decode(readFileSync(join(smartdocFramed!, filename)));
+  try {
+    expectCorners(image, findPageCore(image).corners, truth[filename].map(([x, y]) => ({ x, y })));
+  } finally {
+    image.dispose();
+  }
+});
+
 function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, number> = {}) {
   const truth = JSON.parse(readFileSync(join(folder, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
   const files = Object.keys(truth).sort();
@@ -350,7 +361,7 @@ function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, 
   const { lines, right, total } = scoreFolder(smartdocFramed!, process.env.OUT);
   console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${total} within 2% of diagonal`);
   expect(total).toBe(95);
-  expect(right).toBeGreaterThanOrEqual(88);
+  expect(right).toBeGreaterThanOrEqual(89);
 }, 60000);
 
 // The owner accepted this receipt at 2.11%: the finder keeps a desk margin around its torn edge (#164).
