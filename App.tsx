@@ -1,4 +1,5 @@
 import { Canvas, Circle, Group, Image as SkiaImage, Path, type SkImage } from '@shopify/react-native-skia';
+import { requireOptionalNativeModule } from 'expo';
 import { Camera, CameraView } from 'expo-camera';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
@@ -42,6 +43,7 @@ import { useStrengthPreview } from './useStrengthPreview';
 import { InspectionPage, inspectionDensity } from './InspectionPage';
 import { animateTo, MotionButton } from './scannerMotion';
 
+const exportSound = requireOptionalNativeModule<{ play(): Promise<void> }>('ExportSound');
 const NAV_HEIGHT = 44;
 const C = {
   text: '#15171C',
@@ -150,6 +152,7 @@ function Root() {
   const [busy, setBusy] = useState(false);
   const progress = useDelayedProgress();
   const [message, setMessage] = useState('');
+  const [exportSoundEnabled, setExportSoundEnabled] = useState(false);
   const [capture, setCapture] = useState<Draft | null>(null);
   const [cameraRecovery, setCameraRecovery] = useState<{ scan?: Scan; resumed?: Draft; canAskAgain: boolean } | null>(null);
   // Pages picked in Select mode, or null outside it.
@@ -292,7 +295,8 @@ function Root() {
   }
   const scanNew = () => scanPages();
   const addToOpen = () => open && scanPages(open);
-  const endCapture = (scan?: Scan) => {
+  const endCapture = (scan?: Scan, sound = false) => {
+    setExportSoundEnabled(sound);
     setEditFirst(!!scan && !capture?.added && scan.pages.length === 1);
     setCapture(null);
     if (!scan) {
@@ -340,6 +344,12 @@ function Root() {
 
   const shown = (page: string) => (edits[page] ? `${page}?v=${edits[page]}` : page);
 
+  function confirmExport(message: string) {
+    notify(true);
+    showToast(message);
+    if (exportSoundEnabled) void exportSound?.play().catch(() => {});
+  }
+
   function save(kind: ExportKind, dismiss?: () => Promise<void>) {
     if (!open) return;
     const scan = open;
@@ -349,15 +359,13 @@ function Root() {
       if (dismiss) await dismiss();
       if (kind === 'pdf') {
         if ((await savePdf(pages, scan.name, progress.report)) === 'saved') {
-          notify(true);
-          showToast('PDF saved');
+          confirmExport('PDF saved');
         }
         return;
       }
       const result = await saveJpegs(pages, scan.name, progress.report, scan.pages);
       if (result === 'saved') {
-        notify(true);
-        showToast('JPEGs saved to Photos');
+        confirmExport('JPEGs saved to Photos');
       } else if (result === 'denied') {
         askForSettings('Photo access needed', 'Allow photo access in Settings to save JPEGs.');
       } else {
@@ -478,7 +486,7 @@ function Root() {
           busy={busy}
           shown={shown}
           onScan={scanNew}
-          onOpen={(s) => { setMessage(''); setPicked(null); setEditFirst(false); setOpen(s); }}
+          onOpen={(s) => { setExportSoundEnabled(false); setMessage(''); setPicked(null); setEditFirst(false); setOpen(s); }}
         />
       )}
       {cameraRecovery && (
@@ -664,6 +672,7 @@ function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportK
       <MotionButton
         accessibilityRole="button"
         accessibilityLabel="Save JPEG"
+        android_disableSound
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('jpeg')}
@@ -673,6 +682,7 @@ function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportK
       <MotionButton
         accessibilityRole="button"
         accessibilityLabel="Save PDF"
+        android_disableSound
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('pdf')}
@@ -1451,6 +1461,7 @@ function SheetRow(props: { icon: 'pdf' | 'jpeg' | 'filter'; title: string; subti
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={props.title}
+      android_disableSound={props.icon !== 'filter'}
       accessibilityState={{ disabled: props.busy }}
       disabled={props.busy}
       onPress={props.onPress}
@@ -1494,7 +1505,7 @@ const deleteQuietly = (uri: string) => {
 };
 
 // Only unaccepted shots are temporary; accepted photos and corners live in the durable draft.
-function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
+function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) => void }) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [, redraw] = useState(0);
@@ -1593,7 +1604,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
     if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Finish scan to retry.`);
     const scan = await finishDraft(props.draft, (n, total) => progress.report(`Saving page ${n} of ${total}`));
     notify(true);
-    props.onEnd(scan);
+    props.onEnd(scan, shutterSound);
   };
   const keep = (done: boolean) => step(async () => {
     if (!photo) return;
@@ -1801,6 +1812,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan) => void }) {
         <MotionButton
           accessibilityRole="button"
           accessibilityLabel="Take photo"
+          android_disableSound
           accessibilityState={{ disabled: shutterDisabled }}
           disabled={shutterDisabled}
           onPress={shoot}

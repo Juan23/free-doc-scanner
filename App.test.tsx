@@ -46,6 +46,10 @@ jest.mock('react-native', () => ({
   AccessibilityInfo: { announceForAccessibility() {} }, Alert: { alert: jest.fn() }, Linking: { openSettings: jest.fn() },
 }));
 jest.mock('@shopify/react-native-skia', () => ({ Canvas: 'Canvas', Circle: 'Circle', Group: 'Group', Image: 'SkiaImage', Path: 'Path' }));
+const mockExportSound = jest.fn<Promise<void>, []>();
+jest.mock('expo', () => ({
+  requireOptionalNativeModule: (name: string) => name === 'ExportSound' ? { play: () => mockExportSound() } : null,
+}));
 jest.mock('expo-status-bar', () => ({ StatusBar: 'StatusBar' }));
 jest.mock('expo-haptics', () => ({
   impactAsync: jest.fn<Promise<void>, [string]>(),
@@ -111,6 +115,7 @@ beforeEach(() => {
   jest.mocked(Linking.openSettings).mockResolvedValue(undefined);
   jest.mocked(listScans).mockReturnValue([]);
   jest.mocked(Animated.timing).mockImplementation(() => ({ start() {}, stop() {}, reset() {} }));
+  mockExportSound.mockResolvedValue(undefined);
   mockImpact.mockResolvedValue(undefined);
   mockNotification.mockResolvedValue(undefined);
   mockAndroidHaptics.mockResolvedValue(undefined);
@@ -949,7 +954,7 @@ it('reports published JPEGs together without offering a retry when only album lo
   expect(label('Save JPEG').props.disabled).toBe(false);
 });
 
-it('keeps the shutter quiet until sound is enabled for this capture session', async () => {
+it('uses session sound for the shutter and once per confirmed export', async () => {
   await openCamera();
   await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
   await press(label('Take photo'));
@@ -958,6 +963,27 @@ it('keeps the shutter quiet until sound is enabled for this capture session', as
   await pressText('Sound off');
   await press(label('Take photo'));
   expect(mockTakePicture).toHaveBeenLastCalledWith(expect.objectContaining({ shutterSound: true }));
+  await pressText('Finish scan');
+  await press(label('Back to pages'));
+  jest.mocked(savePdf).mockResolvedValueOnce('cancelled').mockResolvedValueOnce('saved');
+  await pressText('Save PDF');
+  jest.mocked(saveJpegs).mockResolvedValueOnce({ remaining: scan.pages, checkGallery: [] });
+  await pressText('Save JPEG');
+  expect(mockExportSound).not.toHaveBeenCalled();
+  await press(label('Cancel selecting'));
+
+  await pressText('Save PDF');
+  expect(mockExportSound).toHaveBeenCalledTimes(1);
+  jest.mocked(saveJpegs).mockResolvedValueOnce('saved');
+  await pressText('Save JPEG');
+  expect(mockExportSound).toHaveBeenCalledTimes(2);
+
+  await press(label('Back to Scans'));
+  await press(label('Scan, 1 page'));
+  jest.mocked(savePdf).mockResolvedValueOnce('saved');
+  await pressText('Save PDF');
+  expect(hasText('PDF saved')).toBe(true);
+  expect(mockExportSound).toHaveBeenCalledTimes(2);
 });
 
 it('keeps grid export available after a late tap from a dismissed editor', async () => {

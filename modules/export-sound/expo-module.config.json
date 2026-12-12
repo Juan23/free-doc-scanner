@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["ExportSoundModule"] },
+  "android": { "modules": ["expo.modules.exportsound.ExportSoundModule"] }
+}
