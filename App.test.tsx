@@ -167,6 +167,10 @@ const pressText = (text: string) => press(find(node => node.type === 'Pressable'
 async function openCamera() {
   await act(async () => root.render(<App />));
   await pressText('Scan');
+  await layoutCamera();
+}
+
+async function layoutCamera() {
   await act(async () => {
     find(node => node.type === 'View' && node.props.onLayout).props.onLayout({ nativeEvent: { layout: { width: 400, height: 600 } } });
   });
@@ -186,12 +190,15 @@ it('cancels an inline name edit and uses the saved name in detail, history and e
   jest.mocked(saveJpegs).mockResolvedValue('saved');
   await act(async () => root.render(<App />));
   await pressText(scan.name);
+  await press(label('More'));
   await pressText('Rename');
+  expect(root.container.queryAll(node => node.type === 'Modal' && node.props.visible)).toHaveLength(0);
   await act(async () => label('Scan name').props.onChangeText('Discard me'));
   await pressText('Cancel');
   expect(renameScan).not.toHaveBeenCalled();
   expect(hasText(scan.name)).toBe(true);
 
+  await press(label('More'));
   await pressText('Rename');
   await act(async () => label('Scan name').props.onChangeText('Tax receipts'));
   await pressText('Save name');
@@ -252,6 +259,9 @@ it('resumes the existing draft after choosing Ask every time in Settings from Ad
 
   expect(Camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(2);
   expect(label('Close camera')).toBeDefined();
+  await layoutCamera();
+  await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+  await press(label('Take photo'));
   expect(hasText('Page 3')).toBe(true);
 });
 
@@ -276,12 +286,11 @@ it('dims and blocks the shutter until the previous page is prepared', async () =
   expect(mockTakePicture).toHaveBeenCalledTimes(1);
   expect(mockTakePicture).toHaveBeenCalledWith(expect.objectContaining({ shutterSound: false }));
   await act(async () => prepared());
-  expect(hasText('Ready')).toBe(true);
   expect(label('Take photo').props.disabled).toBe(false);
   expect(label('Take photo').props.style).toEqual(readyStyle);
 });
 
-it('prompts for the first manual shot and gives one immediate response to quick taps', async () => {
+it('waits for camera readiness and gives one immediate response to quick taps', async () => {
   let deliverPicture!: (picture: { uri: string }) => void;
   mockTakePicture.mockReturnValueOnce(new Promise(resolve => { deliverPicture = resolve; }));
   await openCamera();
@@ -289,7 +298,6 @@ it('prompts for the first manual shot and gives one immediate response to quick 
   await press(label('Take photo'));
   expect(mockTakePicture).not.toHaveBeenCalled();
   await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
-  expect(hasText('Tap the shutter')).toBe(true);
   const shutter = label('Take photo');
   await act(async () => { shutter.props.onPress(); shutter.props.onPress(); });
   expect(mockTakePicture).toHaveBeenCalledTimes(1);
@@ -299,7 +307,6 @@ it('prompts for the first manual shot and gives one immediate response to quick 
   await act(async () => deliverPicture({ uri: 'camera' }));
   expect(mockImpact.mock.calls.filter(([style]) => style === 'rigid')).toHaveLength(1);
   await pressText('Retake');
-  expect(hasText('Ready')).toBe(true);
   expect(label('Take photo').props.disabled).toBe(false);
 });
 
@@ -523,22 +530,23 @@ it('keeps JPEG progress until a library error and allows a fresh export', async 
   }
 });
 
-it('disables Compare when an older page has no original', async () => {
+it('disables Before when an older page has no original', async () => {
   jest.mocked(heldPhoto).mockImplementation(p => p);
   await acceptFirstPage();
   await pressText('Finish scan');
   const compare = find(node => node.type === 'Pressable' && node.queryAll(
-    child => child.type === 'Text' && child.children.includes('Compare')).length > 0);
+    child => child.type === 'Text' && child.children.includes('Before')).length > 0);
   expect(compare.props.disabled).toBe(true);
 });
 
-it('shows the untouched photo on a tap of Compare or while holding the page without saving a filter', async () => {
+it('shows the untouched photo on a tap of Before or while holding the page without saving a filter', async () => {
   await acceptFirstPage();
   await pressText('Finish scan');
   const images = () => root.container.queryAll(node => node.type === 'Image').map(node => node.props.source.uri);
-  await pressText('Compare');
+  await pressText('Before');
+  await pressText('Before');
   expect(images()).toContain('original-p1.jpg');
-  await pressText('Compare');
+  await pressText('After');
   expect(images()).not.toContain('original-p1.jpg');
   jest.useFakeTimers();
   try {
@@ -590,14 +598,46 @@ it('keeps the pager at the current page while pinching and panning, then re-enab
     await send('onTouchEnd', [], [touch(0, 200, 300)]);
   }
   expect(pager().props.scrollEnabled).toBe(true);
-  await pressText('Compare');
+  await pressText('Before');
   await act(async () => pager().props.onScroll({ nativeEvent: { contentOffset: { x: 400 } } }));
   const second = label('Page 2 of 2');
+  expect(second.queryAll(node => node.props.source?.uri === 'original-p2.jpg')).toHaveLength(0);
   expect(second.queryAll(node => node.props.source?.uri === 'p2.jpg')).toHaveLength(1);
   expect(root.container.queryAll(node => node.props.source?.uri === 'original-p1.jpg')).toHaveLength(0);
 });
 
-it('shows the current Grayscale strength on open and hides it for Original', async () => {
+it('keeps the batch strength slider scoped to the selected pages', async () => {
+  jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg', 'p3.jpg'] });
+  jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
+  jest.mocked(cleanPages).mockResolvedValue(0);
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await pressText('Select');
+  await press(label('Page 1'));
+  await press(label('Page 3'));
+  await press(label('Save or filter'));
+  await pressText('Filter these pages');
+  const slider = label('Clean-up strength');
+  await act(async () => {
+    slider.props.onSlidingStart();
+    slider.props.onSlidingComplete(1.5);
+  });
+  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg', 'p3.jpg'], { kind: 'clean', strength: 1.5 }, expect.any(Function));
+});
+
+it('returns to Pages with Done when reopening a captured page', async () => {
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await pressText('Pages');
+  await press(label('Edit page 1'));
+  const editor = find(node => node.type === 'Modal' && node.props.visible && node.props.onDismiss);
+  await press(editor.queryAll(node => node.props.accessibilityLabel === 'Done')[0]);
+  expect(root.container.queryAll(node => node.type === 'Modal' && node.props.visible)).toHaveLength(0);
+  expect(savePdf).not.toHaveBeenCalled();
+  expect(saveJpegs).not.toHaveBeenCalled();
+});
+
+it('opens Strength at the current Grayscale value and disables it for Original', async () => {
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'gray', strength: 1.5 });
   jest.mocked(cleanPages).mockImplementationOnce(async (_pages, filter) => {
     jest.mocked(sharedFilter).mockReturnValue(filter ?? null);
@@ -606,9 +646,12 @@ it('shows the current Grayscale strength on open and hides it for Original', asy
   await acceptFirstPage();
   await pressText('Finish scan');
 
+  await pressText('Strength');
   expect(label('Clean-up strength').props.value).toBe(1.5);
   await press(label('Original'));
-  expect(root.container.queryAll(node => node.type === 'Slider')).toHaveLength(0);
+  const strength = find(node => node.type === 'Pressable' && node.queryAll(
+    child => child.type === 'Text' && child.children.includes('Strength')).length > 0);
+  expect(strength.props.disabled).toBe(true);
 });
 
 it('gives filter selection feedback through Android system haptics on older phones', async () => {
@@ -651,7 +694,7 @@ it('gives one selection cue as the thumb enters the Normal detent and lifts ther
   });
   await acceptFirstPage();
   await pressText('Finish scan');
-  await press(label('Clean'));
+  await pressText('Strength');
   const slider = label('Clean-up strength');
   await act(async () => {
     slider.props.onSlidingStart();
@@ -685,6 +728,7 @@ it('shows a detail-sized strength preview in the same position as the original a
   }
   const transform = () => page().queryAll(node => !!node.props.style?.transform)[0].props.style.transform;
   const inspected = transform();
+  await pressText('Strength');
   expect(inspected).toEqual([{ translateX: 40 }, { translateY: 0 }, { scale: 2 }]);
   await act(async () => {
     label('Clean-up strength').props.onSlidingStart();
@@ -695,7 +739,7 @@ it('shows a detail-sized strength preview in the same position as the original a
   const preview = page().queryAll(node => node.type === 'SkiaImage')[0];
   expect(preview.props.width).toBeGreaterThan(400);
   expect(preview.props.height / preview.props.width).toBeCloseTo(1.5);
-  await pressText('Compare');
+  await pressText('Before');
   expect(page().queryAll(node => node.props.source?.uri === 'original-p1.jpg')).toHaveLength(1);
   expect(transform()).toEqual(inspected);
   await act(async () => {
@@ -730,7 +774,7 @@ it('shows delayed batch filter progress inside the editor and clears it after a 
     .queryAll(node => node.type === 'Text' && node.children.includes(status)).length > 0;
   jest.useFakeTimers();
   try {
-    await pressText('Use on all 2 pages');
+    await pressText('Apply to all 2');
     expect(editorHas('Processing page 1 of 2')).toBe(false);
     await act(async () => jest.advanceTimersByTime(1000));
     expect(editorHas('Processing page 1 of 2')).toBe(true);
@@ -760,6 +804,15 @@ it('offers Retry when the camera never reports ready', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('identifies the page a retake will replace before the shutter is pressed', async () => {
+  await acceptFirstPage();
+  await press(label('1 page taken. Review pages'));
+  const chooser = find(node => node.type === 'FlatList' && node.props.data === draft.pages);
+  await act(async () => chooser.props.renderItem({ item: draft.pages[0], index: 0 }).props.onPress());
+  await pressText('Retake');
+  expect(hasText('Retake page 1')).toBe(true);
 });
 
 it('appends the next page after Android Back leaves review', async () => {
@@ -907,6 +960,7 @@ it('saves the current filter and strength for new scans on explicit request', as
   });
   await acceptFirstPage();
   await pressText('Finish scan');
+  await pressText('Strength');
   await act(async () => {
     const slider = label('Clean-up strength');
     slider.props.onSlidingStart();
@@ -915,6 +969,8 @@ it('saves the current filter and strength for new scans on explicit request', as
   });
   expect(setDefaultFilter).not.toHaveBeenCalled();
 
+  await press(label('Page options'));
+  expect(setDefaultFilter).not.toHaveBeenCalled();
   await pressText('Use for new scans');
 
   expect(setDefaultFilter).toHaveBeenCalledWith({ kind: 'gray', strength: 1.5 });
@@ -960,7 +1016,7 @@ it('uses session sound for the shutter and once per confirmed export', async () 
   await press(label('Take photo'));
   expect(mockTakePicture).toHaveBeenLastCalledWith(expect.objectContaining({ shutterSound: false }));
   await pressText('Retake');
-  await pressText('Sound off');
+  await press(label('Sound off'));
   await press(label('Take photo'));
   expect(mockTakePicture).toHaveBeenLastCalledWith(expect.objectContaining({ shutterSound: true }));
   await pressText('Finish scan');

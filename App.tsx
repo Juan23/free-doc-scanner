@@ -4,7 +4,7 @@ import { Camera, CameraView } from 'expo-camera';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -51,7 +51,7 @@ const C = {
   hairline: '#E7E9ED',
   accent: '#2457E6',
   accentSoft: '#EAF0FE',
-  tile: '#F2F3F5',
+  tile: '#EDF0F4',
   dashed: '#B9C0CB',
   chevron: '#9AA1AD',
   danger: '#D92D20',
@@ -59,7 +59,10 @@ const C = {
 
 const bottomPad = (inset: number) => Math.max(inset + 12, 16);
 
-const PILL_H = 60;
+const PILL_H = 52;
+const CAPTURE_INSET = 8;
+const THUMB_START = 22;
+const CAPTURE_THUMB_WIDTH = 44;
 
 const pagesLabel = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`;
 
@@ -569,7 +572,7 @@ function Home(props: {
 }) {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
-  const card = (width - 40 - 14) / 2;
+  const card = (width - 40 - 16) / 2;
   const pillRoom = PILL_H + bottomPad(insets.bottom);
   const header = (
     <View style={styles.homeHeader}>
@@ -599,7 +602,7 @@ function Home(props: {
         contentContainerStyle={[styles.gridList, { paddingBottom: pillRoom + 24 }]}
         data={props.scans}
         numColumns={2}
-        columnWrapperStyle={styles.homeRow}
+        columnWrapperStyle={styles.gridRow}
         keyExtractor={(s) => s.id}
         renderItem={({ item }) => (
           <Pressable
@@ -610,10 +613,7 @@ function Home(props: {
             onPress={() => props.onOpen(item)}
             style={[styles.card, { width: card }, props.busy && styles.disabled]}>
             <View style={styles.tile}>
-              <View style={styles.tilePages}>
-                {item.pages.length > 1 && <View style={[styles.tilePage, styles.tileBehind]} />}
-                <Image source={{ uri: props.shown(item.pages[0]) }} style={styles.tilePage} resizeMode="cover" resizeMethod="resize" />
-              </View>
+              <Image source={{ uri: props.shown(item.pages[0]) }} style={styles.tilePage} resizeMode="contain" resizeMethod="resize" />
             </View>
             <View>
               <Text style={styles.cardName} numberOfLines={2}>{item.name}</Text>
@@ -664,9 +664,7 @@ const snapped = (s: number) => (Math.abs(s - 1) < 0.1 ? 1 : s);
 const strengthText = (s: number) =>
   Number.isInteger(s) ? STRENGTH_NAMES[s] : `Between ${STRENGTH_NAMES[Math.floor(s)]} and ${STRENGTH_NAMES[Math.ceil(s)]}`;
 
-type Cell = { key: string; uri?: string; n?: number };
-
-function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportKind) => void }) {
+function ExportButtons({ busy, onSave, dark }: { dark?: boolean; busy: boolean; onSave: (kind: ExportKind) => void }) {
   const disabled = busy && styles.disabled;
   return (
     <>
@@ -677,8 +675,8 @@ function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportK
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('jpeg')}
-        style={[styles.action, styles.secondary, disabled]}>
-        <Text style={styles.secondaryText} maxFontSizeMultiplier={1.5}>Save JPEG</Text>
+        style={[styles.action, dark ? styles.darkJpeg : styles.secondary, disabled]}>
+        <Text style={dark ? styles.darkButtonText : styles.secondaryText} maxFontSizeMultiplier={1.5}>Save JPEG</Text>
       </MotionButton>
       <MotionButton
         accessibilityRole="button"
@@ -687,8 +685,8 @@ function ExportButtons({ busy, onSave }: { busy: boolean; onSave: (kind: ExportK
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('pdf')}
-        style={[styles.action, styles.primary, disabled]}>
-        <Text style={styles.primaryText} maxFontSizeMultiplier={1.5}>Save PDF</Text>
+        style={[styles.action, dark ? styles.darkPdf : styles.primary, disabled]}>
+        <Text style={dark ? styles.darkButtonText : styles.primaryText} maxFontSizeMultiplier={1.5}>Save PDF</Text>
       </MotionButton>
     </>
   );
@@ -722,6 +720,7 @@ function Detail(props: {
   const [editorIndex, setEditorIndex] = useState<number | null>(props.editFirst ? 0 : null);
   const [automaticEditor, setAutomaticEditor] = useState(props.editFirst);
   const [current, setCurrent] = useState(0);
+  const [pageOptions, setPageOptions] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [turning, setTurning] = useState<{ page: string; turn: number } | null>(null);
   const [lockedPage, setLockedPage] = useState<string | null>(null);
@@ -798,10 +797,6 @@ function Detail(props: {
     onPreview: livePreview.preview,
     onUseForNewScans: props.onUseForNewScans,
   };
-  const data: Cell[] = [
-    ...scan.pages.map((uri, i) => ({ key: uri, uri, n: i + 1 })),
-    ...(!picked ? [{ key: 'add' }] : []),
-  ];
   const disabled = busy && styles.disabled;
   const closeFilterPanel = () => {
     setTapped(null);
@@ -820,6 +815,7 @@ function Detail(props: {
   };
   const closeEditor = () => {
     exportSource.current = null;
+    setPageOptions(false);
     setAutomaticEditor(false);
     setEditorIndex(null);
     setLockedPage(null);
@@ -918,9 +914,9 @@ function Detail(props: {
       <FlatList
         style={styles.flex}
         keyboardShouldPersistTaps="handled"
-        data={data}
+        data={scan.pages}
         numColumns={2}
-        keyExtractor={(c) => c.key}
+        keyExtractor={(uri) => uri}
         contentContainerStyle={styles.gridContent}
         columnWrapperStyle={styles.gridRow}
         ListHeaderComponent={
@@ -956,10 +952,16 @@ function Detail(props: {
                 {!picked && (
                   <Pressable
                     accessibilityRole="button"
+                    accessibilityLabel="Add pages"
+                    accessibilityState={{ disabled: busy }}
                     disabled={busy}
-                    onPress={() => props.onNameChange(scan.name)}
-                    style={[styles.navButton, disabled]}>
-                    <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Rename</Text>
+                    onPress={props.onAdd}
+                    style={[styles.addPages, disabled]}>
+                    <View style={styles.plus}>
+                      <View style={[styles.plusBar, styles.plusH]} />
+                      <View style={[styles.plusBar, styles.plusV]} />
+                    </View>
+                    <Text style={styles.addText} maxFontSizeMultiplier={1.5}>Add pages</Text>
                   </Pressable>
                 )}
               </View>
@@ -967,48 +969,28 @@ function Detail(props: {
             <Text style={styles.subtitle}>{pagesLabel(scan.pages.length)}</Text>
           </View>
         }
-        renderItem={({ item }) => {
-          const { uri } = item;
-          const size = { width: cell, height: (cell * 4) / 3 };
-          if (uri) {
-            const on = !!picked?.includes(uri);
-            return (
-              <Pressable
-                accessibilityRole={picked ? 'checkbox' : 'button'}
-                accessibilityLabel={picked ? `Page ${item.n}` : `Edit page ${item.n}`}
-                accessibilityState={picked ? { checked: on, disabled: busy } : { disabled: busy }}
-                disabled={busy}
-                onLongPress={() => props.onPick(pickOnLongPress(picked, uri))}
-                onPress={() => {
-                  if (picked) return props.onPick(on ? picked.filter((p) => p !== uri) : [...picked, uri]);
-                  const i = item.n! - 1;
-                  setCurrent(i);
-                  setEditorIndex(i);
-                }}
-                style={[styles.pageTile, size, on && styles.pageTilePicked, disabled]}>
-                <Image source={{ uri: props.shown(uri) }} style={styles.pageImage} resizeMode="contain" resizeMethod="resize" />
-                <View style={styles.numChip}>
-                  <Text style={styles.numText} importantForAccessibility="no" accessible={false} maxFontSizeMultiplier={1.5}>
-                    {item.n}
-                  </Text>
-                </View>
-                {picked && <View style={[styles.pickMark, on && styles.pickMarkOn]}>{on && <Check />}</View>}
-              </Pressable>
-            );
-          }
+        renderItem={({ item: uri, index }) => {
+          const on = !!picked?.includes(uri);
           return (
             <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Add pages"
-              accessibilityState={{ disabled: busy }}
+              accessibilityRole={picked ? 'checkbox' : 'button'}
+              accessibilityLabel={picked ? `Page ${index + 1}` : `Edit page ${index + 1}`}
+              accessibilityState={picked ? { checked: on, disabled: busy } : { disabled: busy }}
               disabled={busy}
-              onPress={props.onAdd}
-              style={[styles.addTile, size, disabled]}>
-              <View style={styles.plus}>
-                <View style={[styles.plusBar, styles.plusH]} />
-                <View style={[styles.plusBar, styles.plusV]} />
+              onLongPress={() => props.onPick(pickOnLongPress(picked, uri))}
+              onPress={() => {
+                if (picked) return props.onPick(on ? picked.filter((p) => p !== uri) : [...picked, uri]);
+                setCurrent(index);
+                setEditorIndex(index);
+              }}
+              style={[styles.card, { width: cell }, disabled]}>
+              <View style={[styles.tile, on && styles.pageTilePicked]}>
+                <Image source={{ uri: props.shown(uri) }} style={styles.tilePage} resizeMode="contain" resizeMethod="resize" />
+                {picked && <View style={[styles.pickMark, on && styles.pickMarkOn]}>{on && <Check />}</View>}
               </View>
-              <Text style={styles.addText} maxFontSizeMultiplier={1.5}>Add pages</Text>
+              <Text style={styles.cardName} importantForAccessibility="no" accessible={false} maxFontSizeMultiplier={1.5}>
+                Page {index + 1}
+              </Text>
             </Pressable>
           );
         }}
@@ -1017,9 +999,6 @@ function Detail(props: {
         <View accessibilityLiveRegion="polite" collapsable={false}>
           {!!props.message && <Toast message={props.message} />}
         </View>
-        {!picked && (
-          <Text style={styles.hint} maxFontSizeMultiplier={1.5}>Tap a page to filter or rotate it</Text>
-        )}
         <View style={styles.saveBar}>
           {picked ? (
             <Pressable
@@ -1043,10 +1022,10 @@ function Detail(props: {
         visible={editing}
         animationType="fade"
         statusBarTranslucent
-        onRequestClose={closeEditor}
+        onRequestClose={pageOptions ? () => setPageOptions(false) : closeEditor}
         onDismiss={() => finishExportDismissal('editor')}>
         <StatusBar style="light" />
-        <View style={[styles.editor, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
+        <View style={[styles.pageEditor, { paddingTop: insets.top + 8 }]}>
           <View style={styles.nav}>
             <Pressable
               accessibilityRole="button"
@@ -1056,34 +1035,21 @@ function Detail(props: {
               <Chevron color="#fff" left />
               <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Pages</Text>
             </Pressable>
-            <Text style={styles.editorCount} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.5}>
-              Page {current + 1} of {scan.pages.length}
-            </Text>
-            <View style={styles.navRight}>
-              <Pressable
-                accessibilityRole="button"
-                disabled={!canCompare}
-                accessibilityState={{ selected: comparing, disabled: !canCompare }}
-                onPress={() => setComparing((on) => !on)}
-                style={[styles.navButton, !canCompare && styles.disabled, comparing && styles.compareOn]}>
-                <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Compare</Text>
-              </Pressable>
-              <MotionButton
-                accessibilityRole="button"
-                accessibilityLabel={`Rotate page ${current + 1}`}
-                accessibilityState={{ disabled: busy }}
-                disabled={busy}
-                onPress={() => {
-                  const page = scan.pages[current];
-                  setTurning({ page, turn: (props.turns[page] ?? 0) + 1 });
-                  props.onRotate(page);
-                }}
-                style={[styles.navButton, disabled]}>
-                <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Rotate</Text>
-              </MotionButton>
+            <View pointerEvents="none" style={styles.centerCount}>
+              <Text style={styles.navCountDark} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.5}>
+                {current + 1} of {scan.pages.length}
+              </Text>
             </View>
+            <Pressable
+              accessibilityLabel="Page options"
+              accessibilityRole="button"
+              disabled={busy || !recorded}
+              onPress={() => setPageOptions(true)}
+              style={[styles.navButton, (busy || !recorded) && styles.disabled]}>
+              <Text style={styles.pageDots}>⋯</Text>
+            </Pressable>
           </View>
-          <View style={styles.flex}>
+          <View style={[styles.flex, { marginTop: 12 }]}>
             {editing && <FlatList
               style={styles.flex}
               onLayout={(e) => setPagerHeight(e.nativeEvent.layout.height)}
@@ -1148,46 +1114,86 @@ function Detail(props: {
               {!!props.message && <Toast message={props.message} style={styles.editorToast} />}
             </View>
           </View>
-          {editedPage && (
-            <FilterStrip
-              {...stripProps}
-              onPreview={(filter) => {
-                setComparing(false);
-                livePreview.preview(filter);
+          <View style={styles.compareRow}>
+            <View style={styles.segments}>
+              {['Before', 'After'].map((title) => {
+                const before = title === 'Before';
+                const selected = comparing === before;
+                const unavailable = before && !canCompare;
+                return (
+                  <Pressable
+                    key={title}
+                    accessibilityRole="button"
+                    disabled={unavailable}
+                    accessibilityState={{ selected, disabled: unavailable }}
+                    onPress={() => setComparing(before)}
+                    style={[styles.segment, selected && styles.segmentOn, unavailable && styles.disabled]}>
+                    <Text style={[styles.segmentLabel, selected && styles.segmentLabelOn]} maxFontSizeMultiplier={1.5}>{title}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <MotionButton
+              accessibilityRole="button"
+              accessibilityLabel={`Rotate page ${current + 1}`}
+              accessibilityState={{ disabled: busy }}
+              disabled={busy}
+              onPress={() => {
+                const page = scan.pages[current];
+                setTurning({ page, turn: (props.turns[page] ?? 0) + 1 });
+                props.onRotate(page);
               }}
-              onFilter={(filter, kindChanged) => {
-                setComparing(false);
-                if (filter.kind !== recorded?.kind) livePreview.session.hide();
-                return livePreview.session.store(filter, (f) => props.onFilterPage(editedPage, f, kindChanged), { keep: 'untilPageLoads' });
-              }}
-            />
-          )}
-          <View style={styles.editorDone}>
-            {recorded && scan.pages.length > 1 && (
+              style={[styles.toolButton, disabled]}>
+              <EditorIcon name="rotate" />
+              <Text style={styles.toolLabel} maxFontSizeMultiplier={1.5}>Rotate</Text>
+            </MotionButton>
+          </View>
+          <View style={[styles.editorPanel, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+            {editedPage && (
+              <FilterStrip
+                {...stripProps}
+                key={editing ? editedPage : undefined}
+                editor={{ count: scan.pages.length, apply: (filter) => props.onFilterPages(scan.pages, filter) }}
+                onPreview={(filter) => {
+                  setComparing(false);
+                  livePreview.preview(filter);
+                }}
+                onFilter={(filter, kindChanged) => {
+                  setComparing(false);
+                  if (filter.kind !== recorded?.kind) livePreview.session.hide();
+                  return livePreview.session.store(filter, (f) => props.onFilterPage(editedPage, f, kindChanged), { keep: 'untilPageLoads' });
+                }}
+              />
+            )}
+            <View style={styles.editorDone}>
+              {automaticEditor ? (
+                <ExportButtons dark busy={busy} onSave={(kind) => saveFromModal(kind, 'editor')} />
+              ) : (
+                <MotionButton
+                  accessibilityRole="button"
+                  accessibilityLabel="Done"
+                  onPress={closeEditor}
+                  style={[styles.action, styles.darkPdf]}>
+                  <Text style={styles.darkButtonText} maxFontSizeMultiplier={1.5}>Done</Text>
+                </MotionButton>
+              )}
+            </View>
+          </View>
+          {pageOptions && recorded && (
+            <View style={StyleSheet.absoluteFill}>
+              <Pressable style={StyleSheet.absoluteFill} onPress={() => setPageOptions(false)} />
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Use this page's filter on all ${scan.pages.length} pages`}
-                accessibilityState={{ disabled: busy }}
                 disabled={busy}
-                onPress={() => props.onFilterPages(scan.pages, recorded)}
-                style={[styles.useOnAll, disabled]}>
-                <Text style={styles.filterActionText} maxFontSizeMultiplier={1.5}>
-                  Use on all {scan.pages.length} pages
-                </Text>
+                style={[styles.pageMenu, { top: insets.top + 8 + NAV_HEIGHT }]}
+                onPress={() => {
+                  setPageOptions(false);
+                  props.onUseForNewScans(recorded);
+                }}>
+                <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Use for new scans</Text>
               </Pressable>
-            )}
-            {automaticEditor ? (
-              <ExportButtons busy={busy} onSave={(kind) => saveFromModal(kind, 'editor')} />
-            ) : (
-              <MotionButton
-                accessibilityRole="button"
-                accessibilityLabel="Done"
-                onPress={closeEditor}
-                style={styles.doneButton}>
-                <Text style={styles.doneText} maxFontSizeMultiplier={1.5}>Done</Text>
-              </MotionButton>
-            )}
-          </View>
+            </View>
+          )}
           {editing && <ProgressOverlay status={props.progressStatus} />}
         </View>
       </Modal>
@@ -1295,6 +1301,12 @@ function Detail(props: {
           style={StyleSheet.absoluteFill}
         />
         <View style={[styles.menu, { top: insets.top + 8 + 44 }]}>
+          <Pressable accessibilityRole="button" onPress={() => {
+            setMenuOpen(false);
+            props.onNameChange(scan.name);
+          }} style={styles.menuItem}>
+            <Text style={[styles.menuText, styles.manageMenuText]} maxFontSizeMultiplier={1.5}>Rename</Text>
+          </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Manage pages" onPress={() => {
             setMenuOpen(false);
             props.onManage();
@@ -1337,8 +1349,23 @@ function LivePage({ image, fade, style, width, height }: {
   );
 }
 
+const editorIcons = {
+  rotate: 'M2 2V7H7 M2 7A7.5 7.5 0 1 1 2 12 M7 7H12V12H7Z',
+  apply: 'M2 6L9 2.5L16 6L9 9.5Z M2 9L9 12.5L16 9 M2 12L9 15.5L16 12',
+  strength: 'M2 5H5 M8 5H16 M2 13H10 M13 13H16 M5 5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0 M10 13a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0',
+};
+
+function EditorIcon({ name }: { name: keyof typeof editorIcons }) {
+  return (
+    <Canvas style={{ width: 18, height: 18 }} pointerEvents="none">
+      <Path path={editorIcons[name]} color="#DFE3EB" style="stroke" strokeWidth={1.4} strokeJoin="round" strokeCap="round" />
+    </Canvas>
+  );
+}
+
 // The filter strip of the page editor and of the Select sheet's filter panel; both sit on a dark background.
 function FilterStrip(props: {
+  editor?: { count: number; apply: (filter: Filter) => void };
   thumbs: Record<Filter['kind'], SkImage> | null;
   recorded: Filter | null;
   busy: boolean;
@@ -1348,11 +1375,14 @@ function FilterStrip(props: {
   onFilter: (filter: Filter, kindChanged?: boolean) => void;
   onUseForNewScans: (filter: Filter) => void;
 }) {
-  const { recorded, thumbs } = props;
+  const { recorded, thumbs, editor } = props;
+  const thumbWidth = editor ? 68 : THUMB_W;
+  const thumbHeight = editor ? 52 : THUMB_H;
   const busy = props.busy || props.finishing;
   const disabled = busy && styles.disabled;
   // Bumped to put the thumb back when a release changes nothing.
   const [resets, setResets] = useState(0);
+  const [strengthOpen, setStrengthOpen] = useState(false);
   const touching = useRef(false);
   const atNormal = useRef(false);
   const snapWithFeedback = (v: number) => {
@@ -1376,47 +1406,49 @@ function FilterStrip(props: {
       props.onPreview(null);
     } else props.onFilter({ kind: recorded.kind, strength });
   };
+  const adjustable = recorded && recorded.kind !== 'original';
+  const slider = adjustable && (
+    <View style={[styles.strengths, editor ? styles.editorSlider : styles.sheetSlider, disabled]}>
+      <Text style={styles.strengthText} maxFontSizeMultiplier={1.5}>Light</Text>
+      <View style={styles.strengthTrack}>
+        <View style={styles.strengthMark} />
+        <Slider
+          // Remounted when the strength changes elsewhere (another page): the slider only reads value as it mounts, and 0 not at all.
+          key={`${recorded.kind}:${recorded.strength}:${resets}`}
+          style={styles.strengthSlider}
+          minimumValue={0}
+          maximumValue={2}
+          value={recorded.strength}
+          disabled={busy}
+          minimumTrackTintColor="#fff"
+          maximumTrackTintColor="#5A5F69"
+          thumbTintColor="#fff"
+          accessibilityLabel="Clean-up strength"
+          accessibilityValue={{ text: strengthText(recorded.strength) }}
+          // Each page clean holds about 100 MB of bitmaps, so pages are stored when the finger lifts; as it moves, only the screen shows it.
+          onSlidingStart={() => {
+            touching.current = true;
+            atNormal.current = recorded.strength === 1;
+          }}
+          onSlidingComplete={(v) => {
+            const strength = touching.current ? snapWithFeedback(v) : snapped(v);
+            touching.current = false;
+            release(strength);
+          }}
+          // A screen reader or a keyboard moves the thumb with no touch, so no lift follows: each step is applied.
+          onValueChange={(v) => {
+            if (touching.current) props.onPreview({ kind: recorded.kind, strength: snapWithFeedback(v) });
+            else release(v);
+          }}
+        />
+      </View>
+      <Text style={styles.strengthText} maxFontSizeMultiplier={1.5}>Strong</Text>
+    </View>
+  );
   return (
-    <View style={styles.strip}>
-      {recorded && recorded.kind !== 'original' && (
-        <View style={[styles.strengths, disabled]}>
-          <Text style={styles.strengthText} maxFontSizeMultiplier={1.5}>Light</Text>
-          <View style={styles.strengthTrack}>
-            <View style={styles.strengthMark} />
-            <Slider
-              // Remounted when the strength changes elsewhere (another page): the slider only reads value as it mounts, and 0 not at all.
-              key={`${recorded.kind}:${recorded.strength}:${resets}`}
-              style={styles.strengthSlider}
-              minimumValue={0}
-              maximumValue={2}
-              value={recorded.strength}
-              disabled={busy}
-              minimumTrackTintColor="#fff"
-              maximumTrackTintColor="#5A5F69"
-              thumbTintColor="#fff"
-              accessibilityLabel="Clean-up strength"
-              accessibilityValue={{ text: strengthText(recorded.strength) }}
-              // Each page clean holds about 100 MB of bitmaps, so pages are stored when the finger lifts; as it moves, only the screen shows it.
-              onSlidingStart={() => {
-                touching.current = true;
-                atNormal.current = recorded.strength === 1;
-              }}
-              onSlidingComplete={(v) => {
-                const strength = touching.current ? snapWithFeedback(v) : snapped(v);
-                touching.current = false;
-                release(strength);
-              }}
-              // A screen reader or a keyboard moves the thumb with no touch, so no lift follows: each step is applied.
-              onValueChange={(v) => {
-                if (touching.current) props.onPreview({ kind: recorded.kind, strength: snapWithFeedback(v) });
-                else release(v);
-              }}
-            />
-          </View>
-          <Text style={styles.strengthText} maxFontSizeMultiplier={1.5}>Strong</Text>
-        </View>
-      )}
-      <View style={styles.thumbs} accessibilityRole="radiogroup" accessibilityLabel="Filter">
+    <View style={editor ? styles.editorStrip : styles.strip}>
+      {!editor && slider}
+      <View style={editor ? styles.editorThumbs : styles.thumbs} accessibilityRole="radiogroup" accessibilityLabel="Filter">
         {FILTER_KINDS.map(({ kind, label }) => {
           const checked = recorded?.kind === kind;
           return (
@@ -1426,15 +1458,21 @@ function FilterStrip(props: {
               accessibilityLabel={label}
               accessibilityState={{ checked, disabled: busy }}
               disabled={busy}
-              onPress={() => { if (!checked) props.onFilter({ kind, strength: 1 }, true); }}
-              style={[styles.thumb, disabled]}>
-              <View style={[styles.thumbBox, checked && styles.thumbBoxOn]}>
-                <Canvas style={styles.thumbCanvas}>
-                  {thumbs && <SkiaImage image={thumbs[kind]} x={0} y={0} width={THUMB_W} height={THUMB_H} fit="cover" />}
-                </Canvas>
+              onPress={() => {
+                if (checked) return;
+                setStrengthOpen(false);
+                props.onFilter({ kind, strength: 1 }, true);
+              }}
+              style={[styles.thumb, editor && styles.editorThumb, disabled]}>
+              <View style={[styles.thumbBox, checked && (editor ? styles.blueRing : styles.thumbBoxOn)]}>
+                <View style={editor && styles.roundedThumb}>
+                  <Canvas style={{ width: thumbWidth, height: thumbHeight }}>
+                    {thumbs && <SkiaImage image={thumbs[kind]} x={0} y={0} width={thumbWidth} height={thumbHeight} fit="cover" />}
+                  </Canvas>
+                </View>
               </View>
               <Text
-                style={[styles.thumbLabel, checked && styles.thumbLabelOn]}
+                style={[styles.thumbLabel, checked && (editor ? styles.blueLabel : styles.thumbLabelOn)]}
                 maxFontSizeMultiplier={1.5}
                 numberOfLines={1}
                 adjustsFontSizeToFit>
@@ -1444,7 +1482,40 @@ function FilterStrip(props: {
           );
         })}
       </View>
-      {recorded && (
+      {editor ? (
+        <View style={styles.filterTools}>
+          {strengthOpen && slider ? (
+            <>
+              {slider}
+              <Pressable accessibilityLabel="Close strength" onPress={() => setStrengthOpen(false)} style={styles.navButton}>
+                <Text style={styles.editorAction}>✕</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              {recorded && editor.count > 1 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use this page's filter on all ${editor.count} pages`}
+                  disabled={busy}
+                  onPress={() => editor.apply(recorded)}
+                  style={[styles.toolButton, { marginRight: 'auto' }, disabled]}>
+                  <EditorIcon name="apply" />
+                  <Text style={styles.toolLabel} maxFontSizeMultiplier={1.3}>Apply to all {editor.count}</Text>
+                </Pressable>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy || !adjustable}
+                onPress={() => setStrengthOpen(true)}
+                style={[styles.toolButton, (busy || !adjustable) && styles.disabled]}>
+                <EditorIcon name="strength" />
+                <Text style={styles.toolLabel} maxFontSizeMultiplier={1.3}>Strength</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      ) : recorded && (
         <Pressable
           accessibilityRole="button"
           disabled={busy}
@@ -1528,7 +1599,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   const reviewOpen = !!photo;
   const { width } = useWindowDimensions();
   const thumbnailTransform = useMemo(() => [
-    { translateX: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [0, (width / 2 - 44) * (I18nManager.isRTL ? -1 : 1)] }) },
+    { translateX: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [0, (width / 2 - THUMB_START - CAPTURE_THUMB_WIDTH / 2) * (I18nManager.isRTL ? -1 : 1)] }) },
     { translateY: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [0, -104] }) },
     { scale: thumbnailTravel.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) },
   ], [width, thumbnailTravel]);
@@ -1540,7 +1611,6 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   }, [reviewOpen, cornerReveal]);
   const [working, setWorking] = useState(false);
   const [shotStage, setShotStage] = useState<'capturing' | 'preparing' | null>(null);
-  const [hasShot, setHasShot] = useState(false);
   const [ready, setReady] = useState(false);
   const [shutterSound, setShutterSound] = useState(false);
   const [torch, setTorch] = useState(false);
@@ -1577,7 +1647,6 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
         setShotStage('preparing');
         try {
           setPhoto({ uri: picture.uri, ...(await reviewPhoto(picture.uri)) });
-          setHasShot(true);
           impactFeedback(true);
         } catch (e) {
           deleteQuietly(picture.uri);
@@ -1669,7 +1738,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   });
 
   const pad = { paddingTop: insets.top, paddingBottom: bottomPad(insets.bottom) };
-  const pageLabel = `Page ${draftPagePosition(props.draft, replacing ?? pages.length)}`;
+  const position = draftPagePosition(props.draft, replacing ?? pages.length);
   const review = photo && (
     <Animated.View style={[styles.corners, pad, { opacity: cornerReveal }]}>
       <View style={styles.cornersBar}>
@@ -1681,11 +1750,11 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
           style={[styles.cornersSide, working && styles.disabled]}>
           <Text style={styles.retakeText} maxFontSizeMultiplier={1.5}>Retake</Text>
         </Pressable>
-        <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
+        <Text style={styles.cornersTitle} maxFontSizeMultiplier={1.5}>{`Page ${position}`}</Text>
         <View style={styles.cornersSide} />
       </View>
       <PageEditor photo={photo} onChange={(corners) => setPhoto({ ...photo, corners })} />
-      <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag a corner to the page’s edge</Text>
+      <Text style={styles.cornersHint} maxFontSizeMultiplier={1.5}>Drag corners to the page edges</Text>
       <View style={styles.cornersRow}>
         <MotionButton
           accessibilityRole="button"
@@ -1693,10 +1762,6 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
           disabled={working}
           onPress={() => keep(false)}
           style={[styles.cornersPill, styles.nextPill, working && styles.disabled]}>
-          <View style={styles.plus}>
-            <View style={[styles.plusBar, styles.plusH, styles.plusWhite]} />
-            <View style={[styles.plusBar, styles.plusV, styles.plusWhite]} />
-          </View>
           <Text style={styles.cornersPillText} maxFontSizeMultiplier={1.5}>Next page</Text>
         </MotionButton>
         <MotionButton
@@ -1712,6 +1777,9 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   );
   const last = pages[pages.length - 1]?.shot;
   const photoWidth = Math.min(viewfinder.width, (viewfinder.height * 3) / 4);
+  const photoHeight = (photoWidth * 4) / 3;
+  const toolsOverlap = (viewfinder.height - photoHeight) / 2 < insets.top + 50;
+  const cameraButton = [styles.cameraButton, toolsOverlap && styles.cameraBackdrop];
   const finalizing = !!props.draft.finalizing;
   useEffect(() => {
     if (ready || cameraError || photoWidth <= 0 || finalizing) return;
@@ -1726,59 +1794,75 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     else if (shotStage === 'preparing') cameraStatus = 'Finding corners…';
     else if (!ready) cameraStatus = 'Opening camera…';
     else if (waitingForCrop) cameraStatus = 'Preparing pages…';
-    else if (!working) cameraStatus = hasShot || pages.length ? 'Ready' : 'Tap the shutter';
+    else if (replacing !== undefined) cameraStatus = `Retake page ${position}`;
   }
   const live = (
     <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
         {/* Sized to the photo's 4:3 so the preview shows exactly what the shutter takes. */}
         {photoWidth > 0 && !props.draft.finalizing && (
-          <CameraView
-            key={cameraKey}
-            ref={camera}
-            onMountError={(e) => { setReady(false); setCameraError(e.message); }}
-            style={{ width: photoWidth, height: (photoWidth * 4) / 3 }}
-            facing="back"
-            ratio="4:3"
-            animateShutter={false}
-            enableTorch={torch && !photo}
-            onCameraReady={() => { setReady(true); setCameraError(''); }}
-          />
+          <View style={{ width: photoWidth, height: photoHeight }}>
+            <CameraView
+              key={cameraKey}
+              ref={camera}
+              onMountError={(e) => { setReady(false); setCameraError(e.message); }}
+              style={styles.flex}
+              facing="back"
+              ratio="4:3"
+              animateShutter={false}
+              enableTorch={torch && !photo}
+              onCameraReady={() => { setReady(true); setCameraError(''); }}
+            />
+            {ready && !cameraError && (
+              <View pointerEvents="none" style={styles.frameGuides}>
+                <View style={[styles.guide, { top: 0, left: 0, borderTopWidth: 3, borderLeftWidth: 3 }]} />
+                <View style={[styles.guide, { top: 0, right: 0, borderTopWidth: 3, borderRightWidth: 3 }]} />
+                <View style={[styles.guide, { bottom: 0, left: 0, borderBottomWidth: 3, borderLeftWidth: 3 }]} />
+                <View style={[styles.guide, { bottom: 0, right: 0, borderBottomWidth: 3, borderRightWidth: 3 }]} />
+              </View>
+            )}
+          </View>
         )}
         <Animated.View
           pointerEvents="none"
           style={[StyleSheet.absoluteFill, { backgroundColor: '#000', opacity: shutterShade }]}
         />
         {!!cameraError && <Pressable onPress={() => { setCameraError(''); setReady(false); setCameraKey(k => k + 1); }}><Text style={styles.pillText}>{cameraError} — Retry camera</Text></Pressable>}
-        <View style={[styles.captureTop, { top: insets.top + 8 }]} pointerEvents="none">
-          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{pageLabel}</Text>
+        <View style={[styles.cameraTools, { top: insets.top + 6 }]} pointerEvents="box-none">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close camera"
+            accessibilityState={{ disabled: working }}
+            disabled={working}
+            onPress={cancel}
+            style={[cameraButton, working && styles.disabled]}>
+            <View style={[styles.closeBar, { transform: [{ rotate: '45deg' }] }]} />
+            <View style={[styles.closeBar, { transform: [{ rotate: '-45deg' }] }]} />
+          </Pressable>
+          <View style={styles.flex} pointerEvents="none" />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={shutterSound ? 'Sound on' : 'Sound off'}
+            disabled={working}
+            style={cameraButton}
+            onPress={() => setShutterSound(enabled => !enabled)}>
+            <Canvas style={styles.cameraIcon} pointerEvents="none">
+              <Path path="M 2 8 H 6 L 11 3 V 19 L 6 14 H 2 Z" style="stroke" strokeWidth={1.7} strokeJoin="round" color="#fff" />
+              <Path path={shutterSound ? 'M 14 8 Q 17 11 14 14 M 17 5 Q 23 11 17 17' : 'M 15 9 L 20 14 M 20 9 L 15 14'}
+                style="stroke" strokeWidth={1.7} strokeCap="round" color="#fff" />
+            </Canvas>
+          </Pressable>
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel="Torch"
+            accessibilityState={{ checked: torch }}
+            onPress={() => setTorch(!torch)}
+            style={[cameraButton, torch && styles.torchOn]}>
+            <Canvas style={styles.cameraIcon} pointerEvents="none">
+              <Path path="M 13 2 L 4 13 H 10 L 9 20 L 18 9 H 12 Z" style="stroke" strokeWidth={1.8} strokeJoin="round" color={torch ? '#000' : '#fff'} />
+            </Canvas>
+          </Pressable>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Close camera"
-          accessibilityState={{ disabled: working }}
-          disabled={working}
-          onPress={cancel}
-          style={[styles.closeButton, { top: insets.top + 8 }, working && styles.disabled]}>
-          <View style={[styles.closeBar, { transform: [{ rotate: '45deg' }] }]} />
-          <View style={[styles.closeBar, { transform: [{ rotate: '-45deg' }] }]} />
-        </Pressable>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityLabel="Torch"
-          accessibilityState={{ checked: torch }}
-          onPress={() => setTorch(!torch)}
-          style={[styles.closeButton, styles.torchButton, { top: insets.top + 8 }, torch && styles.torchOn]}>
-          <Canvas style={styles.torchIcon} pointerEvents="none">
-            <Path path="M 11 1 L 3 12 L 9 12 L 7 21 L 15 9 L 9 9 Z" color={torch ? '#000' : '#fff'} />
-          </Canvas>
-        </Pressable>
-        <Pressable
-          disabled={working}
-          style={[styles.soundButton, { top: insets.top + 56 }]}
-          onPress={() => setShutterSound(enabled => !enabled)}>
-          <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{shutterSound ? 'Sound on' : 'Sound off'}</Text>
-        </Pressable>
         {!!cameraStatus && <View style={styles.captureStatus} pointerEvents="none">
           <Text style={styles.captureChip} maxFontSizeMultiplier={1.5}>{cameraStatus}</Text>
         </View>}
@@ -1804,9 +1888,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
                   }}
                 />
               </Animated.View>
-              <View style={styles.thumbBadge}>
-                <Text style={styles.thumbBadgeText} maxFontSizeMultiplier={1.5}>{pages.length}</Text>
-              </View>
+              <Text style={styles.thumbCount} maxFontSizeMultiplier={1.5}>{pages.length}</Text>
             </Pressable>
           )}
         </View>
@@ -1820,14 +1902,14 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
           style={[styles.shutter, shutterDisabled && styles.disabled]}>
           {shotStage || waitingForCrop ? <ActivityIndicator color="#fff" /> : <View style={styles.shutterInner} />}
         </MotionButton>
-        <View style={[styles.captureSlot, styles.captureSlotEnd]}>
+        <View style={styles.captureSlot}>
           {!!last && (
             <MotionButton
               accessibilityRole="button"
               accessibilityState={{ disabled: working }}
               disabled={working}
               onPress={() => step(finish, 'Could not save pages')}
-              style={[styles.donePillCam, working && styles.disabled]}>
+              style={[styles.finishCamera, working && styles.disabled]}>
               <Text style={styles.finishScanText} maxFontSizeMultiplier={1.5}>Finish scan</Text>
             </MotionButton>
           )}
@@ -1873,8 +1955,8 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
   const [box, setBox] = useState({ width: 0, height: 0, pageX: 0, pageY: 0 });
   const [dragPoint, setDragPoint] = useState<{ corner: number; finger: Point } | null>(null);
   const { photo } = props;
-  // Keeps edge handles whole on screen and, with the editor's 20 margin, 48 from the sides, out of Android's swipe-back zone, which would take the drag.
-  const sideMargin = 28;
+  // Android's back gesture can take a drag near the edge of the screen.
+  const sideMargin = Platform.OS === 'android' ? 48 : 16;
   const endMargin = 20;
   const scale = Math.max(
     0,
@@ -1964,12 +2046,13 @@ function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) 
       {scale > 0 && (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
           <SkiaImage image={photo.image} fit="fill" x={left} y={top} width={photo.width * scale} height={photo.height * scale} />
-          <Path path={outline} color="rgba(76,125,255,0.14)" />
-          <Path path={outline} style="stroke" strokeWidth={2.5} color="#6E97FF" />
+          <Path path={outline} color="rgba(61,120,255,0.10)" />
+          <Path path={outline} style="stroke" strokeWidth={2} color="#397BFF" />
           {onScreen.map((p, i) => (
-            <Circle key={i} cx={p.x} cy={p.y} r={12} color="#fff">
-              <Circle cx={p.x} cy={p.y} r={12} style="stroke" strokeWidth={3} color={C.accent} />
-            </Circle>
+            <Fragment key={i}>
+              <Circle cx={p.x} cy={p.y} r={15} color="#fff" />
+              <Circle cx={p.x} cy={p.y} r={12} color="#397BFF" />
+            </Fragment>
           ))}
           {loupe}
         </Canvas>
@@ -2089,7 +2172,7 @@ const styles = StyleSheet.create({
   permissionActions: { flexDirection: 'row', alignSelf: 'stretch', gap: 8 },
   savingText: { color: C.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },
   disabled: { opacity: 0.4 },
-  homeHeader: { paddingHorizontal: 20, paddingBottom: 12 },
+  homeHeader: { paddingHorizontal: 20, paddingBottom: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
   homeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', letterSpacing: -0.5, color: C.text },
   subtitle: { marginTop: 4, fontSize: 14, lineHeight: 20, color: C.muted },
   privacy: { marginTop: 2, flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -2106,32 +2189,31 @@ const styles = StyleSheet.create({
   },
   lockBody: { width: 10, height: 7, marginTop: -1, borderRadius: 2, backgroundColor: C.muted },
   gridList: { paddingHorizontal: 20, paddingTop: 8 },
-  homeRow: { gap: 14, marginBottom: 20 },
-  card: { gap: 8 },
-  tile: { height: 196, borderRadius: 16, backgroundColor: C.tile, alignItems: 'center', justifyContent: 'center' },
-  tilePages: { width: 112, height: 150 },
-  tilePage: {
-    width: 112,
-    height: 150,
-    borderRadius: 3,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: C.hairline,
-    backgroundColor: '#fff',
+  card: { gap: 10 },
+  tile: {
+    aspectRatio: 0.83,
+    maxHeight: 300,
+    borderRadius: 14,
+    backgroundColor: C.tile,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'transparent',
   },
-  tileBehind: { position: 'absolute', top: 5, left: 5 },
-  cardName: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: C.text },
-  cardSub: { fontSize: 13, lineHeight: 18, color: C.muted },
+  tilePage: { width: '78%', height: '86%', boxShadow: '0 3px 8px rgba(21,23,28,0.12)' },
+  cardName: { fontSize: 16, lineHeight: 21, fontWeight: '600', color: C.text },
+  cardSub: { marginTop: 2, fontSize: 13, lineHeight: 18, color: C.muted },
   pillWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pill: {
     minHeight: PILL_H,
-    paddingHorizontal: 34,
-    borderRadius: PILL_H / 2,
+    paddingHorizontal: 48,
+    borderRadius: 15,
     backgroundColor: C.accent,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 10,
-    boxShadow: '0 8px 24px rgba(36, 87, 230, 0.35)',
+    boxShadow: '0 3px 8px rgba(36, 87, 230, 0.16)',
   },
   fade: {
     position: 'absolute',
@@ -2182,9 +2264,19 @@ const styles = StyleSheet.create({
   editor: { flex: 1, backgroundColor: C.text },
   editorCount: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: '#fff' },
   editorAction: { fontSize: 16, fontWeight: '500', color: '#fff' },
-  compareOn: { backgroundColor: '#383D47', borderRadius: 12 },
+  compareRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 22, paddingRight: 14, marginTop: 12, marginBottom: 5 },
+  segments: { flexDirection: 'row', backgroundColor: '#292D35', padding: 3, borderRadius: 12 },
+  segment: { minWidth: 78, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
+  segmentOn: { backgroundColor: '#F7F8FB', borderRadius: 9 },
+  segmentLabel: { fontSize: 15, fontWeight: '600', color: '#A9AFBA' },
+  segmentLabelOn: { color: C.text },
   strip: { paddingTop: 12, gap: 12 },
-  strengths: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', width: '92%', maxWidth: 330, gap: 10, backgroundColor: '#22252B', borderRadius: 12, height: 44, paddingHorizontal: 14 },
+  toolButton: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingHorizontal: 8 },
+  toolLabel: { color: '#DFE3EB', fontSize: 14, fontWeight: '600' },
+  filterTools: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', height: 44, paddingHorizontal: 20 },
+  editorSlider: { flex: 1 },
+  sheetSlider: { width: '92%', maxWidth: 330 },
+  strengths: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 10, backgroundColor: '#22252B', borderRadius: 12, height: 44, paddingHorizontal: 14 },
   strengthText: { fontSize: 15, color: '#C9CDD4' },
   strengthTrack: { flex: 1, height: 40, justifyContent: 'center' },
   strengthMark: { position: 'absolute', alignSelf: 'center', top: 8, width: 2, height: 24, borderRadius: 1, backgroundColor: '#5A5F69' },
@@ -2193,9 +2285,19 @@ const styles = StyleSheet.create({
   thumb: { width: 84, alignItems: 'center', gap: 6 },
   thumbBox: { padding: 3, borderRadius: 10, borderWidth: 2, borderColor: 'transparent' },
   thumbBoxOn: { borderColor: '#fff' },
-  thumbCanvas: { width: THUMB_W, height: THUMB_H },
+  editorStrip: { paddingTop: 11, gap: 5 },
+  editorThumbs: { flexDirection: 'row', paddingHorizontal: 20 },
+  editorThumb: { flex: 1, gap: 4 },
+  roundedThumb: { borderRadius: 6, overflow: 'hidden' },
+  blueRing: { borderColor: '#79ACFF' },
+  blueLabel: { color: '#8BB9FF', fontWeight: '700' },
   thumbLabel: { fontSize: 13, color: '#A9AFBA' },
   thumbLabelOn: { fontWeight: '700', color: '#fff' },
+  pageEditor: { flex: 1, backgroundColor: '#111317' },
+  editorPanel: { backgroundColor: '#1D2026', borderTopWidth: 1, borderTopColor: '#2B2E35' },
+  darkJpeg: { borderRadius: 16, backgroundColor: '#30343D' },
+  darkPdf: { borderRadius: 16, backgroundColor: '#3568F5' },
+  darkButtonText: { color: '#fff', fontSize: 16, fontWeight: '600', textAlign: 'center' },
   editorDone: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2203,11 +2305,11 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 12,
     paddingHorizontal: 20,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#22252B',
   },
-  useOnAll: { flexShrink: 1, minHeight: 48, justifyContent: 'center' },
+  centerCount: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center' },
+  navCountDark: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  pageDots: { color: '#fff', fontSize: 24 },
+  pageMenu: { position: 'absolute', right: 16, paddingHorizontal: 18, paddingVertical: 16, backgroundColor: '#30343D', borderRadius: 14 },
   useForNewScans: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
   filterActionText: { fontSize: 15, color: '#C9CDD4' },
   doneButton: {
@@ -2231,7 +2333,7 @@ const styles = StyleSheet.create({
   nameInput: { minHeight: 44, borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 12, color: C.text, fontSize: 18 },
   nameActions: { justifyContent: 'flex-end' },
   gridContent: { paddingHorizontal: 20 },
-  gridRow: { gap: 16, marginBottom: 16 },
+  gridRow: { gap: 16, marginBottom: 24 },
   pickMark: {
     position: 'absolute',
     top: 6,
@@ -2246,49 +2348,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pickMarkOn: { backgroundColor: C.accent },
-  addTile: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: C.dashed,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-  },
+  addPages: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 2 },
   plus: { width: 26, height: 26, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   plusBar: { position: 'absolute', backgroundColor: C.accent, borderRadius: 1 },
   plusH: { width: 14, height: 2 },
   plusV: { width: 2, height: 14 },
-  addText: { fontSize: 14, fontWeight: '600', color: C.accent, textAlign: 'center' },
+  addText: { fontSize: 16, fontWeight: '500', color: C.accent, textAlign: 'center' },
   bottom: { alignItems: 'center' },
-  hint: { paddingHorizontal: 20, paddingBottom: 12, fontSize: 13, lineHeight: 18, color: C.muted, textAlign: 'center' },
   saveBar: {
     width: '100%',
     flexDirection: 'row',
-    gap: 10,
+    gap: 12,
     paddingHorizontal: 20,
     paddingTop: 12,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: C.hairline,
   },
-  pageTile: { borderRadius: 14, borderWidth: 3, borderColor: 'transparent', backgroundColor: C.tile, alignItems: 'center', justifyContent: 'center' },
   pageTilePicked: { borderColor: C.accent },
-  pageImage: { width: '79%', height: '79%' },
-  numChip: {
-    position: 'absolute',
-    left: 7,
-    bottom: 7,
-    minWidth: 24,
-    minHeight: 24,
-    paddingHorizontal: 6,
-    borderRadius: 12,
-    backgroundColor: 'rgba(21,23,28,.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  numText: { fontSize: 13, fontWeight: '600', color: '#fff' },
   dots: { flexDirection: 'row', gap: 3 },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: C.accent },
   menu: {
@@ -2319,7 +2393,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   toastText: { fontSize: 15, lineHeight: 20, fontWeight: '500', color: '#fff' },
-  action: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  action: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   primary: { backgroundColor: C.accent },
   secondary: { backgroundColor: C.accentSoft },
   primaryText: { fontSize: 17, fontWeight: '600', color: '#fff', textAlign: 'center' },
@@ -2364,47 +2438,45 @@ const styles = StyleSheet.create({
   sheetCancel: { backgroundColor: C.tile },
   sheetCancelText: { fontSize: 16, fontWeight: '600', color: C.text },
   capture: { flex: 1, backgroundColor: '#000' },
-  captureTop: { position: 'absolute', left: 0, right: 0, height: 44, alignItems: 'center', justifyContent: 'center' },
+  frameGuides: { position: 'absolute', left: 22, right: 22, top: 26, bottom: 26 },
+  guide: { position: 'absolute', width: 34, height: 34, borderColor: '#fff' },
   captureStatus: { position: 'absolute', left: 0, right: 0, bottom: 20, alignItems: 'center' },
   captureChip: { paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.5)', fontSize: 13, color: '#fff' },
-  closeButton: { position: 'absolute', left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  soundButton: { position: 'absolute', right: 16, minHeight: 44, justifyContent: 'center' },
-  torchButton: { left: undefined, right: 16 },
+  cameraTools: { position: 'absolute', left: 7, right: 7, flexDirection: 'row', gap: 4 },
+  cameraButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  cameraBackdrop: { backgroundColor: 'rgba(0,0,0,0.45)' },
   torchOn: { backgroundColor: '#FFD60A' },
-  torchIcon: { width: 18, height: 22 },
+  cameraIcon: { width: 22, height: 22 },
   viewfinder: { alignItems: 'center', justifyContent: 'center' },
   closeBar: { position: 'absolute', width: 18, height: 2, borderRadius: 1, backgroundColor: '#fff' },
-  captureBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 16, backgroundColor: '#000' },
-  captureSlot: { flex: 1 },
-  captureSlotEnd: { alignItems: 'flex-end' },
-  camThumbBox: { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' },
-  camThumb: { width: 42, height: 56, borderRadius: 4 },
-  thumbBadge: { position: 'absolute', top: -6, right: -4, minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 5, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  thumbBadgeText: { fontSize: 12, fontWeight: '700', color: '#fff' },
-  donePillCam: { minHeight: 48, maxWidth: '100%', borderRadius: 24, paddingHorizontal: 10, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  finishScanText: { fontSize: 15, fontWeight: '600', color: '#fff', textAlign: 'center' },
+  captureBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: CAPTURE_INSET, paddingTop: 12 },
+  captureSlot: { flex: 1, alignItems: 'center' },
+  camThumbBox: { alignSelf: 'flex-start', marginStart: THUMB_START - CAPTURE_INSET, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  camThumb: { width: CAPTURE_THUMB_WIDTH, height: 60, borderRadius: 6 },
+  thumbCount: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  finishCamera: { minHeight: 48, maxWidth: '100%', justifyContent: 'center' },
+  finishScanText: { fontSize: 16, fontWeight: '600', color: '#fff', textAlign: 'center' },
   pillText: { fontSize: 16, fontWeight: '600', color: '#fff' },
-  cornersPillText: { fontSize: 17, fontWeight: '600', color: '#fff' },
-  corners: { ...StyleSheet.absoluteFill, backgroundColor: '#0E0F12' },
-  cornersBar: { height: 52, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 },
+  cornersPillText: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  corners: { ...StyleSheet.absoluteFill, backgroundColor: '#111317' },
+  cornersBar: { height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10 },
   cornersSide: { width: 88, minHeight: 48, justifyContent: 'center', paddingHorizontal: 8 },
-  retakeText: { fontSize: 17, color: '#C9CDD4' },
-  cornersTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '600', color: '#fff' },
-  editorArea: { flex: 1, borderRadius: 16, overflow: 'hidden', marginTop: 8, marginHorizontal: 20, backgroundColor: '#2B2D31' },
-  cornersHint: { marginTop: 16, textAlign: 'center', fontSize: 14, color: '#A9AFBA' },
-  cornersRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, marginTop: 16 },
-  cornersPill: { flex: 1, height: 52, borderRadius: 26, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
-  nextPill: { backgroundColor: '#22252B' },
-  donePill: { backgroundColor: C.accent },
-  plusWhite: { backgroundColor: '#fff' },
+  retakeText: { fontSize: 16, fontWeight: '600', color: '#fff' },
+  cornersTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '700', color: '#fff' },
+  editorArea: { flex: 1 },
+  cornersHint: { marginTop: 10, textAlign: 'center', fontSize: 15, color: '#C5CBD4' },
+  cornersRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 20, marginTop: 24 },
+  cornersPill: { flex: 1, minHeight: 52, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  nextPill: { backgroundColor: '#30343D' },
+  donePill: { backgroundColor: '#3566F6' },
   shutter: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    borderWidth: 4,
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 3,
     borderColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shutterInner: { width: 62, height: 62, borderRadius: 31, backgroundColor: '#fff' },
+  shutterInner: { width: 68, height: 68, borderRadius: 34, backgroundColor: '#fff' },
 });
