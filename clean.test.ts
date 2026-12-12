@@ -186,11 +186,12 @@ it('stores the page again on raster when the app backgrounds during the write', 
 it('defaults to Clean Normal and keeps a chosen filter across launches', () => {
   expect(defaultFilter()).toEqual({ kind: 'clean', strength: 1 });
 
-  setDefaultFilter({ kind: 'gray', strength: 0 });
-  expect(defaultFilter()).toEqual({ kind: 'gray', strength: 0 });
+  setDefaultFilter({ kind: 'gray', strength: 1.5 });
 
-  setDefaultFilter({ kind: 'clean', strength: 2 });
-  expect(defaultFilter()).toEqual({ kind: 'clean', strength: 2 });
+  jest.isolateModules(() => {
+    const restarted = jest.requireActual<typeof import('./clean')>('./clean');
+    expect(restarted.defaultFilter()).toEqual({ kind: 'gray', strength: 1.5 });
+  });
 });
 
 it('turns an old clean-up-off file into Original once, then deletes it', () => {

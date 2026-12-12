@@ -161,6 +161,8 @@ const cord = process.env.CORD;
           return values.sort((a, b) => a - b)[Math.floor(values.length * quantile)];
         };
         expect(regionLuma(0.09, 0.19, 0.93, 0.97, 0.5)).toBeGreaterThan(220);
+        // Blank paper in the darker part of the shadow near the bottom margin.
+        expect(regionLuma(0.228, 0.252, 0.951, 0.969, 0.5)).toBeGreaterThanOrEqual(252);
         expect(regionLuma(0.09, 0.20, 0.79, 0.85, 0.1)).toBeLessThan(110);
         // Blank paper just above and to the right of GRANDTOTAL, then the word itself.
         expect(regionLuma(0.335, 0.365, 0.701, 0.705, 0.5)).toBeGreaterThan(220);
@@ -267,3 +269,46 @@ const covers = training
     }
   }, 60_000,
 );
+
+const smartdoc = process.env.SMARTDOC_FRAMED;
+(smartdoc ? it : it.skip)('keeps the faint dotted guides on a SmartDoc form readable at Normal', async () => {
+  const source = join(smartdoc!, 'background01_tax001.jpg');
+  const destination = 'mem://smartdoc-form.jpg';
+  const { corners } = await findPage(source);
+  await cropPage(source, corners, destination);
+  const page = await readPage(destination);
+  const prepared = prepareClean(page);
+  try {
+    const width = page.width();
+    const height = page.height();
+    const info = { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul };
+    const original = page.readPixels(0, 0, info) as Uint8Array;
+    const guides: [number, number][] = [];
+    // Dotted leaders before the amounts in the Income section.
+    for (let y = Math.round(height * 0.475); y < height * 0.63; y++) {
+      for (let x = Math.round(width * 0.531); x < width * 0.723; x++) {
+        const dot = 4 * (y * width + x);
+        const above = dot - 8 * width;
+        const below = dot + 8 * width;
+        const paper = lumaOf(original, above) > lumaOf(original, below) ? above : below;
+        const contrast = lumaOf(original, paper) - lumaOf(original, dot);
+        if (contrast >= 5 && contrast <= 15 && lumaOf(original, paper) >= 145) guides.push([dot, paper]);
+      }
+    }
+    expect(guides.length).toBeGreaterThan(1000);
+    for (const gray of [false, true]) {
+      const output = prepared.draw(page, 1, gray, { gpu: false });
+      try {
+        const pixels = output.readPixels(0, 0, info) as Uint8Array;
+        const kept = guides.filter(([dot, paper]) => lumaOf(pixels, paper) - lumaOf(pixels, dot) >= 5);
+        expect(kept.length / guides.length).toBeGreaterThan(0.4);
+      } finally {
+        output.dispose();
+      }
+    }
+  } finally {
+    prepared.dispose();
+    page.dispose();
+    mockFiles.delete(destination);
+  }
+}, 15_000);

@@ -33,9 +33,12 @@ export function defaultFilter(): Filter {
     }
   } catch {}
   try {
-    if (offFile().exists) {
-      setDefaultFilter(ORIGINAL);
-      offFile().delete();
+    const off = offFile();
+    if (off.exists) {
+      try {
+        setDefaultFilter(ORIGINAL);
+        off.delete();
+      } catch {}
       return ORIGINAL;
     }
   } catch {}
@@ -43,9 +46,7 @@ export function defaultFilter(): Filter {
 }
 
 export function setDefaultFilter(filter: Filter): void {
-  try {
-    filterFile().writeSync(JSON.stringify(filter));
-  } catch {}
+  filterFile().writeSync(JSON.stringify(filter));
 }
 
 // The shader keeps 1 to 3 px strokes that drawImageRectOptions skips when shrinking 1600 to 4032 px photos to 500 px.
