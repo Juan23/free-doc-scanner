@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScans, nextPageNumber, scanName } from './scans';
+import { copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScans, renameScan, nextPageNumber, scanName } from './scans';
 
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRename: false, reads: 0 };
@@ -40,7 +40,16 @@ jest.mock('expo-file-system', () => {
       for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
       return bytes;
     }
-    async write(bytes: Uint8Array) {
+    textSync() {
+      const text = mockFs.nodes.get(this.uri);
+      if (text === undefined) throw new Error('not found');
+      return text;
+    }
+    async write(bytes: Uint8Array | string) {
+      if (typeof bytes === 'string') {
+        mockFs.nodes.set(this.uri, bytes);
+        return;
+      }
       let text = '';
       for (const b of bytes) text += String.fromCharCode(b);
       mockFs.nodes.set(this.uri, text);
@@ -105,6 +114,34 @@ it('listScans returns newest first and names each scan from its id', () => {
     { id: '100', name: scanName(new Date(100)), pages: [`${ROOT}/100/p1.jpg`] },
     { id: '9', name: scanName(new Date(9)), pages: [`${ROOT}/9/p1.jpg`] },
   ]);
+});
+
+it('reopens a renamed scan under the same identity with its original and pages intact', async () => {
+  putScan('100', ['p1.jpg', 'o1.jpg', 'p2.jpg']);
+  const [before] = listScans();
+  await renameScan(before, '  Tax receipts  ');
+
+  expect(listScans()).toEqual([{ ...before, name: 'Tax receipts' }]);
+  expect(mockFs.nodes.get(heldPhoto(before.pages[0]))).toBe('img-o1.jpg');
+  expect(before.pages.map(page => mockFs.nodes.get(page))).toEqual(['img-p1.jpg', 'img-p2.jpg']);
+});
+
+it('keeps the previous name when publishing a rename fails, then accepts a blank reset', async () => {
+  putScan('100', ['p1.jpg']);
+  const [before] = listScans();
+  mockFs.failMoveAt = 1;
+  await expect(renameScan(before, 'Unpublished')).rejects.toThrow('move failed');
+  expect(listScans()).toEqual([before]);
+
+  const longName = '📄'.repeat(100);
+  await renameScan(before, longName);
+  const [renamed] = listScans();
+  expect(renamed.name).toBe('📄'.repeat(28));
+  mockFs.failMoveAt = mockFs.moves + 2;
+  await expect(renameScan(renamed, 'Still unpublished')).rejects.toThrow('move failed');
+  expect(listScans()).toEqual([renamed]);
+  await renameScan(renamed, '   ');
+  expect(listScans()).toEqual([before]);
 });
 
 it('listScans orders pages numerically and skips empty or non-numeric folders', () => {

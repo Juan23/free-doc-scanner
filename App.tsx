@@ -23,6 +23,7 @@ import {
   type StyleProp,
   StyleSheet,
   Text,
+  TextInput,
   useAnimatedValue,
   useWindowDimensions,
   type ViewStyle,
@@ -33,7 +34,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { cleanPages, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
 import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
-import { deleteScan, editScanPage, heldPhoto, listScans, type PageEdit, type Scan } from './scans';
+import { deleteScan, editScanPage, heldPhoto, listScans, MAX_SCAN_NAME_LENGTH, renameScan, type PageEdit, type Scan } from './scans';
 import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
 import { acceptPage, discardDraft, draftPagePosition, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
@@ -143,6 +144,7 @@ function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
   const [managing, setManaging] = useState(false);
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   // Detail reads this only when it mounts.
   const [editFirst, setEditFirst] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -188,12 +190,13 @@ function Root() {
       if (cameraRecovery) { cancelCameraRecovery(); return true; }
       if (!open) return false;
       if (managing) setManaging(false);
+      else if (nameDraft !== null) setNameDraft(null);
       else if (picked) setPicked(null);
       else setOpen(null);
       return true;
     });
     return () => sub.remove();
-  }, [cameraRecovery, cancelCameraRecovery, managing, open, picked]);
+  }, [cameraRecovery, cancelCameraRecovery, managing, nameDraft, open, picked]);
 
   const showToast = useCallback((text: string) => {
     setMessage(text);
@@ -373,6 +376,20 @@ function Root() {
     }, 'Could not save');
   }
 
+  function saveName() {
+    if (!open || nameDraft === null) return;
+    const scan = open;
+    guarded(async () => {
+      if (nameDraft.trim() !== scan.name) {
+        const name = await renameScan(scan, nameDraft);
+        const renamed = { ...scan, name };
+        setOpen(renamed);
+        setScans(previous => previous.map(item => item.id === scan.id ? renamed : item));
+      }
+      setNameDraft(null);
+    }, 'Could not rename');
+  }
+
   function resolvePageDraft(scan: Scan) {
     const draft = readDraft();
     // A resumed save still writes to its reserved page URIs.
@@ -445,6 +462,9 @@ function Root() {
           onBack={() => setOpen(null)}
           onDelete={() => confirmDelete()}
           onManage={() => { setEditFirst(false); setManaging(true); }}
+          nameDraft={nameDraft}
+          onNameChange={setNameDraft}
+          onSaveName={saveName}
           onAdd={addToOpen}
           onRotate={rotate}
           onFilterPage={(page, filter, kindChanged) => filterPages([page], filter, false, kindChanged)}
@@ -587,7 +607,7 @@ function Home(props: {
               </View>
             </View>
             <View>
-              <Text style={styles.cardName}>{item.name}</Text>
+              <Text style={styles.cardName} numberOfLines={2}>{item.name}</Text>
               <Text style={styles.cardSub}>{pagesLabel(item.pages.length)}</Text>
             </View>
           </Pressable>
@@ -674,6 +694,9 @@ function Detail(props: {
   shown: (page: string) => string;
   turns: Record<string, number>;
   onBack: () => void;
+  nameDraft: string | null;
+  onNameChange: (text: string | null) => void;
+  onSaveName: () => void;
   onDelete: () => void;
   onManage: () => void;
   onAdd: () => void;
@@ -754,7 +777,8 @@ function Detail(props: {
   const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
   const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
   // Until a lift's store starts, another action would take its turn in Root's queue and drop it.
-  const busy = props.busy || livePreview.finishing;
+  const renaming = props.nameDraft !== null;
+  const busy = props.busy || livePreview.finishing || renaming;
   const stripProps = {
     thumbs,
     recorded,
@@ -882,6 +906,7 @@ function Detail(props: {
       </View>
       <FlatList
         style={styles.flex}
+        keyboardShouldPersistTaps="handled"
         data={data}
         numColumns={2}
         keyExtractor={(c) => c.key}
@@ -889,7 +914,45 @@ function Detail(props: {
         columnWrapperStyle={styles.gridRow}
         ListHeaderComponent={
           <View style={styles.detailHeader}>
-            <Text style={styles.detailTitle} accessibilityRole="header">{scan.name}</Text>
+            {renaming ? (
+              <>
+                <TextInput
+                  accessibilityLabel="Scan name"
+                  value={props.nameDraft ?? ''}
+                  onChangeText={props.onNameChange}
+                  onSubmitEditing={props.onSaveName}
+                  submitBehavior="submit"
+                  returnKeyType="done"
+                  placeholder="Scan name"
+                  placeholderTextColor={C.muted}
+                  autoFocus
+                  editable={!props.busy}
+                  maxLength={MAX_SCAN_NAME_LENGTH}
+                  style={styles.nameInput}
+                />
+                <View style={[styles.navRight, styles.nameActions]}>
+                  <Pressable accessibilityRole="button" disabled={props.busy} onPress={() => props.onNameChange(null)} style={styles.navButton}>
+                    <Text style={styles.backText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" disabled={props.busy} onPress={props.onSaveName} style={styles.navButton}>
+                    <Text style={styles.selectText}>Save name</Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : (
+              <View style={styles.titleRow}>
+                <Text style={styles.detailTitle} accessibilityRole="header" numberOfLines={2}>{scan.name}</Text>
+                {!picked && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={busy}
+                    onPress={() => props.onNameChange(scan.name)}
+                    style={[styles.navButton, disabled]}>
+                    <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Rename</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
             <Text style={styles.subtitle}>{pagesLabel(scan.pages.length)}</Text>
           </View>
         }
@@ -2150,7 +2213,10 @@ const styles = StyleSheet.create({
   navButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   selectText: { fontSize: 16, fontWeight: '500', color: C.accent },
   detailHeader: { paddingTop: 12, paddingBottom: 20 },
-  detailTitle: { fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.24, color: C.text },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  detailTitle: { flex: 1, fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.24, color: C.text },
+  nameInput: { minHeight: 44, borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 12, color: C.text, fontSize: 18 },
+  nameActions: { justifyContent: 'flex-end' },
   gridContent: { paddingHorizontal: 20 },
   gridRow: { gap: 16, marginBottom: 16 },
   pickMark: {

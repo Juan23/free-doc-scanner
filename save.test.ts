@@ -291,6 +291,24 @@ it('on iOS picks "(2)" when <name>.pdf is taken', async () => {
   expect(mockFs.finished.has('file:///picked/Scan X (2).pdf')).toBe(true);
 });
 
+it('exports a renamed scan as safe PDF and JPEG filenames and keeps the first PDF on a collision', async () => {
+  pickFolder();
+  (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
+  const first = 'file:///first/p1.jpg';
+  const second = 'file:///second/p1.jpg';
+  mockFs.written.set(first, new Uint8Array([11, 22, 33]));
+  mockFs.written.set(second, new Uint8Array([44, 55, 66]));
+
+  await savePdf([first], 'Tax/2026');
+  await savePdf([second], 'Tax-2026');
+  expect(mockFs.created.map(({ name }) => name)).toEqual(['Tax-2026.pdf', 'Tax-2026 (2).pdf']);
+  expect(Buffer.from(mockFs.written.get('file:///picked/Tax-2026.pdf')!).includes(Buffer.from([11, 22, 33]))).toBe(true);
+  expect(Buffer.from(mockFs.written.get('file:///picked/Tax-2026 (2).pdf')!).includes(Buffer.from([44, 55, 66]))).toBe(true);
+
+  await saveJpegs([first], 'Tax/2026');
+  expect(Asset.create).toHaveBeenCalledWith('file:///cache/DocumentScanner/Tax-2026 p1.jpg');
+});
+
 it('on iOS keeps a subfolder named <name>.pdf and saves as "(2)"', async () => {
   pickFolder();
   mockFs.dirs.add('file:///picked/Scan X.pdf');

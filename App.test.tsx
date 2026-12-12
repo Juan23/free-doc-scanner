@@ -3,7 +3,7 @@ import { Camera, type PermissionResponse, type PermissionStatus } from 'expo-cam
 import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import App from './App';
 import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
-import { deleteScan, editScanPage, heldPhoto, listScans } from './scans';
+import { deleteScan, editScanPage, heldPhoto, listScans, renameScan } from './scans';
 import { saveJpegs, savePdf } from './save';
 import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview } from './clean';
 import { rotatePage } from './upright';
@@ -20,7 +20,7 @@ jest.mock('react-native', () => ({
     useImperativeHandle(ref, () => ({ measure: (callback: (...box: number[]) => void) => callback(0, 0, 400, 500, 20, 60) }));
     return createElement('View', props);
   },
-  Text: 'Text', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner',
+  Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner',
   Animated: {
     View: 'AnimatedView',
     createAnimatedComponent: (component: unknown) => component,
@@ -30,9 +30,9 @@ jest.mock('react-native', () => ({
     const { useState } = jest.requireActual<typeof React>('react');
     return useState(() => ({ setValue() {}, interpolate() { return 0; } }))[0];
   },
-  FlatList: (props: { data: unknown[]; renderItem: (item: { item: unknown; index: number }) => React.ReactNode }) => {
+  FlatList: (props: { ListHeaderComponent?: React.ReactNode; data: unknown[]; renderItem: (item: { item: unknown; index: number }) => React.ReactNode }) => {
     const { createElement, Fragment } = jest.requireActual<typeof React>('react');
-    return createElement('FlatList', props, props.data.map((item, index) =>
+    return createElement('FlatList', props, props.ListHeaderComponent, props.data.map((item, index) =>
       createElement(Fragment, { key: index }, props.renderItem({ item, index }))));
   },
   StyleSheet: { create: (s: unknown) => s, absoluteFill: {} },
@@ -84,7 +84,7 @@ jest.mock('./clean', () => ({
   cleanPages: jest.fn(), setDefaultFilter: jest.fn(), filterPreviews: async () => null,
   sharedFilter: jest.fn(), strengthPreview: jest.fn(),
 }));
-jest.mock('./scans', () => ({ deleteScan: jest.fn(), listScans: jest.fn(), heldPhoto: jest.fn(), editScanPage: jest.fn() }));
+jest.mock('./scans', () => ({ deleteScan: jest.fn(), listScans: jest.fn(), heldPhoto: jest.fn(), renameScan: jest.fn(), MAX_SCAN_NAME_LENGTH: 56, editScanPage: jest.fn() }));
 jest.mock('./upright', () => ({ rotatePage: jest.fn() }));
 jest.mock('./save', () => ({
   pagesToSave: jest.requireActual<typeof import('./save')>('./save').pagesToSave,
@@ -173,6 +173,33 @@ async function acceptFirstPage() {
   await press(label('Take photo'));
   await pressText('Next page');
 }
+
+it('cancels an inline name edit and uses the saved name in detail, history and exports', async () => {
+  jest.mocked(listScans).mockReturnValue([scan]);
+  jest.mocked(renameScan).mockResolvedValue('Tax receipts');
+  jest.mocked(savePdf).mockResolvedValue('saved');
+  jest.mocked(saveJpegs).mockResolvedValue('saved');
+  await act(async () => root.render(<App />));
+  await pressText(scan.name);
+  await pressText('Rename');
+  await act(async () => label('Scan name').props.onChangeText('Discard me'));
+  await pressText('Cancel');
+  expect(renameScan).not.toHaveBeenCalled();
+  expect(hasText(scan.name)).toBe(true);
+
+  await pressText('Rename');
+  await act(async () => label('Scan name').props.onChangeText('Tax receipts'));
+  await pressText('Save name');
+  expect(renameScan).toHaveBeenCalledWith(scan, 'Tax receipts');
+  expect(hasText('Tax receipts')).toBe(true);
+  await pressText('Save PDF');
+  await pressText('Save JPEG');
+  expect(savePdf).toHaveBeenCalledWith(scan.pages, 'Tax receipts', expect.any(Function));
+  expect(saveJpegs).toHaveBeenCalledWith(scan.pages, 'Tax receipts', expect.any(Function), scan.pages);
+  await press(label('Back to Scans'));
+  await pressText('Tax receipts');
+  expect(hasText('Tax receipts')).toBe(true);
+});
 
 it('asks on Scan and waits for Retry before asking again after a refusal', async () => {
   jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValueOnce(denied);

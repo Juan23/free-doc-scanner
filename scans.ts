@@ -130,6 +130,33 @@ function pagesIn(entries: (File | Directory)[], removed: Set<number>): { n: numb
   return pages;
 }
 
+export const MAX_SCAN_NAME_LENGTH = 56;
+
+function readScanName(dir: Directory): string {
+  const file = new File(dir, 'name.json');
+  try {
+    // An interrupted rename can leave the last published name in the backup.
+    const source = file.exists ? file : new File(dir, 'name.previous.json');
+    if (source.exists) {
+      const name: unknown = JSON.parse(source.textSync());
+      if (typeof name === 'string' && name.trim()) return name;
+    }
+  } catch {}
+  return scanName(new Date(Number(dir.name)));
+}
+
+/** Saves the display name beside the pages. Blank restores the timestamp. */
+export async function renameScan(scan: Scan, value: string): Promise<string> {
+  const dir = scanFolder(scan.id);
+  const name = value.trim().slice(0, MAX_SCAN_NAME_LENGTH).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+  const tmp = new File(dir, 'name.json.tmp');
+  const current = new File(dir, 'name.json');
+  await tmp.write(JSON.stringify(name));
+  if (current.exists) await current.move(new File(dir, 'name.previous.json'), { overwrite: true });
+  await tmp.move(new File(dir, 'name.json'));
+  return name || scanName(new Date(Number(scan.id)));
+}
+
 function scanContents(dir: Directory) {
   const entries = dir.list();
   const revisions = entries.flatMap(file => {
@@ -159,7 +186,7 @@ function scanContents(dir: Directory) {
 
 const makeScan = (dir: Directory, pages: { name: string }[]): Scan => ({
   id: dir.name,
-  name: scanName(new Date(Number(dir.name))),
+  name: readScanName(dir),
   pages: pages.map((p) => new File(dir, p.name).uri),
 });
 
