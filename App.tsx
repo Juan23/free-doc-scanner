@@ -38,7 +38,7 @@ import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } f
 import { deleteScan, editScanPage, heldPhoto, listScans, MAX_SCAN_NAME_LENGTH, renameScan, type PageEdit, type Scan } from './scans';
 import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
-import { acceptPage, discardDraft, draftPagePosition, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
+import { acceptPage, discardDraft, draftPagePosition, draftQueue, finishDraft, newDraft, pageFailure, readDraft, type Draft } from './draft';
 import { useStrengthPreview } from './useStrengthPreview';
 import { InspectionPage, inspectionDensity } from './InspectionPage';
 import { animateTo, MotionButton } from './scannerMotion';
@@ -1671,7 +1671,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     progress.report('Preparing pages…');
     await queue.retry();
     const failed = queue.failed();
-    if (failed.length) throw new Error(`Could not prepare pages ${failed.join(', ')}. Tap Finish scan to retry.`);
+    if (failed.length) throw new Error(`${pageFailure('prepare', failed)} Tap Finish scan to retry.`);
     const scan = await finishDraft(props.draft, (n, total) => progress.report(`Saving page ${n} of ${total}`));
     notify(true);
     props.onEnd(scan, shutterSound);

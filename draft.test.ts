@@ -2,6 +2,7 @@ import { acceptPage, newDraft, readDraft, draftQueue, finishDraft } from './draf
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter } from './clean';
 import { editScanPage, keepOriginal, listScans } from './scans';
+import { Paths } from 'expo-file-system';
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
 const DIR = '<dir>';
@@ -106,6 +107,25 @@ it('accepts durably before processing and resumes the accepted corners after cac
   expect(mockFs.nodes.get(scan.pages[0].replace('/p1', '/o1'))).toBe('crop-photo');
   expect(readDraft()).toBeNull();
   expect(newDraft().filter).toEqual({ kind: 'gray', strength: 1.5 });
+});
+it('resumes a draft after iOS moves the app container in an update', async () => {
+  const draft = newDraft();
+  await acceptPage(draft, 'camera', corners);
+  for (const [uri, value] of [...mockFs.nodes]) {
+    if (!uri.startsWith('file:///doc')) continue;
+    mockFs.nodes.delete(uri);
+    mockFs.nodes.set(uri.replace('file:///doc', 'file:///updated'), value);
+  }
+  const before = Paths.document;
+  Object.assign(Paths, { document: { uri: 'file:///updated' } });
+  try {
+    const resumed = readDraft()!;
+    await draftQueue(resumed, () => {}).start();
+    const scan = await finishDraft(resumed, () => {});
+    expect(scan.pages.map(page => mockFs.nodes.get(page))).toEqual(['crop-photo']);
+  } finally {
+    Object.assign(Paths, { document: before });
+  }
 });
 it('keeps the previous manifest when acceptance is interrupted', async () => {
   const draft = newDraft();
