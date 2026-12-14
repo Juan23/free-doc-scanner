@@ -96,6 +96,7 @@ jest.mock('./save', () => ({
 }));
 jest.mock('./draft', () => ({
   draftPagePosition: jest.requireActual<typeof import('./draft')>('./draft').draftPagePosition,
+  pageFailure: jest.requireActual<typeof import('./draft')>('./draft').pageFailure,
   readDraft: jest.fn(() => null), discardDraft: jest.fn(), newDraft: jest.fn(), draftQueue: jest.fn(), acceptPage: jest.fn(), finishDraft: jest.fn(),
 }));
 
@@ -384,6 +385,13 @@ it('returns to the camera after Next page and waits for the crop on Finish scan'
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('names the one page that could not be prepared on Finish scan', async () => {
+  await acceptFirstPage();
+  queue.failed = () => [1];
+  await pressText('Finish scan');
+  expect(Alert.alert).toHaveBeenCalledWith('Could not save pages', 'Could not prepare page 1. Tap Finish scan to retry.');
 });
 
 it('keeps the first export when another save is tapped during iOS editor dismissal', async () => {
