@@ -70,7 +70,7 @@ export function newDraft(scan?: Scan): Draft {
   };
 }
 
-// The reserved file number supplies the label when the draft has no display position.
+// Resumed drafts from older app versions omit firstPosition.
 export const draftPagePosition = (draft: Draft, index: number) => (draft.firstPosition ?? draft.first) + index;
 
 export async function acceptPage(draft: Draft, uri: string, corners: Quad, replace?: number): Promise<DraftPage> {

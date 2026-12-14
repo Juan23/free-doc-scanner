@@ -38,7 +38,6 @@ function ascii(text: string): Uint8Array {
 
 const pdfNum = (n: number) => (Math.abs(n) < 1e-6 ? '0' : String(Number(n.toFixed(4))));
 
-// Receipts get taller PDF pages so their text stays readable at A4 width.
 export async function writePdf(
   pages: string[],
   write: (chunk: Uint8Array) => Promise<void> | void,
@@ -69,6 +68,7 @@ export async function writePdf(
     let bytes: Uint8Array = await new File(uri).bytes();
     let img = await JpegEmbedder.for(bytes);
     const { width: w, height: h } = img;
+    // Receipts get taller PDF pages so their text stays readable at A4 width.
     const size: [number, number] =
       h > 2 * w ? [A4.short, (A4.short * h) / w] : h >= w ? [A4.short, A4.long] : [A4.long, A4.short];
     const scale = Math.min(size[0] / w, size[1] / h);
