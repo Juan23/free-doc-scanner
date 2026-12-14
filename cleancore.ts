@@ -3,6 +3,8 @@ import {
 } from '@shopify/react-native-skia';
 
 const minPaperLevel = 24;
+// A higher white point gives faint tones more room below the shader's white clamp.
+const MAX_HIGHLIGHT_HEADROOM = 0.015;
 
 const reduceEffect = Skia.RuntimeEffect.Make(`
   uniform shader photo;
@@ -555,7 +557,7 @@ export function prepareClean(image: SkImage): PreparedClean {
     for (let i = 0; i < art.length; i += 4) artworkPixels += art[i];
     tintedArtwork = artworkPixels >= 0.1 * w * h;
   }
-  const highlightHeadroom = reference.coloured || tintedArtwork || hasBroadShadow ? 0 : 0.015;
+  const highlightHeadroom = reference.coloured || tintedArtwork || hasBroadShadow ? 0 : MAX_HIGHLIGHT_HEADROOM;
   const scales = new Uint16Array(w * h * 4);
   const masks = new Uint16Array(w * h * 4);
   const { red, blue, brightness } = reference;

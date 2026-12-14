@@ -49,13 +49,11 @@ export async function reviewPhoto(uri: string) {
     return {
       ...findPageInImage(image),
       image,
-      crop(corners: Quad, dest: string) {
+      async crop(corners: Quad, dest: string) {
         const captured = source;
+        if (!captured) throw new Error('Reviewed photo was already used or disposed');
         source = undefined;
-        // The camera file is still available if a previous save failed.
-        return captured
-          ? writeCrop(captured.image, captured.bytes, corners, dest)
-          : cropPage(uri, corners, dest);
+        return writeCrop(captured.image, captured.bytes, corners, dest);
       },
       dispose() {
         source?.image.dispose();
