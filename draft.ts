@@ -40,6 +40,9 @@ export function readDraft(): Draft | null {
     try {
       const draft = JSON.parse(new File(record.uri).textSync()) as Draft;
       if (draft.pages.length) {
+        // iOS can move the app's container in an update, so saved absolute paths go stale.
+        const here = (uri: string) => new File(dir, uri.slice(uri.lastIndexOf('/') + 1)).uri;
+        draft.pages = draft.pages.map(page => ({ ...page, shot: here(page.shot), output: here(page.output) }));
         pruneDraft(draft);
         return draft;
       }
@@ -153,7 +156,7 @@ export function draftQueue(draft: Draft, changed: () => void) {
   };
 }
 
-function pageFailure(action: 'save' | 'filter', numbers: number[]): string {
+export function pageFailure(action: 'prepare' | 'save' | 'filter', numbers: number[]): string {
   if (!numbers.length) return '';
   const pages = numbers.length === 1 ? 'page' : 'pages';
   return `Could not ${action} ${pages} ${numbers.join(', ')}.`;
