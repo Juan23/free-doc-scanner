@@ -70,7 +70,7 @@ export function newDraft(scan?: Scan): Draft {
   };
 }
 
-// Older draft manifests used the reserved filename number for the capture label.
+// The reserved file number supplies the label when the draft has no display position.
 export const draftPagePosition = (draft: Draft, index: number) => (draft.firstPosition ?? draft.first) + index;
 
 export async function acceptPage(draft: Draft, uri: string, corners: Quad, replace?: number): Promise<DraftPage> {

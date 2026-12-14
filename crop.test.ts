@@ -112,6 +112,24 @@ const wholePhoto: Quad = [
   { x: 0, y: H },
 ];
 
+it('rejects cropping a reviewed photo after use or disposal', async () => {
+  const uri = 'file:///cache/photo.jpg';
+  const dest = 'file:///cache/page.jpg';
+  mockFiles.set(uri, photo(tilted, 'rgb(92,70,52)'));
+
+  const reviewed = await reviewPhoto(uri);
+  try {
+    await reviewed.crop(reviewed.corners, dest);
+    await expect(reviewed.crop(reviewed.corners, dest)).rejects.toThrow('Reviewed photo was already used or disposed');
+  } finally {
+    reviewed.dispose();
+  }
+
+  const disposed = await reviewPhoto(uri);
+  disposed.dispose();
+  await expect(disposed.crop(disposed.corners, dest)).rejects.toThrow('Reviewed photo was already used or disposed');
+});
+
 // Shapes drawn on a dark desk.
 function shapes(draw: (canvas: SkCanvas, paint: SkPaint) => void): Uint8Array {
   const surface = Skia.Surface.Make(W, H)!;

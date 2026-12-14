@@ -38,10 +38,7 @@ function ascii(text: string): Uint8Array {
 
 const pdfNum = (n: number) => (Math.abs(n) < 1e-6 ? '0' : String(Number(n.toFixed(4))));
 
-/**
- * One PDF page per page JPEG, in order: A4 turned to the image's shape, the image centred. An image
- * over twice as tall as wide (a receipt) gets A4's width on a taller page, so its text is not shrunk.
- */
+// Receipts get taller PDF pages so their text stays readable at A4 width.
 export async function writePdf(
   pages: string[],
   write: (chunk: Uint8Array) => Promise<void> | void,
@@ -283,7 +280,7 @@ export async function saveJpegs(pages: string[], name: string, report?: ExportPr
   return 'saved';
 }
 
-/** Deletes what an interrupted scan left in the cache: scanner pages and PDFs, and expo-camera photos. Never throws. */
+// An interruption can leave PDF and JPEG exports in DocumentScanner and expo-camera photos in Camera.
 export function clearScannerCache(): void {
   for (const name of ['DocumentScanner', 'Camera']) {
     try {

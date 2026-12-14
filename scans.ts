@@ -14,9 +14,7 @@ export type Scan = { id: string; name: string; pages: string[] };
 
 const root = () => new Directory(Paths.document, 'scans');
 const PAGE = /^p(\d+)\.jpg$/;
-// A page or original is replaced by writing <name>.tmp, then moving it over the file, which deletes
-// the old one first. A first copy goes through <name>.part instead: it has no file to
-// move over, so a copy cut short must never be renamed into place.
+// First copies can be incomplete, so recovery is reserved for replacements that lose the old file during the move.
 const REPLACEMENT = /^([po]\d+\.jpg)\.tmp$/;
 const PART = /^[po]\d+\.jpg\.part$/;
 const PAGE_FILES = /^(?:[po](\d+)\.jpg(?:\.(?:tmp|part))?|f(\d+)\.json)$/;

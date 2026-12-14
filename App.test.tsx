@@ -202,7 +202,7 @@ it('cancels an inline name edit and uses the saved name in detail, history and e
   await press(label('More'));
   await pressText('Rename');
   await act(async () => label('Scan name').props.onChangeText('Tax receipts'));
-  await pressText('Save name');
+  await pressText('Save');
   expect(renameScan).toHaveBeenCalledWith(scan, 'Tax receipts');
   expect(hasText('Tax receipts')).toBe(true);
   await pressText('Save PDF');
@@ -392,6 +392,21 @@ it('names the one page that could not be prepared on Finish scan', async () => {
   queue.failed = () => [1];
   await pressText('Finish scan');
   expect(Alert.alert).toHaveBeenCalledWith('Could not save pages', 'Could not prepare page 1. Tap Finish scan to retry.');
+});
+
+it('reports the failed stage when finishing from corner review', async () => {
+  jest.mocked(acceptPage).mockRejectedValueOnce(new Error('Could not write draft'));
+  jest.mocked(finishDraft).mockRejectedValueOnce(new Error('Could not write scan'));
+  await openCamera();
+  await act(async () => find(node => node.type === 'CameraView').props.onCameraReady());
+  await press(label('Take photo'));
+
+  await pressText('Finish scan');
+  expect(Alert.alert).toHaveBeenLastCalledWith('Could not keep page', 'Could not write draft');
+  expect(finishDraft).not.toHaveBeenCalled();
+
+  await pressText('Finish scan');
+  expect(Alert.alert).toHaveBeenLastCalledWith('Could not save pages', 'Could not write scan');
 });
 
 it('keeps the first export when another save is tapped during iOS editor dismissal', async () => {

@@ -231,7 +231,7 @@ function Root() {
     return false;
   }
 
-  // Re-reads the list and the open scan, so pages moved before a failure show up. Its pages changed, so Select mode ends.
+  // Discard can leave published pages that the scan list and open scan need to show.
   function refresh() {
     const all = listScans();
     setScans(all);
@@ -303,7 +303,7 @@ function Root() {
     setEditFirst(!!scan && !capture?.added && scan.pages.length === 1);
     setCapture(null);
     if (!scan) {
-      refresh(); // Discard may leave partially published pages.
+      refresh();
       return;
     }
     // Finish already read this folder. Leave the rest of the library off the save path.
@@ -942,7 +942,7 @@ function Detail(props: {
                     <Text style={styles.backText}>Cancel</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" disabled={props.busy} onPress={props.onSaveName} style={styles.navButton}>
-                    <Text style={styles.selectText}>Save name</Text>
+                    <Text style={styles.selectText}>Save</Text>
                   </Pressable>
                 </View>
               </>
@@ -1425,11 +1425,11 @@ function FilterStrip(props: {
           thumbTintColor="#fff"
           accessibilityLabel="Clean-up strength"
           accessibilityValue={{ text: strengthText(recorded.strength) }}
-          // Each page clean holds about 100 MB of bitmaps, so pages are stored when the finger lifts; as it moves, only the screen shows it.
           onSlidingStart={() => {
             touching.current = true;
             atNormal.current = recorded.strength === 1;
           }}
+          // Saving waits for the finger to lift because filtering each full page holds about 100 MB of bitmaps.
           onSlidingComplete={(v) => {
             const strength = touching.current ? snapWithFeedback(v) : snapped(v);
             touching.current = false;
@@ -1618,7 +1618,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   // State updates are async, so a second tap in the same frame would still see working=false.
   const inFlight = useRef(false);
 
-  async function step(task: () => Promise<void>, errorTitle: string) {
+  async function step(task: () => Promise<void>, errorTitle: string | (() => string)) {
     if (inFlight.current) return;
     inFlight.current = true;
     setWorking(true);
@@ -1626,7 +1626,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
       await task();
     } catch (e) {
       notify(false);
-      Alert.alert(errorTitle, errorText(e));
+      Alert.alert(typeof errorTitle === 'string' ? errorTitle : errorTitle(), errorText(e));
     } finally {
       inFlight.current = false;
       progress.clear();
@@ -1676,21 +1676,25 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     notify(true);
     props.onEnd(scan, shutterSound);
   };
-  const keep = (done: boolean) => step(async () => {
-    if (!photo) return;
-    if (done) progress.report('Preparing pages…');
-    const page = await acceptPage(props.draft, photo.uri, photo.corners, replacing);
-    if (!done && (replacing === undefined || replacing === props.draft.pages.length - 1)) {
-      arriving.current = page.shot;
-    }
-    if (!pages.some(page => page.shot === photo.uri)) deleteQuietly(photo.uri);
-    queue.enqueue(page, photo);
-    setPhoto(null);
-    setReplacing(undefined);
-    redraw(n => n + 1);
-    void queue.start();
-    if (done) await finish();
-  }, 'Could not keep page');
+  const keep = (done: boolean) => {
+    let errorTitle = 'Could not keep page';
+    return step(async () => {
+      if (!photo) return;
+      if (done) progress.report('Preparing pages…');
+      const page = await acceptPage(props.draft, photo.uri, photo.corners, replacing);
+      if (done) errorTitle = 'Could not save pages';
+      if (!done && (replacing === undefined || replacing === props.draft.pages.length - 1)) {
+        arriving.current = page.shot;
+      }
+      if (!pages.some(page => page.shot === photo.uri)) deleteQuietly(photo.uri);
+      queue.enqueue(page, photo);
+      setPhoto(null);
+      setReplacing(undefined);
+      redraw(n => n + 1);
+      void queue.start();
+      if (done) await finish();
+    }, () => errorTitle);
+  };
 
   function cancel() {
     if (inFlight.current) return;
@@ -1726,7 +1730,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     }
   }, 'Could not review page');
 
-  // Back closes corner review, exits replacement mode, or leaves capture.
+  // The Back handler needs the latest capture state on every render.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (photo) retake();
@@ -1948,7 +1952,6 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   );
 }
 
-// A drag that starts on a corner handle moves that corner.
 function PageEditor(props: { photo: Photo; onChange: (corners: Quad) => void }) {
   // Touches use page coordinates: locationX/Y is relative to whichever child view the finger lands on.
   const view = useRef<React.ComponentRef<typeof View>>(null);

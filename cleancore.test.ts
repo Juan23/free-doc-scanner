@@ -301,8 +301,7 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
   }
 });
 
-// Mistakes caught: printed grey left out of the picture mask (every row), cleaned as open paper (the row at paperTest),
-// or taken for a cast shadow because of the dark labels printed inside it.
+// Printed grey can fall outside the picture mask, whiten as open paper, or look like shadow around dark labels.
 it.each([
   { share: 0.48, labels: false },
   { share: paperTest, labels: false },
