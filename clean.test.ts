@@ -49,6 +49,9 @@ jest.mock('expo-file-system', () => {
     constructor(...parts: any[]) {
       this.uri = parts.map((p) => p.uri ?? p).join('/');
     }
+    get name() {
+      return this.uri.split('/').pop()!;
+    }
     get exists() {
       return mockFiles.has(this.uri);
     }
@@ -83,10 +86,12 @@ jest.mock('expo-file-system', () => {
       if (mockFiles.has(dest.uri) && !options?.overwrite) throw new Error('destination exists');
       mockFiles.set(dest.uri, b);
     }
-    async move(dest: File, options?: { overwrite?: boolean }) {
-      if (mockFiles.has(dest.uri) && !options?.overwrite) throw new Error('destination exists');
-      mockFiles.set(dest.uri, mockFiles.get(this.uri)!);
+    rename(name: string) {
+      const to = this.uri.replace(/[^/]+$/, name);
+      if (mockFiles.has(to)) throw new Error('destination exists');
+      mockFiles.set(to, mockFiles.get(this.uri)!);
       mockFiles.delete(this.uri);
+      this.uri = to;
     }
   }
   return { File, Paths: { document: { uri: 'file:///doc' } } };
@@ -454,7 +459,7 @@ it('keeps the earlier filter record and page when a page cannot be filtered', as
   expect(mockFiles.get(PAGE1)).toBe(broken);
 });
 
-it('keeps the old filter record when the staging write fails, and drops it once the move starts', async () => {
+it('keeps the old filter record when the staging write fails, and drops it once publication starts', async () => {
   mockFiles.set(PAGE1, photographedPage());
   const oldFilter: Filter = { kind: 'gray', strength: 1 };
   expect(await cleanPages([PAGE1], oldFilter)).toBe(0);
@@ -478,11 +483,13 @@ it('keeps the old filter record when the staging write fails, and drops it once 
   expect(pageFilter(PAGE1)).toEqual(oldFilter);
   expect(mockFiles.get(PAGE1)).toBe(pageBefore);
 
-  const move = jest.spyOn(File.prototype, 'move').mockRejectedValue(new Error('disk full'));
+  const rename = jest.spyOn(File.prototype, 'rename').mockImplementation(() => {
+    throw new Error('disk full');
+  });
   try {
     expect(await cleanPages([PAGE1], { kind: 'clean', strength: 1 })).toBe(1);
   } finally {
-    move.mockRestore();
+    rename.mockRestore();
   }
   expect(pageFilter(PAGE1)).toBeNull();
 

@@ -940,6 +940,36 @@ it('allows another Rotate tap while the newly loaded page is still turning', asy
   expect(rotatePage).toHaveBeenCalledTimes(2);
 });
 
+it('shares the rotation session between taps and clears it after filtering or closing for export', async () => {
+  jest.mocked(rotatePage).mockResolvedValue(undefined);
+  jest.mocked(saveJpegs).mockResolvedValue('saved');
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await pressText('Rotate');
+  await pressText('Rotate');
+
+  const session = jest.mocked(rotatePage).mock.calls[0][2];
+  expect(session).toBeDefined();
+  expect(rotatePage).toHaveBeenLastCalledWith('p1.jpg', 1, session);
+
+  await press(label('Grayscale'));
+  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'gray', strength: 1 }, expect.any(Function), expect.any(Function));
+  await pressText('Rotate');
+  const afterFilter = jest.mocked(rotatePage).mock.lastCall![2];
+  expect(afterFilter).not.toBe(session);
+
+  const editor = find(node => node.type === 'Modal' && node.props.visible);
+  const dismiss = editor.props.onDismiss;
+  await press(editor.queryAll(node => node.props.accessibilityLabel === 'Save JPEG')[0]);
+  await act(async () => dismiss());
+  expect(saveJpegs).toHaveBeenCalledWith(['p1.jpg'], scan.name, expect.any(Function), scan.pages);
+  expect(label('Edit page 1').queryAll(node => node.props.source?.uri === 'p1.jpg?v=4')).toHaveLength(1);
+
+  await press(label('Edit page 1'));
+  await pressText('Rotate');
+  expect(jest.mocked(rotatePage).mock.lastCall![2]).not.toBe(afterFilter);
+});
+
 it('gives one selection cue as the thumb enters the Normal detent and lifts there', async () => {
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1.5 });
   jest.mocked(strengthPreview).mockReturnValue({

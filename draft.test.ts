@@ -4,7 +4,7 @@ import { cleanPages, defaultFilter } from './clean';
 import { editScanPage, keepOriginal, listScans } from './scans';
 import { File, Paths } from 'expo-file-system';
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
-const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
+const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRenameTo: '', reads: 0 };
 const DIR = '<dir>';
 
 jest.mock('@shopify/react-native-skia', () => ({}));
@@ -64,7 +64,12 @@ jest.mock('expo-file-system', () => {
       mockFs.nodes.delete(this.uri);
     }
     rename(name: string) {
+      if (name === mockFs.failRenameTo) {
+        mockFs.failRenameTo = '';
+        throw new Error('rename failed');
+      }
       const to = this.uri.replace(/[^/]+$/, name);
+      if (mockFs.nodes.has(to)) throw new Error('destination exists');
       mockFs.nodes.set(to, mockFs.nodes.get(this.uri)!);
       mockFs.nodes.delete(this.uri);
     }
@@ -86,7 +91,7 @@ jest.mock('expo-file-system', () => {
 
 const corners: Quad = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 30 }, { x: 0, y: 30 }];
 beforeEach(() => {
-  mockFs.nodes.clear(); mockFs.failMoveAt = 0; mockFs.moves = 0;
+  mockFs.nodes.clear(); mockFs.failMoveAt = 0; mockFs.moves = 0; mockFs.failRenameTo = '';
   jest.mocked(defaultFilter).mockReturnValue({ kind: 'clean', strength: 1 });
   jest.mocked(cleanPages).mockReset().mockImplementation(async ([page]) => { await keepOriginal(page); return 0; });
   jest.mocked(cropPage).mockReset().mockImplementation(async (shot, _corners, out) => { mockFs.nodes.set(out, 'crop-' + mockFs.nodes.get(shot)); });
@@ -217,7 +222,7 @@ it('resumes a new scan after publishing its first page was interrupted', async (
   await acceptPage(draft, 'camera', corners);
   await draftQueue(draft, () => {}).start();
   // The manifest succeeds, then publication of the first page is interrupted.
-  mockFs.failMoveAt = mockFs.moves + 2;
+  mockFs.failRenameTo = 'p1.jpg';
   await expect(finishDraft(draft, () => {})).rejects.toThrow('page 1');
   expect(listScans()).toEqual([]);
   const resumed = readDraft()!;
@@ -247,7 +252,7 @@ it('resumes Add pages in capture order after a reorder, deletion and partial pub
   }
   await draftQueue(draft, () => {}).start();
   // The manifest succeeds, then the first copy is interrupted.
-  mockFs.failMoveAt = mockFs.moves + 2;
+  mockFs.failRenameTo = 'p4.jpg';
   await expect(finishDraft(draft, () => {})).rejects.toThrow('Could not save page 3.');
   expect(listScans()[0].pages.map(p => p.split('/').pop())).toEqual(['p2.jpg', 'p1.jpg', 'p5.jpg']);
   const scan = await finishDraft(readDraft()!, () => {});

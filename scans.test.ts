@@ -1,11 +1,12 @@
 /// <reference types="jest" />
-import { copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScanBatches, listScans, renameScan, nextPageNumber, scanName } from './scans';
+import type { SkImage } from '@shopify/react-native-skia';
+import { copyNewPage, copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScanBatches, listScans, renameScan, replacePage, nextPageNumber, scanName } from './scans';
 
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
-const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRename: false, reads: 0, listings: [] as string[], nameReads: 0, unreadable: '' };
+const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRename: false, interruptMoveCopy: false, reads: 0, listings: [] as string[], nameReads: 0, unreadable: '' };
 const DIR = '<dir>';
 
-jest.mock('@shopify/react-native-skia', () => ({}));
+jest.mock('@shopify/react-native-skia', () => ({ ImageFormat: { JPEG: 'jpeg' } }));
 
 jest.mock('expo-file-system', () => {
   const tick = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -64,6 +65,10 @@ jest.mock('expo-file-system', () => {
       await tick();
       if (++mockFs.moves === mockFs.failMoveAt) throw new Error('move failed');
       if (dest.exists && !options?.overwrite) throw new Error('destination exists');
+      if (mockFs.interruptMoveCopy) {
+        mockFs.nodes.set(dest.uri, mockFs.nodes.get(this.uri)!.slice(0, 3));
+        throw new Error('copy interrupted');
+      }
       mockFs.nodes.set(dest.uri, mockFs.nodes.get(this.uri)!);
       mockFs.nodes.delete(this.uri);
     }
@@ -104,6 +109,7 @@ beforeEach(() => {
   mockFs.moves = 0;
   mockFs.failDelete = false;
   mockFs.failRename = false;
+  mockFs.interruptMoveCopy = false;
   mockFs.reads = 0;
   mockFs.listings = [];
   mockFs.nameReads = 0;
@@ -220,6 +226,42 @@ it('listScans puts back a page killed mid-replace and drops replacements cut sho
   expect([...mockFs.nodes.keys()].filter((k) => k.endsWith('.tmp'))).toEqual([]);
 });
 
+it('retries an interrupted rotation recovery without publishing a partial page', () => {
+  putScan('5', ['p3.jpg', 'p3.jpg.tmp', 'p3.jpg.rotate', 'o3.jpg', 'p1.jpg', 'p2.jpg']);
+  const page = `${ROOT}/5/p3.jpg`;
+  const original = `${ROOT}/5/o3.jpg`;
+  const available = [`${ROOT}/5/p1.jpg`, `${ROOT}/5/p2.jpg`];
+  put(original, 'turned original');
+  put(`${page}.tmp`, 'turned page');
+  mockFs.failRename = true;
+
+  expect(listScans()[0].pages).toEqual(available);
+  expect(nextPageNumber('5')).toBe(4);
+  expect(() => editScanPage('5', available[0], 'later')).toThrow('could not recover rotation');
+  // A stopped copy-based rename may leave part of the destination beside the complete source.
+  put(page, 'partial copy');
+  mockFs.failRename = false;
+
+  expect(listScans()[0].pages).toEqual([...available, page]);
+  expect(mockFs.nodes.get(page)).toBe('turned page');
+  expect(mockFs.nodes.get(heldPhoto(page))).toBe('turned original');
+  expect(mockFs.nodes.has(`${page}.tmp`)).toBe(false);
+  expect(mockFs.nodes.has(`${page}.rotate`)).toBe(false);
+});
+
+it('cleans up pending rotation files for a deleted page without restoring it', () => {
+  putScan('5', ['p1.jpg', 'p1.jpg.tmp', 'p1.jpg.rotate', 'o1.jpg.tmp', 'p2.jpg']);
+  put(`${ROOT}/5/pages-1.json`, JSON.stringify({ order: [2], removed: [1] }));
+  mockFs.failDelete = true;
+
+  expect(listScans()[0].pages).toEqual([`${ROOT}/5/p2.jpg`]);
+  expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg`)).toBe(false);
+  mockFs.failDelete = false;
+
+  expect(listScans()[0].pages).toEqual([`${ROOT}/5/p2.jpg`]);
+  expect([...mockFs.nodes.keys()].filter(uri => /[po]1\.jpg/.test(uri))).toEqual([]);
+});
+
 it('listScans still lists a scan whose leftover replacement cannot be removed', () => {
   putScan('5', ['p1.jpg', 'p1.jpg.tmp']);
   mockFs.failDelete = true;
@@ -249,11 +291,27 @@ it('listScans deletes a first original copy and never makes the original from it
   expect(mockFs.nodes.get(`${ROOT}/5/o1.jpg`)).toBe('img-p1.jpg');
 });
 
-it('keepOriginal writes the first original copy as .part and drops it when the move fails', async () => {
+it('does not list a partial first JPEG when publication is interrupted', async () => {
+  putScan('5', ['p1.jpg']);
+  const first = `${ROOT}/5/p1.jpg`;
+  const page = `${ROOT}/5/p2.jpg`;
+  mockFs.interruptMoveCopy = true;
+  mockFs.failRename = true;
+
+  await expect(copyNewPage(first, page)).rejects.toThrow();
+  expect(mockFs.nodes.get(`${page}.part`)).toBe('img-p1.jpg');
+
+  mockFs.failRename = false;
+  expect(listScans()[0].pages).toEqual([first]);
+  expect(mockFs.nodes.has(`${page}.part`)).toBe(false);
+});
+
+it('keepOriginal writes the first original copy as .part and drops it when the rename fails', async () => {
   putScan('5', ['p1.jpg']);
   const page = `${ROOT}/5/p1.jpg`;
-  mockFs.failMoveAt = 1;
-  await expect(keepOriginal(page)).rejects.toThrow('move failed');
+  mockFs.failRename = true;
+  await expect(keepOriginal(page)).rejects.toThrow('rename failed');
+  mockFs.failRename = false;
   expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg`)).toBe(false);
   expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg.part`)).toBe(true);
 
@@ -294,6 +352,37 @@ it('keepOriginal copies the page to o once and never overwrites it', async () =>
   expect(mockFs.nodes.get(original)).toBe('img-p1.jpg');
   expect([...mockFs.nodes.keys()].filter((k) => /\.(tmp|part)$/.test(k))).toEqual([]);
   expect(mockFs.reads).toBe(0);
+});
+
+it.each([
+  ['copied', (source: string, page: string) => copyPage(source, page)],
+  ['encoded', (_source: string, page: string) => replacePage(page, {
+    encodeToBytes: () => Uint8Array.from('img-o1.jpg', c => c.charCodeAt(0)),
+  } as SkImage)],
+] as const)('lists the complete %s replacement after publication is interrupted', async (_kind, replace) => {
+  putScan('5', ['p1.jpg', 'o1.jpg']);
+  const page = `${ROOT}/5/p1.jpg`;
+  const original = `${ROOT}/5/o1.jpg`;
+  mockFs.interruptMoveCopy = true;
+  mockFs.failRename = true;
+
+  await expect(replace(original, page)).rejects.toThrow();
+  expect(mockFs.nodes.get(`${page}.tmp`)).toBe('img-o1.jpg');
+
+  mockFs.failRename = false;
+  expect(listScans()[0].pages).toEqual([page]);
+  expect(mockFs.nodes.get(page)).toBe('img-o1.jpg');
+  expect(mockFs.nodes.has(`${page}.tmp`)).toBe(false);
+});
+
+it('preserves an existing JPEG when publishing a first copy to the same page', async () => {
+  putScan('5', ['p1.jpg', 'p2.jpg']);
+  const first = `${ROOT}/5/p1.jpg`;
+  const page = `${ROOT}/5/p2.jpg`;
+
+  await expect(copyNewPage(first, page)).rejects.toThrow('destination exists');
+  expect(listScans()[0].pages).toEqual([first, page]);
+  expect(mockFs.nodes.get(page)).toBe('img-p2.jpg');
 });
 
 it('copyPage copies natively through .tmp without reading bytes into JS', async () => {

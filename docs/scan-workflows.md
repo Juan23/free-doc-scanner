@@ -24,13 +24,17 @@ Finish scan attempts every page and reports failed page numbers. A retry uses th
 
 `Root` handles the Delete scan confirmation and owns the picked page URIs. Long-pressing a page enters Select mode with that page picked or adds it to the current picks. In Select mode Cancel clears the selection, All picks every page, and Save or filter stays disabled until a page is picked. The sheet offers Save as PDF, Save as JPEG, Filter these pages and Cancel. Its Cancel closes the sheet and keeps the picks.
 
-The page editor is a full-screen modal. Pages and Done close it. Before is available when a separate untouched original exists. `heldPhoto` in `scans.ts` falls back to the stored page. Rotate turns both the saved page and its original. The saved page's image URI uses `?v=<n>` after edits to reload it and refresh Android's Fresco cache.
+The page editor is a full-screen modal. Pages and Done close it once the current edit finishes. Before is available when a separate untouched original exists. `heldPhoto` in `scans.ts` falls back to the stored page. The saved page's image URI uses `?v=<n>` after edits to reload it and refresh Android's Fresco cache.
+
+Rotate saves both the page and its original at the new angle after every tap. For consecutive turns the editor keeps the starting JPEG bytes for one page and its original. Each tap uses those bytes at the accumulated angle. Four taps restore them exactly. Closing the editor, changing pages or applying a filter ends the sequence.
 
 ## Scan files
 
 `scans.ts` keeps each scan in the app's document folder in a directory named by creation time in milliseconds. It holds `p1.jpg`, `p2.jpg` and so on, with untouched originals in `o1.jpg`, `o2.jpg` and so on. These originals are straightened and upright, before filtering. An older scan gets an original on its first filter change. A renamed scan has `name.json`. An unrenamed scan uses the date and time from the directory name. Page numbers determine the order until a move or deletion records the order and removed pages in `pages-<n>.json`.
 
-The first copy of a page or original uses a `.part` file. Listing discards leftover `.part` files, which may be incomplete. Replacements use a `.tmp` file. Listing recovers it if the move lost the old file and discards it if the old file is still present.
+The first copy of a page or original uses a `.part` file. Listing discards leftover `.part` files, which may be incomplete. Replacements use a `.tmp` file. Listing recovers it if the old file is gone and discards it if the old file is still present. Both paths publish with a rename in the same folder. The Android `expo-file-system` patch makes local file renames fail if the filesystem cannot rename the file. A copy fallback could leave an incomplete JPEG under the final name.
+
+When a page has an original, rotation finishes both `.tmp` files before creating `pN.jpg.rotate`. Listing completes both replacements before removing that marker. If recovery fails, the page number stays reserved and the next listing tries again. Deleted pages stay deleted.
 
 ## Export and progress
 
