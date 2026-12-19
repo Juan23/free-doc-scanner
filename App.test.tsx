@@ -311,6 +311,21 @@ it.each([false, true])('finishes an accepted draft with camera access denied (Ad
   expect(label(`Edit page ${result.pages.length}`)).toBeDefined();
 });
 
+it('can resume to retake a failed crop after finishing without camera access', async () => {
+  await acceptPage(draft, 'camera', [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }]);
+  jest.mocked(readDraft).mockReturnValue(draft);
+  queue.failed = () => [1];
+  await act(async () => root.render(<App />));
+  await act(async () => jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === 'Finish scan')?.onPress?.());
+
+  expect(jest.mocked(Alert.alert).mock.lastCall?.[1]).toContain('Could not prepare page 1');
+  expect(Camera.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+  await act(async () => jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === 'Resume')?.onPress?.());
+  expect(Camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(label('1 page taken. Review pages').props.disabled).toBe(false);
+  expect(discardDraft).not.toHaveBeenCalled();
+});
+
 it('offers Finish scan again after canceling a refused camera request', async () => {
   await acceptPage(draft, 'camera', [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }]);
   jest.mocked(readDraft).mockReturnValue(draft);

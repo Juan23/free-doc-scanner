@@ -268,9 +268,9 @@ function Root() {
     else if (draft) offerDraft(draft);
   }
 
-  function offerDraft(draft: Draft) {
+  function offerDraft(draft: Draft, failure?: string) {
     const missingTarget = draft.added && !listScans().some(scan => scan.id === draft.scanId);
-    const message = draft.finalizing && !missingTarget ? 'Pages already added to Scans will stay there if you discard.' : undefined;
+    const message = draft.finalizing && !missingTarget ? 'Pages already added to Scans will stay there if you discard.' : failure;
     Alert.alert(missingTarget ? 'Scan was deleted' : 'Resume scan?', message, [
       ...(missingTarget ? [] : [{ text: 'Resume', onPress: () => scanPages(undefined, draft) }]),
       {
@@ -497,7 +497,15 @@ function Root() {
   return (
     <View style={styles.screen}>
       {capture ? (
-        <Capture draft={capture.draft} finishOnOpen={capture.finishOnOpen} onEnd={endCapture} />
+        <Capture
+          draft={capture.draft}
+          finishOnOpen={capture.finishOnOpen}
+          onPrepareFailed={message => {
+            setCapture(null);
+            offerDraft(capture.draft, message);
+          }}
+          onEnd={endCapture}
+        />
       ) : open && managing ? (
         <ManagePages scan={open} busy={busy} shown={shown} onEdit={changePage} onDone={() => setManaging(false)} />
       ) : open ? (
@@ -1617,7 +1625,12 @@ const deleteQuietly = (uri: string) => {
 };
 
 // Only unaccepted shots are temporary; accepted photos and corners live in the durable draft.
-function Capture(props: { draft: Draft; finishOnOpen?: boolean; onEnd: (scan?: Scan, sound?: boolean) => void }) {
+function Capture(props: {
+  draft: Draft;
+  finishOnOpen?: boolean;
+  onPrepareFailed: (message: string) => void;
+  onEnd: (scan?: Scan, sound?: boolean) => void;
+}) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [, redraw] = useState(0);
@@ -1713,7 +1726,15 @@ function Capture(props: { draft: Draft; finishOnOpen?: boolean; onEnd: (scan?: S
     progress.report('Preparing pages…');
     await queue.retry();
     const failed = queue.failed();
-    if (failed.length) throw new Error(`${pageFailure('prepare', failed)} Tap Finish scan to retry.`);
+    if (failed.length) {
+      const message = pageFailure('prepare', failed);
+      if (props.finishOnOpen) {
+        notify(false);
+        props.onPrepareFailed(message);
+        return;
+      }
+      throw new Error(`${message} Tap Finish scan to retry.`);
+    }
     const scan = await finishDraft(props.draft, (n, total) => progress.report(`Saving page ${n} of ${total}`));
     notify(true);
     props.onEnd(scan, shutterSound);
