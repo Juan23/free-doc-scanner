@@ -35,7 +35,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { cleanPages, filterPreviews, setDefaultFilter, sharedFilter, type Filter } from './clean';
 import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
-import { deleteScan, editScanPage, heldPhoto, listScans, MAX_SCAN_NAME_LENGTH, renameScan, type PageEdit, type Scan } from './scans';
+import { deleteScan, editScanPage, heldPhoto, listScanBatches, listScans, MAX_SCAN_NAME_LENGTH, readHistoryScan, renameScan, scanExists, type PageEdit, type Scan } from './scans';
 import { rotatePage } from './upright';
 import { disposeNextFrame } from './liveImages';
 import { acceptPage, discardDraft, draftPagePosition, draftQueue, finishDraft, newDraft, pageFailure, readDraft, type Draft } from './draft';
@@ -155,7 +155,9 @@ function lookupDraft() {
 }
 
 function Root() {
-  const [scans, setScans] = useState<Scan[]>(() => listScans());
+  const [scans, setScans] = useState<Scan[]>([]);
+  const [history] = useState(listScanBatches);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [open, setOpen] = useState<Scan | null>(null);
   const [managing, setManaging] = useState(false);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
@@ -195,6 +197,34 @@ function Root() {
       settingsReturn.current = null;
     };
   }, []);
+
+  const pauseHistory = busy || !!open || !!capture;
+  useEffect(() => {
+    if (historyLoaded || pauseHistory) return;
+    let frame: number | undefined;
+    function loadBatch() {
+      // Reading a folder can recover interrupted writes, so wait for active scan work to finish.
+      if (!inFlight.current) {
+        const batch = history.next();
+        if (batch.value?.length) {
+          setScans(previous => {
+            const known = new Set(previous.map(scan => scan.id));
+            return [...previous, ...batch.value.filter(scan => !known.has(scan.id))]
+              .sort((a, b) => Number(b.id) - Number(a.id));
+          });
+        }
+        if (batch.done) {
+          setHistoryLoaded(true);
+          return;
+        }
+      }
+      frame = requestAnimationFrame(loadBatch);
+    }
+    loadBatch();
+    return () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [history, historyLoaded, pauseHistory]);
 
   const cancelCameraRecovery = useCallback(() => {
     settingsReturn.current?.remove();
@@ -247,7 +277,9 @@ function Root() {
   // Discard can leave published pages that the scan list and open scan need to show.
   function refresh(scanId = open?.id ?? null) {
     const all = listScans();
+    history.return([]);
     setScans(all);
+    setHistoryLoaded(true);
     setPicked(null);
     setOpen(all.find(s => s.id === scanId) ?? null);
   }
@@ -270,7 +302,7 @@ function Root() {
   }
 
   function offerDraft(draft: Draft, failure?: string) {
-    const missingTarget = draft.added && !listScans().some(scan => scan.id === draft.scanId);
+    const missingTarget = draft.added && !scanExists(draft.scanId);
     const message = draft.finalizing && !missingTarget ? 'Pages already added to Scans will stay there if you discard.' : failure;
     Alert.alert(missingTarget ? 'Scan was deleted' : 'Resume scan?', message, [
       ...(missingTarget ? [] : [{ text: 'Resume', onPress: () => scanPages(undefined, draft) }]),
@@ -496,10 +528,15 @@ function Root() {
         onPress: () =>
           guarded(async () => {
             if (lastPage && resolvePageDraft(scan)) return;
+            let remaining: Scan | null = null;
             try {
               deleteScan(scan);
+            } catch (error) {
+              remaining = readHistoryScan(scan.id);
+              throw error;
             } finally {
-              setScans(listScans());
+              setScans(previous => previous.flatMap(item =>
+                item.id !== scan.id ? [item] : remaining ? [remaining] : []));
               setManaging(false);
               setOpen(null);
             }
@@ -551,6 +588,7 @@ function Root() {
       ) : (
         <Home
           scans={scans}
+          loading={!historyLoaded}
           busy={busy}
           shown={shown}
           onScan={scanNew}
@@ -629,6 +667,7 @@ function ManagePages({ scan, busy, shown, onEdit, onDone }: {
 
 function Home(props: {
   scans: Scan[];
+  loading: boolean;
   busy: boolean;
   shown: (page: string) => string;
   onScan: () => void;
@@ -650,7 +689,11 @@ function Home(props: {
     </View>
   );
   let body;
-  if (props.scans.length === 0) {
+  const waitingForCards = props.loading && props.scans.length === 0;
+  const scanDisabled = props.busy || waitingForCards;
+  if (waitingForCards) {
+    body = <View style={styles.message}><ActivityIndicator color={C.accent} /></View>;
+  } else if (props.scans.length === 0) {
     body = (
       <View style={[styles.message, { paddingBottom: pillRoom + 16 }]}>
         <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
@@ -698,10 +741,10 @@ function Home(props: {
         <MotionButton
           accessibilityRole="button"
           accessibilityLabel="Scan"
-          accessibilityState={{ disabled: props.busy }}
-          disabled={props.busy}
+          accessibilityState={{ disabled: scanDisabled }}
+          disabled={scanDisabled}
           onPress={props.onScan}
-          style={[styles.pill, props.busy && styles.disabled]}>
+          style={[styles.pill, scanDisabled && styles.disabled]}>
           <ScanIcon />
           <Text style={styles.scanButtonText} maxFontSizeMultiplier={1.5}>Scan</Text>
         </MotionButton>

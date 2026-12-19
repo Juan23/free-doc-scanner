@@ -1,8 +1,8 @@
 /// <reference types="jest" />
-import { copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScans, renameScan, nextPageNumber, scanName } from './scans';
+import { copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScanBatches, listScans, renameScan, nextPageNumber, scanName } from './scans';
 
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
-const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRename: false, reads: 0 };
+const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRename: false, reads: 0, listings: [] as string[], nameReads: 0, unreadable: '' };
 const DIR = '<dir>';
 
 jest.mock('@shopify/react-native-skia', () => ({}));
@@ -40,6 +40,7 @@ jest.mock('expo-file-system', () => {
       return bytes;
     }
     textSync() {
+      if (this.name === 'name.json') mockFs.nameReads++;
       const text = mockFs.nodes.get(this.uri);
       if (text === undefined) throw new Error('not found');
       return text;
@@ -79,6 +80,8 @@ jest.mock('expo-file-system', () => {
       mockFs.nodes.set(this.uri, DIR);
     }
     list() {
+      mockFs.listings.push(this.uri);
+      if (this.uri === mockFs.unreadable) throw new Error('unreadable folder');
       return [...mockFs.nodes.entries()]
         .filter(([k]) => k.startsWith(`${this.uri}/`) && !k.slice(this.uri.length + 1).includes('/'))
         .map(([k, v]) => (v === DIR ? new Directory(k) : new File(k)));
@@ -102,6 +105,9 @@ beforeEach(() => {
   mockFs.failDelete = false;
   mockFs.failRename = false;
   mockFs.reads = 0;
+  mockFs.listings = [];
+  mockFs.nameReads = 0;
+  mockFs.unreadable = '';
   jest.spyOn(Date, 'now').mockReturnValue(1000);
 });
 
@@ -113,6 +119,27 @@ it('listScans returns newest first and names each scan from its id', () => {
     { id: '100', name: scanName(new Date(100)), pages: [`${ROOT}/100/p1.jpg`] },
     { id: '9', name: scanName(new Date(9)), pages: [`${ROOT}/9/p1.jpg`] },
   ]);
+});
+
+it('reads a bounded batch before returning the newest usable history cards', () => {
+  for (let i = 1; i <= 100; i++) {
+    putScan(String(i), ['p1.jpg']);
+    put(`${ROOT}/${i}/name.json`, JSON.stringify(`Receipt ${i}`));
+  }
+  mockFs.unreadable = `${ROOT}/100`;
+  const batches = listScanBatches();
+  const first = batches.next().value;
+  expect(mockFs.listings).toEqual([ROOT, ...[100, 99, 98, 97, 96, 95].map(id => `${ROOT}/${id}`)]);
+  expect(mockFs.nameReads).toBe(5);
+  expect(first.map(scan => scan.name)).toEqual(['Receipt 99', 'Receipt 98', 'Receipt 97', 'Receipt 96', 'Receipt 95']);
+  const names = first.map(scan => scan.name);
+  for (let batch = batches.next(); ; batch = batches.next()) {
+    names.push(...batch.value.map(scan => scan.name));
+    if (batch.done) break;
+  }
+  expect(names).toEqual(Array.from({ length: 99 }, (_, i) => `Receipt ${99 - i}`));
+  expect(mockFs.listings).toHaveLength(101);
+  expect(mockFs.nameReads).toBe(99);
 });
 
 it('reopens a renamed scan under the same identity with its original and pages intact', async () => {
