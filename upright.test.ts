@@ -8,7 +8,7 @@ import { File } from 'expo-file-system';
 import { cleanPages } from './clean';
 import { cropPage } from './crop';
 import { heldPhoto, listScans } from './scans';
-import { readUpright, rotatePage } from './upright';
+import { readUpright, rotatePage, type RotationSession } from './upright';
 
 // Real Skia (CanvasKit) does the pixel work; only the files are in memory.
 const { existsSync, readFileSync } = jest.requireActual('fs');
@@ -659,27 +659,33 @@ it('lists the turned pair after interruption between moves and keeps its turn wh
 });
 
 it.each([
-  ['rotation', () => rotatePage(PAGE, 1), 280, 180],
-  ['filter', async () => expect(await cleanPages([PAGE], { kind: 'original', strength: 1 })).toBe(0), 180, 20],
-] as const)('rejects a persistent publication error and recovers before the next %s', async (edit, nextEdit, x, y) => {
+  ['rotation retry', (session: RotationSession) => rotatePage(PAGE, 1, session)],
+  ['filter', async () => expect(await cleanPages([PAGE], { kind: 'original', strength: 1 })).toBe(0)],
+] as const)('rejects a persistent publication error and recovers via %s', async (edit, retry) => {
   const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
   mockFiles.set(PAGE, marked());
   mockFiles.set(ORIGINAL, marked());
+  const session: RotationSession = {};
   const remove = File.prototype.delete;
   const spy = jest.spyOn(File.prototype, 'delete').mockImplementation(function (this: File) {
     if (this.uri === PAGE) throw new Error('disk full');
     remove.call(this);
   });
   try {
-    await expect(rotatePage(PAGE, 1)).rejects.toThrow('disk full');
+    await expect(rotatePage(PAGE, 1, session)).rejects.toThrow('disk full');
   } finally {
     spy.mockRestore();
   }
   expect(mockFiles.has(ORIGINAL)).toBe(true);
-  await nextEdit();
-  expect([PAGE, ORIGINAL].map(uri => isRed(mockFiles.get(uri)!, x, y))).toEqual([true, true]);
+  await retry(session);
+  expect([PAGE, ORIGINAL].map(uri => isRed(mockFiles.get(uri)!, 180, 20))).toEqual([true, true]);
   expect(mockFiles.has(`${PAGE}.rotate`)).toBe(false);
   expect(mockFiles.has(`${PAGE}.tmp`)).toBe(false);
+  expect(mockFiles.has(`${ORIGINAL}.tmp`)).toBe(false);
+  if (edit === 'rotation retry') {
+    await rotatePage(PAGE, 1, session);
+    expect([PAGE, ORIGINAL].map(uri => isRed(mockFiles.get(uri)!, 280, 180))).toEqual([true, true]);
+  }
 });
 
 it('lists a complete rotated JPEG after publication is interrupted', async () => {

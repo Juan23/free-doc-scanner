@@ -156,7 +156,8 @@ function lookupDraft() {
 
 function Root() {
   const [scans, setScans] = useState<Scan[]>([]);
-  const [history] = useState(listScanBatches);
+  const [pendingRotation, setPendingRotation] = useState(false);
+  const [history] = useState(() => listScanBatches(() => setPendingRotation(true)));
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [open, setOpen] = useState<Scan | null>(null);
   const [managing, setManaging] = useState(false);
@@ -276,9 +277,11 @@ function Root() {
 
   // Discard can leave published pages that the scan list and open scan need to show.
   function refresh(scanId = open?.id ?? null) {
-    const all = listScans();
+    let pending = false;
+    const all = listScans(() => { pending = true; });
     history.return([]);
     setScans(all);
+    setPendingRotation(pending);
     setHistoryLoaded(true);
     setPicked(null);
     setOpen(all.find(s => s.id === scanId) ?? null);
@@ -589,6 +592,7 @@ function Root() {
         <Home
           scans={scans}
           loading={!historyLoaded}
+          pendingRotation={pendingRotation}
           busy={busy}
           shown={shown}
           onScan={scanNew}
@@ -668,6 +672,7 @@ function ManagePages({ scan, busy, shown, onEdit, onDone }: {
 function Home(props: {
   scans: Scan[];
   loading: boolean;
+  pendingRotation: boolean;
   busy: boolean;
   shown: (page: string) => string;
   onScan: () => void;
@@ -735,6 +740,11 @@ function Home(props: {
   return (
     <View style={[styles.flex, { paddingTop: insets.top + 16 }]}>
       {header}
+      {props.pendingRotation && (
+        <View style={styles.homeHeader}>
+          <Text style={styles.messageText}>Some pages are hidden because rotation didn’t finish. Restart the app to try again.</Text>
+        </View>
+      )}
       {body}
       {grid && <View pointerEvents="none" style={[styles.fade, { height: pillRoom + 44 }]} />}
       <View pointerEvents="box-none" style={[styles.pillWrap, { bottom: bottomPad(insets.bottom) }]}>

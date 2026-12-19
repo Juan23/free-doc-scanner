@@ -524,14 +524,16 @@ async function readRotationSources(uri: string, originalUri?: string): Promise<R
   return { page, original: identical ? page : original };
 }
 
-/** Turns the stored page and its untouched original. An editor session keeps one page's starting JPEGs. */
+/** Finishes a pending turn or turns the stored page and its original together. */
 export async function rotatePage(uri: string, quarterTurns: number, session?: RotationSession): Promise<void> {
   const step = ((quarterTurns % 4) + 4) % 4;
   if (!step) return;
   const last = session?.last;
   if (session) delete session.last;
-  const recovering = rotationMarker(uri).exists;
-  recoverPageRotation(uri);
+  if (rotationMarker(uri).exists) {
+    recoverPageRotation(uri);
+    return;
+  }
   const original = originalOf(uri);
   const hasOriginal = original !== uri && new File(original).exists;
   if (!session) {
@@ -541,7 +543,7 @@ export async function rotatePage(uri: string, quarterTurns: number, session?: Ro
 
   const originalUri = hasOriginal ? original : undefined;
   const key = rotationKey(uri, originalUri);
-  const previous = !recovering && key !== undefined && last?.key === key ? last : undefined;
+  const previous = key !== undefined && last?.key === key ? last : undefined;
   const sources = previous?.sources ?? await readRotationSources(uri, originalUri);
   const turns = ((previous?.turns ?? 0) + step) % 4;
   await writeRotation(uri, original, hasOriginal, turns, sources);

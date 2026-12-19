@@ -34,7 +34,9 @@ Rotate saves both the page and its original at the new angle after every tap. Fo
 
 The first copy of a page or original uses a `.part` file. Listing discards leftover `.part` files, which may be incomplete. Replacements use a `.tmp` file. Listing recovers it if the old file is gone and discards it if the old file is still present. Both paths publish with a rename in the same folder. The Android `expo-file-system` patch makes local file renames fail if the filesystem cannot rename the file. A copy fallback could leave an incomplete JPEG under the final name.
 
-When a page has an original, rotation finishes both `.tmp` files before creating `pN.jpg.rotate`. Listing completes both replacements before removing that marker. If recovery fails, the page number stays reserved and the next listing tries again. Deleted pages stay deleted.
+When a page has an original, rotation finishes both `.tmp` files before creating `pN.jpg.rotate`. Retrying Rotate with that marker finishes the pending turn and starts a new sequence on the following tap. Applying a filter also finishes the pending turn before reading the original.
+
+Listing completes both replacements before removing the marker. If recovery fails, the page stays out of history and its number stays reserved. History shows one warning and still loads the other pages and scans. The next listing retries recovery, including when the app reopens. Deleted pages stay deleted.
 
 ## Export and progress
 

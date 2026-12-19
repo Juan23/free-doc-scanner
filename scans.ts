@@ -261,9 +261,10 @@ export function editScanPage(id: string, uri: string, edit: PageEdit): Scan {
   return makeScan(dir, pages);
 }
 
-function readHistoryFolder(dir: Directory): Scan | null {
+function readHistoryFolder(dir: Directory, onPendingRotation?: () => void): Scan | null {
   try {
-    const pages = scanContents(dir).pages;
+    const { pages, pending } = scanContents(dir);
+    if (pending.size) onPendingRotation?.();
     return pages.length ? makeScan(dir, pages) : null;
   } catch {
     return null;
@@ -273,7 +274,7 @@ function readHistoryFolder(dir: Directory): Scan | null {
 const HISTORY_BATCH_SIZE = 6;
 
 /** Reads history newest first, with a bounded number of folder reads per batch. */
-export function* listScanBatches(): Generator<Scan[], Scan[], void> {
+export function* listScanBatches(onPendingRotation?: () => void): Generator<Scan[], Scan[], void> {
   const dir = root();
   if (!dir.exists) return [];
   const folders = dir.list()
@@ -285,16 +286,16 @@ export function* listScanBatches(): Generator<Scan[], Scan[], void> {
       yield batch;
       batch = [];
     }
-    const scan = readHistoryFolder(folder);
+    const scan = readHistoryFolder(folder, onPendingRotation);
     if (scan) batch.push(scan);
   }
   return batch;
 }
 
 /** All kept scans, newest first. */
-export function listScans(): Scan[] {
+export function listScans(onPendingRotation?: () => void): Scan[] {
   const scans: Scan[] = [];
-  const batches = listScanBatches();
+  const batches = listScanBatches(onPendingRotation);
   for (let batch = batches.next(); ; batch = batches.next()) {
     scans.push(...batch.value);
     if (batch.done) return scans;

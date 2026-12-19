@@ -249,6 +249,25 @@ it('retries an interrupted rotation recovery without publishing a partial page',
   expect(mockFs.nodes.has(`${page}.rotate`)).toBe(false);
 });
 
+it('reports an unfinished rotation when its only page is hidden from history', () => {
+  putScan('6', ['p1.jpg', 'p1.jpg.tmp', 'p1.jpg.rotate', 'o1.jpg']);
+  putScan('5', ['p1.jpg']);
+  putScan('4', []);
+  const page = `${ROOT}/6/p1.jpg`;
+  const onPendingRotation = jest.fn();
+  mockFs.failRename = true;
+
+  expect(listScans(onPendingRotation).map(scan => scan.id)).toEqual(['5']);
+  expect(onPendingRotation).toHaveBeenCalledTimes(1);
+  expect(nextPageNumber('6')).toBe(2);
+  expect(mockFs.nodes.has(`${page}.rotate`)).toBe(true);
+
+  mockFs.failRename = false;
+  onPendingRotation.mockClear();
+  expect(listScans(onPendingRotation).map(scan => scan.pages)).toEqual([[page], [`${ROOT}/5/p1.jpg`]]);
+  expect(onPendingRotation).not.toHaveBeenCalled();
+});
+
 it('cleans up pending rotation files for a deleted page without restoring it', () => {
   putScan('5', ['p1.jpg', 'p1.jpg.tmp', 'p1.jpg.rotate', 'o1.jpg.tmp', 'p2.jpg']);
   put(`${ROOT}/5/pages-1.json`, JSON.stringify({ order: [2], removed: [1] }));

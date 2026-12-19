@@ -1273,6 +1273,26 @@ it('opens a loaded history card while older scans are still waiting', async () =
   }
 });
 
+it('warns once about unfinished rotations while continuing to load history', async () => {
+  jest.mocked(listScanBatches).mockImplementation(function* (onPendingRotation) {
+    onPendingRotation?.();
+    yield [];
+    onPendingRotation?.();
+    return [scan];
+  });
+  jest.useFakeTimers();
+  try {
+    await act(async () => root.render(<App />));
+    await act(async () => { jest.advanceTimersToNextTimer(); });
+    expect(label('Scan, 1 page').props.disabled).toBe(false);
+    const warning = 'Some pages are hidden because rotation didn’t finish. Restart the app to try again.';
+    expect(root.container.queryAll(node => node.type === 'Text' && node.children.includes(warning))).toHaveLength(1);
+    expect(Alert.alert).not.toHaveBeenCalled();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('shows the completed scan in history without waiting for another directory listing', async () => {
   await acceptFirstPage();
   await pressText('Finish scan');
