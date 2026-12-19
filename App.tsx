@@ -372,12 +372,25 @@ function Root() {
   const filterPages = (pages: string[], filter: Filter, showCount: boolean, kindChanged = false) =>
     guarded(async () => {
       if (kindChanged) selectFeedback();
-      const failed = await cleanPages(pages, filter, (page, total) =>
-        progress.report(`Processing page ${page} of ${total}`));
-      touchPages(pages);
-      const changed = pages.length - failed;
+      const updated: string[] = [];
+      const failed = new Set<string>();
+      let changed = 0;
+      await cleanPages(
+        pages,
+        filter,
+        (page, total) => progress.report(`Processing page ${page} of ${total}`),
+        ({ uri, status, written }) => {
+          if (status === 'changed') changed++;
+          if (status === 'failed') failed.add(uri);
+          if (written || status === 'changed') updated.push(uri);
+        },
+      );
+      if (updated.length) touchPages(updated);
       if (showCount && changed > 0) showToast(`${changed} ${changed === 1 ? 'page' : 'pages'} changed`);
-      if (failed) throw new Error(failed === 1 ? 'One page could not be changed.' : `${failed} pages could not be changed.`);
+      if (failed.size) {
+        const numbers = (open?.pages ?? pages).flatMap((page, index) => failed.has(page) ? [index + 1] : []);
+        throw new Error(pageFailure('filter', numbers));
+      }
     }, 'Could not change filter');
 
   const useForNewScans = (filter: Filter) =>
@@ -514,11 +527,13 @@ function Root() {
           scan={open}
           editFirst={editFirst}
           busy={busy}
+          isBusy={() => inFlight.current}
           progressStatus={progress.status}
           message={message}
           picked={picked}
           onPick={setPicked}
           shown={shown}
+          edits={edits}
           turns={turns}
           onBack={() => setOpen(null)}
           onDelete={() => confirmDelete()}
@@ -745,11 +760,13 @@ function Detail(props: {
   scan: Scan;
   editFirst: boolean;
   busy: boolean;
+  isBusy: () => boolean;
   progressStatus: string;
   message: string;
   picked: string[] | null;
   onPick: (pages: string[] | null) => void;
   shown: (page: string) => string;
+  edits: Record<string, number>;
   turns: Record<string, number>;
   onBack: () => void;
   nameDraft: string | null;
@@ -796,16 +813,14 @@ function Detail(props: {
   const canCompare = !!original && original !== editedPage;
   const pickedPages = useMemo(() => scan.pages.filter((p) => picked?.includes(p)), [scan.pages, picked]);
   const filtering = sheetOpen && panel === 'filter';
-  // The pages the filter strip is about: the edited page, or the picked ones in the filter panel.
-  const subject = editing ? (editedPage ? [editedPage] : []) : filtering ? pickedPages : [];
-  const previewPage = subject[0] as string | undefined;
-  // Changes with every edit of the subject, so what is read below never outlives one.
-  const subjectKey = subject.map(props.shown).join('|');
-  const recorded = useMemo(
-    () => sharedFilter(subject),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-reads on each edit (subjectKey), which the callback does not read
-    [subjectKey],
-  );
+  const { previewPage, subjectKey, recorded } = useMemo(() => {
+    const pages = editing && editedPage ? [editedPage] : filtering ? pickedPages : [];
+    return {
+      previewPage: pages[0] as string | undefined,
+      subjectKey: pages.map(uri => `${uri}?v=${props.edits[uri] ?? 0}`).join('|'),
+      recorded: sharedFilter(pages),
+    };
+  }, [editing, editedPage, filtering, pickedPages, props.edits]);
   const turned = previewPage ? (props.turns[previewPage] ?? 0) : 0;
   const previewKey = previewPage ? `${previewPage}#${turned}` : '';
   const pagerLocked = lockedPage === previewKey;
@@ -857,7 +872,9 @@ function Detail(props: {
     exportSource.current = automaticEditor && editing ? 'editor' : sheetOpen && panel === 'actions' ? 'sheet' : null;
     return () => { exportSource.current = null; };
   }, [automaticEditor, editing, sheetOpen, panel]);
-  const closeSheet = () => {
+  const dismissalBlocked = () => props.isBusy() || livePreview.session.isStoring();
+  const requestCloseSheet = () => {
+    if (dismissalBlocked()) return;
     exportSource.current = null;
     setSheetOpen(false);
     closeFilterPanel();
@@ -872,8 +889,13 @@ function Detail(props: {
     setTurning(null);
     closeFilterPanel();
   };
+  const requestCloseEditor = () => {
+    if (dismissalBlocked()) return;
+    if (pageOptions) setPageOptions(false);
+    else closeEditor();
+  };
   const saveFromModal = (kind: ExportKind, modal: ExportModal) => {
-    if (busy || exportSource.current !== modal) return;
+    if (busy || dismissalBlocked() || exportSource.current !== modal) return;
     props.onSave(kind, () => new Promise<void>((resolve) => {
       exportDismissal.current = { modal, resolve };
       if (modal === 'editor') closeEditor();
@@ -1071,7 +1093,7 @@ function Detail(props: {
         visible={editing}
         animationType="fade"
         statusBarTranslucent
-        onRequestClose={pageOptions ? () => setPageOptions(false) : closeEditor}
+        onRequestClose={requestCloseEditor}
         onDismiss={() => finishExportDismissal('editor')}>
         <StatusBar style="light" />
         <View style={[styles.pageEditor, { paddingTop: insets.top + 8 }]}>
@@ -1079,7 +1101,8 @@ function Detail(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Back to pages"
-              onPress={closeEditor}
+              disabled={busy}
+              onPress={requestCloseEditor}
               style={styles.back}>
               <Chevron color="#fff" left />
               <Text style={styles.editorAction} maxFontSizeMultiplier={1.5}>Pages</Text>
@@ -1221,7 +1244,8 @@ function Detail(props: {
                 <MotionButton
                   accessibilityRole="button"
                   accessibilityLabel="Done"
-                  onPress={closeEditor}
+                  disabled={busy}
+                  onPress={requestCloseEditor}
                   style={[styles.action, styles.darkPdf]}>
                   <Text style={styles.darkButtonText} maxFontSizeMultiplier={1.5}>Done</Text>
                 </MotionButton>
@@ -1251,12 +1275,13 @@ function Detail(props: {
         transparent
         animationType="fade"
         statusBarTranslucent
-        onRequestClose={closeSheet}
+        onRequestClose={requestCloseSheet}
         onDismiss={() => finishExportDismissal('sheet')}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Close"
-          onPress={closeSheet}
+          disabled={busy}
+          onPress={requestCloseSheet}
           style={[StyleSheet.absoluteFill, styles.backdrop]}
         />
         {panel === 'filter' ? (
@@ -1293,7 +1318,8 @@ function Detail(props: {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Done"
-                onPress={closeSheet}
+                disabled={busy}
+                onPress={requestCloseSheet}
                 style={[styles.doneButton, styles.sheetPill, styles.sheetDone]}>
                 <Text style={styles.doneText} maxFontSizeMultiplier={1.5}>Done</Text>
               </Pressable>
@@ -1329,7 +1355,8 @@ function Detail(props: {
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Cancel"
-              onPress={closeSheet}
+              disabled={busy}
+              onPress={requestCloseSheet}
               style={[styles.sheetPill, styles.sheetCancel]}>
               <Text style={styles.sheetCancelText} maxFontSizeMultiplier={1.5}>Cancel</Text>
             </Pressable>

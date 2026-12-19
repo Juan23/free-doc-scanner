@@ -45,6 +45,7 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
     events.clear();
   };
   return {
+    isStoring: () => storing,
     preview(filter: Filter, start: () => PreviewRun) {
       awaiting = null;
       noWarm = false;

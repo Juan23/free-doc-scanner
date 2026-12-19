@@ -7,6 +7,7 @@ import { copyPage, heldPhoto, keepOriginal, originalOf, readPage, replacePage } 
 
 // Strength runs from 0 (Light) through 1 (Normal) to 2 (Strong).
 export type Filter = { kind: 'original' | 'clean' | 'gray'; strength: number };
+type FilterPageResult = { uri: string; status: 'changed' | 'unchanged' | 'failed'; written: boolean };
 
 const NORMAL: Filter = { kind: 'clean', strength: 1 };
 const ORIGINAL: Filter = { kind: 'original', strength: 1 };
@@ -346,11 +347,14 @@ export const backgroundCount = () => timesBackgrounded;
 const alreadyAt = (uri: string, filter: Filter) =>
   sameFilter(pageFilter(uri), filter) && (filter.kind === 'original' || new File(originalOf(uri)).exists);
 
-async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => void): Promise<void> {
+async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => void, onWritten: () => void): Promise<void> {
   const createdOriginal = await keepOriginal(uri);
   const photoUri = originalOf(uri);
   if (filter.kind === 'original') {
-    if (!createdOriginal) await copyPage(photoUri, uri, invalidateRecord);
+    if (!createdOriginal) {
+      await copyPage(photoUri, uri, invalidateRecord);
+      onWritten();
+    }
     return;
   }
 
@@ -362,6 +366,7 @@ async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => vo
       );
       try {
         await replacePage(uri, filtered, invalidateRecord);
+        onWritten();
       } finally {
         filtered.dispose();
       }
@@ -377,29 +382,36 @@ async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => vo
   }
 }
 
-/** Applies the filter from each untouched photo, reports progress and returns the count of failures. */
+/** Applies the filter from each untouched photo and returns the count of failures. A failed page may still have been written. */
 export async function cleanPages(
   pageUris: string[],
   filter: Filter = NORMAL,
   onPage?: (page: number, total: number) => void,
+  onResult?: (result: FilterPageResult) => void,
 ): Promise<number> {
   let failed = 0;
   // One page at a time: each holds full-size bitmaps in memory.
   for (const [i, uri] of pageUris.entries()) {
     onPage?.(i + 1, pageUris.length);
+    let status: FilterPageResult['status'] = 'unchanged';
+    let written = false;
     try {
       await yieldToLoop();
       // Resolve the record first so a page whose filter cannot be recorded for its URI is left as it was.
       const record = filterRecord(uri);
-      if (alreadyAt(uri, filter)) continue;
-      // Delete the old record right before changing the page so a crash cannot leave a stale record behind.
-      await cleanPage(uri, filter, () => {
-        if (record.exists) record.delete();
-      });
-      record.writeSync(JSON.stringify(filter));
+      if (!alreadyAt(uri, filter)) {
+        // Delete the old record right before changing the page so a crash cannot leave a stale record behind.
+        await cleanPage(uri, filter, () => {
+          if (record.exists) record.delete();
+        }, () => { written = true; });
+        record.writeSync(JSON.stringify(filter));
+        status = 'changed';
+      }
     } catch {
       failed++;
+      status = 'failed';
     }
+    onResult?.({ uri, status, written });
   }
   return failed;
 }
