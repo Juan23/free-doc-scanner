@@ -18,7 +18,7 @@ They are on this Mac (`devbox.local`) in `~/Datasets/free-doc-scanner/`.
 
 ### Training crop check
 
-`cropcore.test.ts` reads every image named in `corners.json` when it scores the training folder. If the manifest lists the protected payroll file, the full check is blocked under the privacy rule. A subset provides partial evidence.
+Every crop change requires the corner score for all 12 training photos. A subset cannot pass this check. Never open or display `payroll-register.jpg`.
 
 ## Drive test set
 
