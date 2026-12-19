@@ -137,7 +137,7 @@ jest.mock('expo-file-system', () => {
         const taken = new Set(mockFs.safNames.values());
         const stem = name.slice(0, -4);
         let displayName = name;
-        for (let n = 1; taken.has(displayName); n++) displayName = `${stem} (${n}).pdf`;
+        for (let n = 2; taken.has(displayName); n++) displayName = `${stem} (${n}).pdf`;
         mockFs.safNames.set(this.uri, displayName);
         return;
       }
@@ -409,7 +409,7 @@ it('on Android publishes with the provider suffix and preserves the existing PDF
   await expect(savePdf(['file:///cache/a.jpg'], 'Scan X')).resolves.toBe('saved');
   expect(mockFs.probed.filter((uri) => uri.startsWith('content://picked/'))).toEqual([]);
   expect(mockFs.created).toEqual([expect.objectContaining({ mime: 'application/octet-stream' })]);
-  expect([...mockFs.safNames.values()]).toEqual(['Scan X.pdf', 'Scan X (1).pdf']);
+  expect([...mockFs.safNames.values()]).toEqual(['Scan X.pdf', 'Scan X (2).pdf']);
   expect(mockFs.written.get(existing)).toEqual(sentinel);
   expect(mockFs.finished.has(mockFs.safUri)).toBe(true);
 });
