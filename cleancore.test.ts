@@ -301,7 +301,7 @@ it('keeps Clean Normal from whitening pale grey print into the paper', () => {
   }
 });
 
-// Printed grey can fall outside the picture mask, whiten as open paper, or look like shadow around dark labels.
+// Printed grey can miss the artwork mask, pass as paper, or resemble a shadow.
 it.each([
   { share: 0.48, labels: false },
   { share: paperTest, labels: false },
@@ -332,7 +332,6 @@ it.each([
   }
 });
 
-// Mistake caught: white entry boxes shut inside a printed grey panel kept at the photo's paper tone.
 it('whitens the white boxes of a grey panel at Clean Normal', () => {
   const paper = 235;
   const panel = Math.round(paper * 0.5);
@@ -359,7 +358,7 @@ it('whitens the white boxes of a grey panel at Clean Normal', () => {
   }
 });
 
-// Mistake caught: a phone's sharp shadow across lines of text taken for printed grey and kept as a grey block.
+// A sharp shadow can pass for a printed grey panel.
 it('whitens a sharp phone shadow across a receipt at Clean Normal', () => {
   const lines = Array.from({ length: 20 }, (_, k) => 100 + 34 * k);
   const photo = drawnPhoto(600, 800, (canvas, kit) => {

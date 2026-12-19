@@ -179,7 +179,7 @@ const sideSamples = 24;
 const minTrimEdge = 0.9;
 const neutralSpread = 15;
 const areaGain = 1.15;
-// A protrusion (a leg or tab touching the page) drags hull corners outward. The fitted sides pull a corner in only when they are edges nearly all along, which a wavy or ragged page does not give.
+// Require strong edges before pulling in a corner so a ragged page keeps its outline.
 const minTrim = 0.03;
 function trimCorners(quad: Quad, width: number, height: number, left: Int32Array, right: Int32Array, luma: Uint8Array): Quad {
   const fitted = quad.map((point, i) => fitSide(point, quad[(i + 1) % 4], left, right));
@@ -406,7 +406,7 @@ function extendShadowCorner(quad: Quad, luma: Uint8Array, chroma: Int16Array, wi
   return current;
 }
 
-// Sets every pixel not reachable from the border through unset pixels, so print inside a page stops counting as a hole.
+// Fill enclosed holes so print does not reduce the measured page area.
 function fillHoles(mask: Uint8Array, width: number, height: number): void {
   const outside = new Uint8Array(mask.length);
   const stack = new Int32Array(mask.length);
@@ -568,8 +568,8 @@ export function findPageCore(image: SkImage): { corners: Quad } {
     distances[value]++;
   }
   const mask = new Uint8Array(luma.length);
-  // Each row can start at most one run for every two pixels, rounded up.
-  const runs = new Int32Array((width + width % 2) * height);
+  const maxRunsPerRow = Math.ceil(width / 2);
+  const runs = new Int32Array(2 * maxRunsPerRow * height);
   function segmentedPage(values: Uint8Array, threshold: number, edgesOnAllSides = false) {
     for (let i = 0; i < values.length; i++) mask[i] = values[i] > threshold ? 1 : 0;
     return largestPage(mask, luma, width, height, runs, false, edgesOnAllSides);

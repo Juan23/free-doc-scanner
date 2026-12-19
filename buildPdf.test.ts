@@ -55,7 +55,7 @@ function page(uri: string, w: number, h: number): Uint8Array {
 }
 
 /** Where the page draws its image, [width, height, x, y]. */
-function drawn(p: PDFPage): number[] {
+function imagePlacement(p: PDFPage): number[] {
   const text = String.fromCharCode(...decodePDFRawStream(p.node.Contents() as PDFRawStream).decode());
   const [, w, , , h, x, y] = text.match(/(\S+) (\S+) (\S+) (\S+) (\S+) (\S+) cm/)!;
   return [w, h, x, y].map(Number);
@@ -92,10 +92,10 @@ it('gives each JPEG, in order, an A4 page turned to its shape, the image centred
   const [wide, tall] = (await PDFDocument.load(bytes)).getPages();
 
   expect([wide.getWidth(), wide.getHeight()]).toEqual([841.89, 595.28]);
-  expect(drawn(wide)).toEqual(near(841.89, 420.945, 0, 87.1675));
+  expect(imagePlacement(wide)).toEqual(near(841.89, 420.945, 0, 87.1675));
 
   expect([tall.getWidth(), tall.getHeight()]).toEqual([595.28, 841.89]);
-  expect(drawn(tall)).toEqual(near(526.181, 841.89, 34.549, 0));
+  expect(imagePlacement(tall)).toEqual(near(526.181, 841.89, 34.549, 0));
 });
 
 it('puts a receipt on a page of A4 width as tall as its shape, with its own pixels', async () => {
@@ -104,7 +104,7 @@ it('puts a receipt on a page of A4 width as tall as its shape, with its own pixe
   const p = doc.getPage(0);
 
   expect([p.getWidth(), p.getHeight()]).toEqual([595.28, expect.closeTo(2976.4, 2)]);
-  expect(drawn(p)).toEqual(near(595.28, 2976.4, 0, 0));
+  expect(imagePlacement(p)).toEqual(near(595.28, 2976.4, 0, 0));
   expect(images(doc)).toEqual([{ width: 400, height: 2000, bytes: receipt }]);
 });
 
@@ -113,7 +113,7 @@ it('shrinks a page finer than 250 dpi at its size on the PDF page to 250 dpi', a
   const doc = await PDFDocument.load(await buildPdf(['file:///photo.jpg']));
 
   expect(images(doc).map(({ width, height }) => [width, height])).toEqual([[2067, 2756]]);
-  expect(drawn(doc.getPage(0))).toEqual(near(595.28, 793.707, 0, 24.092));
+  expect(imagePlacement(doc.getPage(0))).toEqual(near(595.28, 793.707, 0, 24.092));
 });
 
 it('caps the drawn width, not the page width, for a page taller than A4', async () => {

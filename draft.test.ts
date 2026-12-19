@@ -3,7 +3,7 @@ import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter } from './clean';
 import { editScanPage, keepOriginal, listScans } from './scans';
 import { File, Paths } from 'expo-file-system';
-// In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
+// Mock moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failDelete: false, failRenameTo: '', reads: 0 };
 const DIR = '<dir>';
 
@@ -254,7 +254,6 @@ it('resumes a new scan after publishing its first page was interrupted', async (
   const draft = newDraft();
   await acceptPage(draft, 'camera', corners);
   await draftQueue(draft, () => {}).start();
-  // The manifest succeeds, then publication of the first page is interrupted.
   mockFs.failRenameTo = 'p1.jpg';
   await expect(finishDraft(draft, () => {})).rejects.toThrow('page 1');
   expect(listScans()).toEqual([]);
@@ -284,7 +283,6 @@ it('resumes Add pages in capture order after a reorder, deletion and partial pub
     await acceptPage(draft, 'camera', corners);
   }
   await draftQueue(draft, () => {}).start();
-  // The manifest succeeds, then the first copy is interrupted.
   mockFs.failRenameTo = 'p4.jpg';
   await expect(finishDraft(draft, () => {})).rejects.toThrow('Could not save page 3.');
   expect(listScans()[0].pages.map(p => p.split('/').pop())).toEqual(['p2.jpg', 'p1.jpg', 'p5.jpg']);

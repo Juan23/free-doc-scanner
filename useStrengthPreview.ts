@@ -29,7 +29,7 @@ export function useStrengthPreview(page: string | undefined, width: number, heig
   );
   // Runs synchronously on commit so an immediate page `onLoadEnd` does not beat `subjectChanged`.
   useLayoutEffect(() => () => session.subjectChanged(), [subjectKey, width, height, session]);
-  // Like thumbnails, wait for a swipe to settle before decoding a full page.
+  // Let swipes settle before decoding a full page.
   useEffect(() => {
     if (!warmAt || !page) return;
     const timer = setTimeout(() => session.warm(warmAt, start), 100);

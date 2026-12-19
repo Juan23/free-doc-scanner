@@ -3,6 +3,10 @@ import {
 } from '@shopify/react-native-skia';
 
 const minPaperLevel = 24;
+const paperBrightnessStart = 0.5;
+const paperBrightnessEnd = 0.7;
+const paperChromaStart = 0.06;
+const paperChromaEnd = 0.12;
 // A higher white point gives faint tones more room below the shader's white clamp.
 const MAX_HIGHLIGHT_HEADROOM = 0.015;
 
@@ -43,7 +47,7 @@ const cleanEffect = (gray: boolean) => Skia.RuntimeEffect.Make(`
     float sum = rgb.r + rgb.g + rgb.b;
     float2 chroma = abs(rgb.rb / max(sum, 0.00001) - paperChroma);
     // Measured against the page's paper, as the local estimate inside a picture follows the picture.
-    float paperLike = mask.b * (1.0 - smoothstep(0.06, 0.12, chroma.x + chroma.y)) * smoothstep(0.5, 0.7, sum / paperBrightness);
+    float paperLike = mask.b * (1.0 - smoothstep(${paperChromaStart}, ${paperChromaEnd}, chroma.x + chroma.y)) * smoothstep(${paperBrightnessStart}, ${paperBrightnessEnd}, sum / paperBrightness);
     // A picture's mask spreads over the paper around it; that paper is cleaned with the rest so it leaves no block.
     rgb = mix(tone, rgb, mask.r * (1.0 - paperLike));
     ${gray ? 'rgb = float3(dot(rgb, float3(0.2126, 0.7152, 0.0722)));' : ''}
@@ -157,7 +161,7 @@ function maskImage(mask: Uint8Array, width: number, height: number): SkImage {
   }
 }
 
-// Cool light on white paper stays under 0.27 saturation, but warm light passes 0.4: only the warm-hue check in dominantColour keeps it off this path.
+// Warm light can exceed 0.4 saturation, so dominantColour also rejects warm hues.
 const strongSaturation = 0.4;
 // A coloured page's colour reaches only part of the frame once white boxes and pictures sit on it.
 const strongShare = 0.35;
@@ -193,7 +197,7 @@ function colouredPaper(small: Uint8Array, w: number, h: number) {
       const brightness = small[i] + small[i + 1] + small[i + 2];
       const peak = Math.max(small[i], small[i + 1], small[i + 2]);
       const saturation = (peak - Math.min(small[i], small[i + 1], small[i + 2])) / peak;
-      // The strongest channel, not the sum, marks paper: saturated paper has two dark channels.
+      // Saturated paper can have two dark channels.
       if (peak >= 90) colours.push({ red: small[i] / brightness, blue: small[i + 2] / brightness, brightness, peak, saturation });
     }
   }
@@ -311,8 +315,8 @@ const shadePaperLevel = 0.82;
 // Grey stays a clear step under paper, so a gently shaded page has no hard outline.
 const greyTop = 0.7;
 const flatStep = 0.06;
-// The draw's paper test at the middle of its ramps.
-export const paperTest = 0.6;
+export const paperTest = (paperBrightnessStart + paperBrightnessEnd) / 2;
+const paperChromaTest = (paperChromaStart + paperChromaEnd) / 2;
 
 const hardShare = 0.7;
 // A shadow darkens the ink under it by the paper's own factor; printed grey leaves it as dark as on paper.
@@ -394,7 +398,6 @@ function printedGrey(small: Uint8Array, smallImage: SkImage, paper: Uint8Array, 
       greyCount += grey[i];
       greySum += grey[i] * levels[i];
       if (darkest[i] < inkLevel) ink.push(darkest[i]);
-      // The page's edge counts as a soft outline.
       outline += Number(x === 0) + Number(x === w - 1) + Number(i < w) + Number(i >= n - w);
       forNeighbours(i, w, n, j => {
         if (!surround[j]) return;
@@ -431,7 +434,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
     const chroma = abs(r - sum * reference.red) + abs(b - sum * reference.blue);
     candidate[i] = Number(sum < reference.brightness * 0.45
       || (sum < reference.brightness * 0.90 && chroma > sum * 0.065));
-    paperish[i] = Number(sum >= reference.brightness * paperTest && chroma < sum * 0.09);
+    paperish[i] = Number(sum >= reference.brightness * paperTest && chroma < sum * paperChromaTest);
     const localPaper = paper[4 * i] + paper[4 * i + 1] + paper[4 * i + 2];
     shade[i] = Number(sum >= reference.brightness * 0.23 && sum >= localPaper * shadePaperLevel && chroma < sum * 0.10);
     if (paperish[i] && sum >= reference.brightness * paperLevel) litPaper.push(i);
@@ -489,7 +492,7 @@ function estimatePaper(small: Uint8Array, smallImage: SkImage, w: number, h: num
   const printedImage = printed.includes(1) ? maskImage(printed, w, h) : null;
   let art: Uint8Array;
   try {
-    // Opening removes thin text strokes; closing joins artwork tones into a solid mask (dilations 3 + 10 = 13).
+    // Opening removes thin print strokes. Closing joins artwork into a solid mask.
     art = morphChain(inkImage, [[2, false], [13, true], [8, false]]);
     if (printedImage) {
       // Printed grey skips the closing, which would shut in the white boxes of a grey panel.

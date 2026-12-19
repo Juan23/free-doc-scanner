@@ -7,14 +7,10 @@ import { cropPage, findPage } from './crop';
 import * as uprightModule from './upright';
 import { turnedImage, type readUpright } from './upright';
 
-// Scores auto-upright on real photos, cropped as the app does, unturned, and turned by 0, 90, 180 and 270 degrees
-// (DOCUNET=<photo folder> [FIRST=1 LAST=15] [OUT=<file>], or SCANS=<flat-scan folder>). One tab-separated line per
-// page and turn: file, turn, result (upright, left, wrong), the stroke and stop gates the right reading fails, then
-// that reading's lean, deviations, strokes per line, balance, stops, stop deviations and script flag. It fails when
-// an upright page is turned or a turned page is put the wrong way up, and on photos 1 to 15 or 16 to 65 when fewer
-// than MIN_UPRIGHT of the turned copies come back upright.
+// Run with DOCUNET=<photo folder> [FIRST=1 LAST=15] or SCANS=<flat-scan folder>.
+// Set OUT=<file> to append orientation diagnostics for each page and turn.
 
-/* eslint-disable @typescript-eslint/no-require-imports */
+/* eslint-disable @typescript-eslint/no-require-imports -- Jest reads local benchmark files with Node. */
 const fs = require('fs') as {
   appendFileSync: (p: string, data: string) => void;
   existsSync: (p: string) => boolean;
@@ -39,7 +35,7 @@ jest.mock('expo-file-system', () => {
     async bytes() {
       const b = mockFiles.get(this.uri);
       if (b) return b;
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- The Jest mock reads disk fixtures with Node.
       return new Uint8Array(require('fs').readFileSync(this.uri));
     }
     async write(b: Uint8Array) {
@@ -65,12 +61,12 @@ function makeTally(outPath?: string) {
   return {
     record(file: string, turn: number, read: ReturnType<typeof readUpright>) {
       // Turned by `turn`, the page needs 4 - turn more; text runs along the as-is reading when that is even.
-      const needed = (4 - turn) % 4;
-      const reading = needed % 2 ? 'turned' : 'asIs';
+      const undoTurn = (4 - turn) % 4;
+      const reading = undoTurn % 2 ? 'turned' : 'asIs';
       const failed = reading === 'asIs' ? read.failedAsIs : read.failedTurned;
       const failedStop = reading === 'asIs' ? read.failedStopAsIs : read.failedStopTurned;
       const m = read[reading];
-      const result = read.turns === needed ? (turn ? 'upright' : 'left') : read.turns === 0 ? 'left' : 'wrong';
+      const result = read.turns === undoTurn ? (turn ? 'upright' : 'left') : read.turns === 0 ? 'left' : 'wrong';
       if (turn && result === 'upright') upright++;
       if (turn && result === 'left') left++;
       if (result === 'wrong') wrong.push(`${file} turned ${turn * 90}`);

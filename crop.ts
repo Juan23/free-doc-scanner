@@ -10,7 +10,6 @@ import { readUpright, turnedImage } from './upright';
 export type Point = { x: number; y: number };
 /** Page corners in photo pixels: top-left, top-right, bottom-right, bottom-left. */
 export type Quad = [Point, Point, Point, Point];
-/** A photo's size and the corners of the page in it. */
 export type FoundPage = { width: number; height: number; corners: Quad };
 
 const whole = (w: number, h: number): Quad => [
@@ -20,7 +19,6 @@ const whole = (w: number, h: number): Quad => [
   { x: 0, y: h },
 ];
 
-/** True when the corners go round the outline in order without crossing or folding in. */
 export function isConvex(q: Quad): boolean {
   const turns = q.map((p, i) => {
     const a = q[(i + 1) % 4];
@@ -92,8 +90,7 @@ function perspective(from: Quad, to: Quad): number[] {
   return [...rows.map((r, i) => r[8] / r[i]), 1];
 }
 
-// A phone's main camera has a focal length of about 0.72 of the photo's long side (24 to 28 mm equivalent);
-// a cropped photo keeps that side.
+// The long side survives cropping and gives the focal estimate for 24–28 mm equivalent phone cameras.
 const FOCAL_PER_LONG_SIDE = 0.72;
 // How far the focal length read from the corners may stray from that: it is noisy on a page seen nearly flat.
 const FOCAL_SPREAD = 1.25;
@@ -102,10 +99,7 @@ type Vec = [number, number, number];
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
-/**
- * Width over height of the rectangle whose photo is `corners`, from the camera's perspective
- * (Zhang and He, "Whiteboard scanning and image enhancement", 2007). NaN when the corners are in a line.
- */
+/** Width-to-height ratio by Zhang and He (2007). Returns NaN for collinear corners. */
 export function pageAspect([tl, tr, br, bl]: Quad, width: number, height: number): number {
   const [m1, m2, m3, m4] = [tl, tr, bl, br].map(({ x, y }): Vec => [x - width / 2, y - height / 2, 1]);
   const k2 = dot(cross(m1, m4), m3) / dot(cross(m2, m4), m3);
@@ -120,7 +114,7 @@ export function pageAspect([tl, tr, br, bl]: Quad, width: number, height: number
   return Math.sqrt(((n2[0] ** 2 + n2[1] ** 2) / f ** 2 + n2[2] ** 2) / ((n3[0] ** 2 + n3[1] ** 2) / f ** 2 + n3[2] ** 2));
 }
 
-/** Whether a JPEG has no EXIF block: a PDF shows EXIF-turned pixels sideways. */
+/** Rejects APP1 before the frame header because it may carry EXIF orientation that PDF viewers ignore. */
 function isPlainJpeg(b: Uint8Array): boolean {
   if (b[0] !== 0xff || b[1] !== 0xd8) return false;
   for (let i = 2; i + 9 < b.length && b[i] === 0xff; i += 2 + ((b[i + 2] << 8) | b[i + 3])) {
@@ -135,10 +129,7 @@ function isPlainJpeg(b: Uint8Array): boolean {
 const isWhole = (corners: Quad, width: number, height: number) =>
   whole(width, height).every((p, i) => p.x === corners[i].x && p.y === corners[i].y);
 
-/**
- * Cuts the page inside `corners` out of the photo, straightens it, stands its text upright and writes
- * it to `dest` as a JPEG: one encode in all, none for an upright whole photo with no EXIF block.
- */
+/** Writes one JPEG encode, or copies an upright whole-photo JPEG that passes isPlainJpeg. */
 export async function cropPage(uri: string, corners: Quad, dest: string): Promise<void> {
   const photo = await new File(uri).bytes();
   await writeCrop(decodePage(photo), photo, corners, dest);
@@ -191,12 +182,13 @@ async function straightened(image: SkImage, corners: Quad): Promise<SkImage> {
   const down = Math.max(length(tl, bl), length(tr, br));
   const found = pageAspect(corners, image.width(), image.height());
   const aspect = found > 0 && Number.isFinite(found) ? found : across / down;
-  // Tall enough that neither side is shrunk, but no more pixels than the photo has.
-  const tall = Math.min(Math.max(down, across / aspect), Math.sqrt((image.width() * image.height()) / aspect));
+  const heightAtFullEdgeSize = Math.max(down, across / aspect);
+  const heightAtPhotoPixelLimit = Math.sqrt((image.width() * image.height()) / aspect);
+  const tall = Math.min(heightAtFullEdgeSize, heightAtPhotoPixelLimit);
   const w = Math.max(1, Math.round(tall * aspect));
   const h = Math.max(1, Math.round(tall));
   const matrix = Skia.Matrix(perspective(corners, whole(w, h)));
-  // Catmull-Rom: on pages enlarged from tilted photos it came 21% nearer the true print than bilinear (#101).
+  // Catmull-Rom comes 21% closer to the true print than bilinear on enlarged tilted crops (#101).
   const shader = image.makeShaderCubic(TileMode.Clamp, TileMode.Clamp, 0, 1 / 2, matrix);
   const paint = Skia.Paint();
   paint.setShader(shader);
@@ -229,7 +221,6 @@ async function straightened(image: SkImage, corners: Quad): Promise<SkImage> {
         if (backgroundCount() === backgroundsBefore) return page;
         page.dispose();
       } catch {
-        // A GPU surface, draw or readback that fails is redone on raster.
       }
     }
     return draw(false);

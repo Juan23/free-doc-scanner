@@ -139,10 +139,7 @@ Yours sincerely,
 Jonathan Fairbanks
 Lettings Manager`;
 
-/**
- * A photographed letter, turned clockwise by `turns` quarter turns: tinted paper, a little shadow at one side.
- * With `flush`, each line's words are spread to end at that x, as in justified text.
- */
+/** With `flush`, justifies each line to that x-coordinate. */
 function letter(turns = 0, text = LETTER, flush?: number): Uint8Array {
   const [w, h] = turns % 2 ? [H, W] : [W, H];
   const surface = CanvasKit.MakeSurface(w, h);
@@ -173,7 +170,6 @@ function letter(turns = 0, text = LETTER, flush?: number): Uint8Array {
   return surface.makeImageSnapshot().encodeToBytes(CanvasKit.ImageFormat.JPEG, 92);
 }
 
-/** A photo with no writing in it: sky, a sun and dark hills. */
 function landscape(): Uint8Array {
   const surface = Skia.Surface.Make(W, H)!;
   const canvas = surface.getCanvas();
@@ -260,8 +256,7 @@ it.each([1, 2, 3])('turns justified text turned %i quarter turns clockwise uprig
   expect(difference(mockFiles.get(PAGE)!, letter(0, ARTICLE, 1090))).toBeLessThan(3);
 }, 30000);
 
-// A short page: half the letter's full stops and no commas. The detector finds three of them at 1 and
-// 2 quarter turns and two at 0 and 3 (below the full-stop gate), so turn 3 is not a row.
+// The first two quarter turns yield three detected stops each. Zero and three turns yield only two.
 const FEW_STOPS = LETTER.replace(/,/g, '')
   .split('.')
   .map((part, i, parts) => part + (i % 2 === 0 && i < parts.length - 1 ? '.' : ''))
@@ -285,10 +280,7 @@ const LARGE_LINES = [
 
 let letterSurface: any;
 
-/**
- * A letter in `fontSize` px type on a 3024 x 3024 photo, as large as a phone's, turned clockwise by
- * `turns` quarter turns. It is read on a copy 1000 px long, where 28 px strokes are about 1 px thick.
- */
+// The phone-sized fixture exercises text too small for the first orientation pass.
 function largeLetter(turns: number, fontSize = 28, lines = LARGE_LINES, fontFile?: string, rtl = false): Uint8Array {
   const size = 3024;
   // CanvasKit's software surfaces are not freed by delete(), so one is reused: made per page, 60 pages exhaust the heap.
@@ -378,18 +370,7 @@ it.each([0, 1, 2, 3])('never turns a page of Russian text the wrong way (%i)', a
   expect(untouched(page) || difference(mockFiles.get(PAGE)!, letter(0, RUSSIAN)) < 3).toBe(true);
 }, 30000);
 
-/**
- * A page in a made-up script of blocks, turned clockwise by `turns` quarter turns. Like Hebrew, its
- * letters hang down below the line more often than they stick up, and its smallest letter, like
- * Hebrew's yod, hangs from the top of the line: upside down, one ending a word looks like a full
- * stop. Read right to left, so a word ends at its left. A yod ends every `finalYodsEvery`th word;
- * with `yodsEvery`, yods also come between letters, and with `stopsEvery`, full stops end words.
- * With `pointsEvery`, a vowel point sits apart below letters, as in pointed Hebrew; `tallEvery`
- * sets how often a letter sticks up (0: never). With `spaced`, each yod stands alone between wide
- * gaps, as in a typewriter font, or with `gaps` [left, right], each yod has that many pixels of
- * space on its left and right. With `bars`, letters are a bar along the top on two stems, heavy
- * at the top as Hebrew's are, rather than solid blocks.
- */
+/** Models a right-to-left script whose word-final yod can look like a full stop upside down. */
 function blocks(
   turns: number,
   { finalYodsEvery = 7, yodsEvery = 0, stopsEvery = 0, pointsEvery = 0, tallEvery = 13, spaced = false, bars = false, gaps = [0, 0] } = {},
@@ -406,12 +387,13 @@ function blocks(
   const box = (x: number, y: number, width: number, height: number) => canvas.drawRect(CanvasKit.XYWHRect(x, y, width, height), ink);
   const [left, right] = spaced ? [9, 9] : gaps;
   const yod = (x: number, top: number) => box(x, top, 4, 6);
+  const wordGapPx = 12;
   let k = 0;
   let word = 0;
   for (let top = 140; top < H - 120; top += 38) {
     // Each line starts a little further in, so letters don't line up down the page.
     for (let x = 1090 - ((top * 7) % 30); x > 140; word++) {
-      x -= 12; // the space between words
+      x -= wordGapPx;
       for (let letter = 0; letter < 2 + (word % 5); letter++, k++) {
         if (yodsEvery && k % yodsEvery === 2) {
           x -= 4 + right;
@@ -775,7 +757,6 @@ it('reads a page sure to be upright only once', () => {
   copies.mockRestore();
 }, 30000);
 
-// A sure quadrant reading 0 or a turn outside the middle's hints rules out turning, so remaining quadrants are skipped.
 it.each([0, 1])('stops reading quadrants as soon as one is sure of %i turns (not a turn hinted by the middle)', (quadrantTurn) => {
   const size = 3024;
   letterSurface ??= CanvasKit.MakeSurface(size, size);
@@ -815,9 +796,7 @@ it.each([0, 1])('stops reading quadrants as soon as one is sure of %i turns (not
   image.dispose();
 }, 30000);
 
-// At 18 and 22 px the letters are too small to read on the 1000 px copy, as on most phone photos, so
-// the closer look reads them. Sizes 36, 38, 40 and 46 are where a comma's gap before is about a third
-// of the space after it, so those commas must not count against the page. No size may turn an upright page.
+// Small type needs the closer pass. Larger sizes exercise commas with about three times as much space after as before.
 it.each([18, 22, ...Array.from({ length: 14 }, (_, i) => 26 + 2 * i)])('turns a 3024 px letter in %i px type upright at every quarter turn', async (fontSize) => {
   const upright = largeLetter(0, fontSize);
   for (const turns of [0, 1, 2, 3]) {

@@ -162,8 +162,7 @@ function Root() {
   const [open, setOpen] = useState<Scan | null>(null);
   const [managing, setManaging] = useState(false);
   const [nameDraft, setNameDraft] = useState<string | null>(null);
-  // Detail reads this only when it mounts.
-  const [editFirst, setEditFirst] = useState(false);
+  const [initiallyEditFirstPage, setInitiallyEditFirstPage] = useState(false);
   const [busy, setBusy] = useState(false);
   const progress = useDelayedProgress();
   const [message, setMessage] = useState('');
@@ -171,9 +170,8 @@ function Root() {
   const [capture, setCapture] = useState<{ draft: Draft; finishOnOpen?: boolean } | null>(null);
   const [cameraRecovery, setCameraRecovery] = useState<{ scan?: Scan; resumed?: Draft; canAskAgain: boolean } | null>(null);
   // Pages picked in Select mode, or null outside it.
-  const [picked, setPicked] = useState<string[] | null>(null);
-  // Edits per page (hand turns and filter changes), added to its URI as a query: Image keeps showing a page it already
-  // loaded from the same URI, and both platforms read a file:// image by its path, ignoring the query.
+  const [selectedPageUris, setSelectedPageUris] = useState<string[] | null>(null);
+  // Version the URI to reload Image after an edit. File reads ignore the query.
   const [edits, setEdits] = useState<Record<string, number>>({});
   // Turns per page; thumbnails come from the untouched photo, so only a turn changes them.
   const [turns, setTurns] = useState<Record<string, number>>({});
@@ -185,7 +183,6 @@ function Root() {
   const checkedLaunchDraft = useRef(false);
   const promptLaunchDraft = useEffectEvent((draft: ReturnType<typeof lookupDraft>) => recoverDraft(draft));
 
-  // Scans left behind when the app was killed mid-scan.
   useEffect(() => {
     clearScannerCache();
     if (!checkedLaunchDraft.current) {
@@ -241,12 +238,12 @@ function Root() {
       if (!open) return false;
       if (managing) setManaging(false);
       else if (nameDraft !== null) setNameDraft(null);
-      else if (picked) setPicked(null);
+      else if (selectedPageUris) setSelectedPageUris(null);
       else setOpen(null);
       return true;
     });
     return () => sub.remove();
-  }, [cameraRecovery, cancelCameraRecovery, managing, nameDraft, open, picked]);
+  }, [cameraRecovery, cancelCameraRecovery, managing, nameDraft, open, selectedPageUris]);
 
   const showToast = useCallback((text: string) => {
     setMessage(text);
@@ -256,7 +253,7 @@ function Root() {
     toastTimer.current = setTimeout(() => setMessage(''), 2500);
   }, []);
 
-  // Runs one scan/save/delete action at a time; resolves to false when another one turned it away or it failed.
+  // Returns false if another action is running or this action fails.
   async function guarded(task: () => Promise<void>, errorTitle: string) {
     if (inFlight.current) return false;
     inFlight.current = true;
@@ -283,7 +280,7 @@ function Root() {
     setScans(all);
     setPendingRotation(pending);
     setHistoryLoaded(true);
-    setPicked(null);
+    setSelectedPageUris(null);
     setOpen(all.find(s => s.id === scanId) ?? null);
   }
 
@@ -367,7 +364,6 @@ function Root() {
       if (permission.granted) {
         openCapture(scan, resumed);
       } else {
-        // Show recovery in the app while the system permission prompt closes.
         setCameraRecovery({ scan, resumed, canAskAgain: permission.canAskAgain });
       }
     }, 'Scan failed');
@@ -376,7 +372,7 @@ function Root() {
   const addToOpen = () => open && scanPages(open);
   const endCapture = (scan?: Scan, sound = false) => {
     setExportSoundEnabled(sound);
-    setEditFirst(!!scan && !capture?.draft.added && scan.pages.length === 1);
+    setInitiallyEditFirstPage(!!scan && !capture?.draft.added && scan.pages.length === 1);
     setCapture(null);
     if (!scan) {
       refresh(capture?.draft.added ? capture.draft.scanId : null);
@@ -385,7 +381,7 @@ function Root() {
     // Finish already read this folder. Leave the rest of the library off the save path.
     setScans(previous => [scan, ...previous.filter(item => item.id !== scan.id)]
       .sort((a, b) => Number(b.id) - Number(a.id)));
-    setPicked(null);
+    setSelectedPageUris(null);
     setOpen(scan);
   };
 
@@ -403,7 +399,6 @@ function Root() {
       touchPages([page]);
     }, 'Could not rotate');
 
-  // Pages that did change reload even when another failed.
   const filterPages = (pages: string[], filter: Filter, showCount: boolean, kindChanged = false) =>
     guarded(async () => {
       if (kindChanged) selectFeedback();
@@ -446,7 +441,7 @@ function Root() {
   function save(kind: ExportKind, dismiss?: () => Promise<void>) {
     if (!open) return;
     const scan = open;
-    const pages = pagesToSave(scan.pages, picked ?? []);
+    const pages = pagesToSave(scan.pages, selectedPageUris ?? []);
     guarded(async () => {
       setMessage('');
       if (dismiss) await dismiss();
@@ -469,7 +464,7 @@ function Root() {
           confirmExport('JPEGs saved', gallery);
           return;
         }
-        setPicked(result.remaining);
+        setSelectedPageUris(result.remaining);
         const saved = pages.length - result.remaining.length;
         const retry = `Saved ${saved} of ${pages.length} JPEGs. The remaining pages are selected for retry.`;
         throw new Error(gallery ? `${retry}\n\n${gallery}` : retry);
@@ -508,7 +503,7 @@ function Root() {
       const updated = editScanPage(scan.id, uri, edit);
       setOpen(updated);
       setScans(previous => previous.map(item => item.id === scan.id ? updated : item));
-      if (edit === 'delete') setPicked(previous => previous?.filter(page => page !== uri) ?? null);
+      if (edit === 'delete') setSelectedPageUris(previous => previous?.filter(page => page !== uri) ?? null);
     }, edit === 'delete' ? 'Could not delete page' : 'Could not move page');
     if (edit !== 'delete') { void apply(); return; }
     if (scan.pages.length === 1) { confirmDelete(true); return; }
@@ -565,19 +560,19 @@ function Root() {
       ) : open ? (
         <Detail
           scan={open}
-          editFirst={editFirst}
+          initiallyEditFirstPage={initiallyEditFirstPage}
           busy={busy}
           isBusy={() => inFlight.current}
           progressStatus={progress.status}
           message={message}
-          picked={picked}
-          onPick={setPicked}
+          selectedPageUris={selectedPageUris}
+          onPick={setSelectedPageUris}
           shown={shown}
           edits={edits}
           turns={turns}
           onBack={() => setOpen(null)}
           onDelete={() => confirmDelete()}
-          onManage={() => { setEditFirst(false); setManaging(true); }}
+          onManage={() => { setInitiallyEditFirstPage(false); setManaging(true); }}
           nameDraft={nameDraft}
           onNameChange={setNameDraft}
           onSaveName={saveName}
@@ -596,7 +591,7 @@ function Root() {
           busy={busy}
           shown={shown}
           onScan={scanNew}
-          onOpen={(s) => { setExportSoundEnabled(false); setMessage(''); setPicked(null); setEditFirst(false); setOpen(s); }}
+          onOpen={(s) => { setExportSoundEnabled(false); setMessage(''); setSelectedPageUris(null); setInitiallyEditFirstPage(false); setOpen(s); }}
         />
       )}
       {cameraRecovery && (
@@ -774,11 +769,10 @@ const FILTER_KINDS: { kind: Filter['kind']; label: string }[] = [
 
 const STRENGTH_NAMES = ['Light', 'Normal', 'Strong'];
 
-// A finger snaps to Normal near the middle mark. A screen reader's or keyboard's step is smaller than that zone, so it is not snapped: it would never leave Normal.
+// Keyboard and screen reader steps bypass snapping so they can move away from Normal.
 const snapped = (s: number) => (Math.abs(s - 1) < 0.1 ? 1 : s);
 
-// What a screen reader says for a strength: its name at 0, 1 and 2, else the two it lies between.
-const strengthText = (s: number) =>
+const strengthAccessibilityText = (s: number) =>
   Number.isInteger(s) ? STRENGTH_NAMES[s] : `Between ${STRENGTH_NAMES[Math.floor(s)]} and ${STRENGTH_NAMES[Math.ceil(s)]}`;
 
 function ExportButtons({ busy, onSave, dark }: { dark?: boolean; busy: boolean; onSave: (kind: ExportKind) => void }) {
@@ -811,12 +805,12 @@ function ExportButtons({ busy, onSave, dark }: { dark?: boolean; busy: boolean; 
 
 function Detail(props: {
   scan: Scan;
-  editFirst: boolean;
+  initiallyEditFirstPage: boolean;
   busy: boolean;
   isBusy: () => boolean;
   progressStatus: string;
   message: string;
-  picked: string[] | null;
+  selectedPageUris: string[] | null;
   onPick: (pages: string[] | null) => void;
   shown: (page: string) => string;
   edits: Record<string, number>;
@@ -836,8 +830,8 @@ function Detail(props: {
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const [editorIndex, setEditorIndex] = useState<number | null>(props.editFirst ? 0 : null);
-  const [automaticEditor, setAutomaticEditor] = useState(props.editFirst);
+  const [editorIndex, setEditorIndex] = useState<number | null>(props.initiallyEditFirstPage ? 0 : null);
+  const [automaticEditor, setAutomaticEditor] = useState(props.initiallyEditFirstPage);
   const [current, setCurrent] = useState(0);
   const rotationSession = useRef<RotationSession | null>(null);
   const [pageOptions, setPageOptions] = useState(false);
@@ -846,7 +840,7 @@ function Detail(props: {
   const [lockedPage, setLockedPage] = useState<string | null>(null);
   const [pagerHeight, setPagerHeight] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
-  // Over the grid while selecting. Closing keeps `panel`, so the fade-out never shows the white rows.
+  // Keep the filter panel through dismissal so the action rows do not flash.
   const [sheetOpen, setSheetOpen] = useState(false);
   const [panel, setPanel] = useState<'actions' | 'filter'>('actions');
   const [panelHeight, setPanelHeight] = useState(0);
@@ -854,18 +848,18 @@ function Detail(props: {
   const panelPreviewTop = insets.top + NAV_HEIGHT + 8;
   const panelPreviewBox = { width: width - 32, height: Math.max(0, height - panelPreviewTop - panelHeight - 12) };
   const exportDismissal = useRef<{ modal: ExportModal; resolve: () => void } | null>(null);
-  // Thumbnails and the page + turn count they were made for; kept across editor/panel close so reopening is instant.
+  // Keep thumbnails across closes so reopening does not regenerate them.
   const [previews, setPreviews] = useState<{ key: string; images: Record<Filter['kind'], SkImage> | null }>({
     key: '',
     images: null,
   });
   const cell = (width - 40 - 16) / 2;
-  const { scan, picked } = props;
+  const { scan, selectedPageUris } = props;
   const editing = editorIndex !== null;
   const editedPage = scan.pages[current] as string | undefined;
   const original = editing && editedPage ? heldPhoto(editedPage) : undefined;
   const canCompare = !!original && original !== editedPage;
-  const pickedPages = useMemo(() => scan.pages.filter((p) => picked?.includes(p)), [scan.pages, picked]);
+  const pickedPages = useMemo(() => scan.pages.filter((p) => selectedPageUris?.includes(p)), [scan.pages, selectedPageUris]);
   const filtering = sheetOpen && panel === 'filter';
   const { previewPage, subjectKey, recorded } = useMemo(() => {
     const pages = editing && editedPage ? [editedPage] : filtering ? pickedPages : [];
@@ -895,13 +889,11 @@ function Detail(props: {
       clearTimeout(timer);
     };
   }, [previewPage, previewKey, previews.key]);
-  // Runs when the images are replaced and when Detail unmounts.
   useEffect(() => () => disposeNextFrame(Object.values(previews.images ?? {})), [previews]);
   // Keep the preview size stable through zoom and slider layout changes so they can share a warm source.
   const previewHeight = height - insets.top - insets.bottom;
   const previewDensity = PixelRatio.get() * (editing ? inspectionDensity(width, previewHeight) : 1);
   const livePreview = useStrengthPreview(previewPage, (editing ? width : panelPreviewBox.width) * previewDensity, previewHeight * previewDensity, subjectKey, recorded?.kind === 'original' ? null : recorded);
-  // A tapped filter's thumbnail stands in on the Select panel while the picked pages are stored.
   const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
   const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
   // Until a lift's store starts, another action would take its turn in Root's queue and drop it.
@@ -972,7 +964,7 @@ function Detail(props: {
   return (
     <View style={[styles.flex, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
       <View style={styles.nav}>
-        {picked ? (
+        {selectedPageUris ? (
           <>
             <View style={styles.navSide}>
               <Pressable
@@ -985,7 +977,7 @@ function Detail(props: {
                 <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Cancel</Text>
               </Pressable>
             </View>
-            <Text style={styles.navCount} maxFontSizeMultiplier={1.5}>{picked.length} selected</Text>
+            <Text style={styles.navCount} maxFontSizeMultiplier={1.5}>{selectedPageUris.length} selected</Text>
             <View style={[styles.navSide, styles.navSideEnd]}>
               <Pressable
                 accessibilityRole="button"
@@ -1075,7 +1067,7 @@ function Detail(props: {
             ) : (
               <View style={styles.titleRow}>
                 <Text style={styles.detailTitle} accessibilityRole="header" numberOfLines={2}>{scan.name}</Text>
-                {!picked && (
+                {!selectedPageUris && (
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Add pages"
@@ -1096,23 +1088,23 @@ function Detail(props: {
           </View>
         }
         renderItem={({ item: uri, index }) => {
-          const on = !!picked?.includes(uri);
+          const on = !!selectedPageUris?.includes(uri);
           return (
             <Pressable
-              accessibilityRole={picked ? 'checkbox' : 'button'}
-              accessibilityLabel={picked ? `Page ${index + 1}` : `Edit page ${index + 1}`}
-              accessibilityState={picked ? { checked: on, disabled: busy } : { disabled: busy }}
+              accessibilityRole={selectedPageUris ? 'checkbox' : 'button'}
+              accessibilityLabel={selectedPageUris ? `Page ${index + 1}` : `Edit page ${index + 1}`}
+              accessibilityState={selectedPageUris ? { checked: on, disabled: busy } : { disabled: busy }}
               disabled={busy}
-              onLongPress={() => props.onPick(pickOnLongPress(picked, uri))}
+              onLongPress={() => props.onPick(pickOnLongPress(selectedPageUris, uri))}
               onPress={() => {
-                if (picked) return props.onPick(on ? picked.filter((p) => p !== uri) : [...picked, uri]);
+                if (selectedPageUris) return props.onPick(on ? selectedPageUris.filter((p) => p !== uri) : [...selectedPageUris, uri]);
                 setCurrent(index);
                 setEditorIndex(index);
               }}
               style={[styles.card, { width: cell }, disabled]}>
               <View style={[styles.tile, on && styles.pageTilePicked]}>
                 <Image source={{ uri: props.shown(uri) }} style={styles.tilePage} resizeMode="contain" resizeMethod="resize" />
-                {picked && <View style={[styles.pickMark, on && styles.pickMarkOn]}>{on && <Check />}</View>}
+                {selectedPageUris && <View style={[styles.pickMark, on && styles.pickMarkOn]}>{on && <Check />}</View>}
               </View>
               <Text style={styles.cardName} importantForAccessibility="no" accessible={false} maxFontSizeMultiplier={1.5}>
                 Page {index + 1}
@@ -1126,17 +1118,17 @@ function Detail(props: {
           {!!props.message && <Toast message={props.message} />}
         </View>
         <View style={styles.saveBar}>
-          {picked ? (
+          {selectedPageUris ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Save or filter"
-              accessibilityState={{ disabled: busy || !picked.length }}
-              disabled={busy || !picked.length}
+              accessibilityState={{ disabled: busy || !selectedPageUris.length }}
+              disabled={busy || !selectedPageUris.length}
               onPress={() => {
                 setPanel('actions');
                 setSheetOpen(true);
               }}
-              style={[styles.action, styles.primary, (busy || !picked.length) && styles.disabled]}>
+              style={[styles.action, styles.primary, (busy || !selectedPageUris.length) && styles.disabled]}>
               <Text style={styles.primaryText} maxFontSizeMultiplier={1.5}>Save or filter</Text>
             </Pressable>
           ) : (
@@ -1192,7 +1184,7 @@ function Detail(props: {
               getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
               scrollEventThrottle={16}
               onScrollBeginDrag={livePreview.session.swipe}
-              // Updated during the slide, not after it: Rotate turns this page and takes taps mid-slide.
+              // Keep Rotate pointed at the visible page during a swipe.
               onScroll={(e) => {
                 if (pagerLocked) return;
                 const slid = Math.round(e.nativeEvent.contentOffset.x / width);
@@ -1233,7 +1225,7 @@ function Detail(props: {
                 );
               }}
             />}
-            {/* Over the pager's top edge, so the pager and strip never move. The grid's toast sits behind this Modal. */}
+            {/* Overlay the toast inside the modal so it stays visible without moving the pager. */}
             <View
               style={styles.editorToastSlot}
               pointerEvents="none"
@@ -1352,7 +1344,6 @@ function Detail(props: {
             <View
               style={[styles.sheet, styles.sheetDark, { paddingBottom: bottomPad(insets.bottom) }]}
               onLayout={(e) => setPanelHeight(e.nativeEvent.layout.height)}>
-              {/* Above the panel's top edge, so the heading and strip never move. */}
               <View
                 style={[styles.editorToastSlot, styles.sheetToastSlot]}
                 pointerEvents="none"
@@ -1368,7 +1359,7 @@ function Detail(props: {
                 {...stripProps}
                 onFilter={async (filter, kindChanged) => {
                   if (filter.kind !== recorded?.kind) livePreview.session.hide();
-                  // The grid behind shows the pages as they were until every picked page is stored, so the first is shown filtered meanwhile.
+                  // Preview the filter while the grid still shows the previous pages.
                   setTapped(filter.kind);
                   try {
                     await livePreview.session.store(filter, (f) => props.onFilterPages(pickedPages, f, kindChanged), { keep: 'untilNextChange' });
@@ -1501,7 +1492,6 @@ function EditorIcon({ name }: { name: keyof typeof editorIcons }) {
   );
 }
 
-// The filter strip of the page editor and of the Select sheet's filter panel; both sit on a dark background.
 function FilterStrip(props: {
   editor?: { count: number; apply: (filter: Filter) => void };
   thumbs: Record<Filter['kind'], SkImage> | null;
@@ -1518,8 +1508,7 @@ function FilterStrip(props: {
   const thumbHeight = editor ? 52 : THUMB_H;
   const busy = props.busy || props.finishing;
   const disabled = busy && styles.disabled;
-  // Bumped to put the thumb back when a release changes nothing.
-  const [resets, setResets] = useState(0);
+  const [sliderResetCount, setSliderResetCount] = useState(0);
   const [strengthOpen, setStrengthOpen] = useState(false);
   const touching = useRef(false);
   const atNormal = useRef(false);
@@ -1536,11 +1525,10 @@ function FilterStrip(props: {
   };
   const release = (strength: number) => {
     if (!recorded) return;
-    // A release while a filter runs is not applied, so the thumb goes back; so does one that snaps to where it was.
-    // During the lift's own catch-up the preview stays; a release that is not applied ends it.
-    if (props.finishing) setResets(resets + 1);
+    // Keep the preview while its save catches up. Otherwise clear it when the release applies nothing.
+    if (props.finishing) setSliderResetCount(sliderResetCount + 1);
     else if (props.busy || strength === recorded.strength) {
-      setResets(resets + 1);
+      setSliderResetCount(sliderResetCount + 1);
       props.onPreview(null);
     } else props.onFilter({ kind: recorded.kind, strength });
   };
@@ -1551,8 +1539,8 @@ function FilterStrip(props: {
       <View style={styles.strengthTrack}>
         <View style={styles.strengthMark} />
         <Slider
-          // Remounted when the strength changes elsewhere (another page): the slider only reads value as it mounts, and 0 not at all.
-          key={`${recorded.kind}:${recorded.strength}:${resets}`}
+          // Remount to reset the thumb when the value stays the same or the wrapper drops zero.
+          key={`${recorded.kind}:${recorded.strength}:${sliderResetCount}`}
           style={styles.strengthSlider}
           minimumValue={0}
           maximumValue={2}
@@ -1562,7 +1550,7 @@ function FilterStrip(props: {
           maximumTrackTintColor="#5A5F69"
           thumbTintColor="#fff"
           accessibilityLabel="Clean-up strength"
-          accessibilityValue={{ text: strengthText(recorded.strength) }}
+          accessibilityValue={{ text: strengthAccessibilityText(recorded.strength) }}
           onSlidingStart={() => {
             touching.current = true;
             atNormal.current = recorded.strength === 1;
@@ -1892,7 +1880,6 @@ function Capture(props: {
     }
   }, 'Could not review page');
 
-  // The Back handler needs the latest capture state on every render.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       if (photo) retake();
@@ -2233,7 +2220,6 @@ function askForSettings(title: string, message: string) {
   ]);
 }
 
-// Four L-shaped corners plus a middle bar, drawn from bordered Views.
 function Corners(props: { size: number; arm: number; color: string; w: number; bar?: boolean }) {
   const { size, arm, color, w } = props;
   const base = { position: 'absolute', width: arm, height: arm, borderColor: color } as const;

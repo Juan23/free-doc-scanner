@@ -6,8 +6,7 @@ import { decodePage, originalOf, publishPageReplacement, readPage, recoverPageRo
 
 // Text is looked for on a copy this long, where body text is still 5-10 px high.
 const SMALL_LONG_SIDE = 1000;
-// Unsure there, it reads this share of the page's middle again on a copy this long: a phone photo's
-// text is too small on the first copy, and the middle holds the least table round a whole-photo crop.
+// The closer pass resolves small print and avoids desk edges on whole-photo crops.
 const CLOSE_LONG_SIDE = 2000;
 const CLOSE_PART = 0.5;
 const BILINEAR_MIN_SCALE = 0.4;
@@ -22,10 +21,7 @@ const lumaEffect = Skia.RuntimeEffect.Make(
   'return half4(v, 0.0, 0.0, 1.0); }',
 )!;
 
-/**
- * Which pixels of a small copy of the page, `long` px on its long side, are ink: clearly darker than
- * the paper around them. The copy spans `part` of each side and defaults to the centre.
- */
+/** Finds ink in a region after scaling the full image to at most `long` pixels on its longest side. */
 function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY = 0.5): { ink: Uint8Array; w: number; h: number } {
   const width = image.width();
   const height = image.height();
@@ -55,7 +51,8 @@ function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY 
     const row = (y >> BLOCK_SHIFT) * bw;
     for (let x = 0; x < w; x++, p += 4) if (rgba[p] > brightest[row + (x >> BLOCK_SHIFT)]) brightest[row + (x >> BLOCK_SHIFT)] = rgba[p];
   }
-  // Ink is clearly darker than the paper p: below both 0.75 p and p - 25.
+  const maxInkLumaRatio = 0.75;
+  const minInkLumaDrop = 25;
   const below = new Uint8Array(bw * bh);
   for (let by = 0; by < bh; by++) {
     for (let bx = 0; bx < bw; bx++) {
@@ -65,7 +62,7 @@ function findInk(image: SkImage, long: number, part = 1, offsetX = 0.5, offsetY 
       for (let y = Math.max(0, by - 1); y <= lastY; y++) {
         for (let x = Math.max(0, bx - 1); x <= lastX; x++) if (brightest[y * bw + x] > p) p = brightest[y * bw + x];
       }
-      const t = Math.min(0.75 * p, p - 25);
+      const t = Math.min(maxInkLumaRatio * p, p - minInkLumaDrop);
       below[by * bw + bx] = t > 0 ? Math.ceil(t) : 0;
     }
   }
@@ -95,24 +92,19 @@ const STRIP = 60;
 const NEARBY = 15;
 // Below this x-height (the height of lowercase letters) ascenders can't be told from noise.
 const MIN_X_HEIGHT = 4;
-// A column sticks out of a line when it passes the line's edge by this share of the x-height.
-const STICK_OUT = 0.3;
+const STROKE_EXTENSION_X_HEIGHT_FRACTION = 0.3;
 // In a line of text, most columns start at the x-line and end at the baseline, within this share
 // of the x-height. Not so for pictures, or for the ragged line ends of a text column seen sideways.
 const ALIGNED = 0.2;
-// A full stop or comma is a mark at most this many x-heights tall and wide, on its own in its columns...
-const MARK = 0.6;
-// ...with its middle this far down from the x-line (0) towards the baseline (1)...
+const MAX_MARK_SIZE_IN_X_HEIGHTS = 0.6;
+// The mark’s centre lies this far down from the x-line (0) towards the baseline (1).
 const STOP_FROM = 0.65;
 const STOP_TO = 1.25;
-// ...and a space at least this many x-heights wide after it, wider than most between letters,
-// and at least MIN_SPACE pixels: narrower, it can't be told from the gap between small letters.
+// Gaps narrower than MIN_SPACE can look like ordinary letter spacing.
 const SPACE = 0.45;
 const MIN_SPACE = 3;
-// Spaces are measured up to this many times SPACE.
-const FAR = 4;
-// With spaces on both sides, the wider counts only when this many times the other: a typewriter
-// font's full stop has a wide gap before it, but its space after is wider still.
+const GAP_SEARCH_SPACE_MULTIPLIER = 4;
+// A typewriter full stop can have wide gaps on both sides, with the larger gap after it.
 const WIDER = 3;
 // From this many times up to WIDER, a mark with spaces on both sides tells nothing: a comma after a y
 // has a 4 px gap before it and 11 after, in 36 px type on a 3024 px photo, as another script's mark can.
@@ -132,7 +124,7 @@ function median(values: Int32Array, n: number): number {
   return midSorted(values, 0, n);
 }
 
-/** A line's top or bottom edge as [row at the strip's middle column, slope per column]: straight through the medians of the strip's halves, so it follows a sloping line. */
+/** Returns [median row at strip centre, slope per column from the two half-strip medians]. */
 function edge(columns: Int32Array, count: number, at: Int32Array, buf: Int32Array): [number, number] {
   let split = 0;
   for (let i = 0; i < count; i++) {
@@ -149,27 +141,15 @@ function edge(columns: Int32Array, count: number, at: Int32Array, buf: Int32Arra
   return [middle, slope];
 }
 
-/**
- * Stop-sized marks along one edge of the lines, by the side their space is on, reading the edge as
- * the baseline (at the x-line, read upside down, "after" is to the left).
- */
+// At the x-line, spacing is read upside down, so “after” lies to the left.
 type Marks = {
-  ltr: number; // space only after, as full stops of left-to-right text have
-  rtl: number; // space only before, as those of right-to-left text have
-  inWord: number; // letters close on both sides
-  alone: number; // spaces on both sides, neither NEUTRAL times the other: a speck, or a typewriter font's letter
+  ltr: number; // qualifying gap after, dominant if both sides qualify
+  rtl: number; // qualifying gap before, dominant if both sides qualify
+  inWord: number; // neither gap qualifies as a space
+  alone: number; // both gaps qualify and neither reaches NEUTRAL times the other
 };
 
-/**
- * Counts the strokes that stick up above lines of text running across `ink`, those that hang down
- * below them, and the lines (one strip wide) read. Latin text is upright when far more stick up:
- * ascenders, capitals and digits (b d f h k l t, A-Z, 0-9) outnumber descenders (g j p q y). Lines
- * running the other way and pictures give about as many of each; capitals only, few.
- *
- * Also counts the stop-sized marks on the baseline (`low`) and at the x-line (`high`), where full
- * stops and commas sit upright and upside down, and the ink in the top and bottom thirds of the
- * lines' lowercase letters (`inkTop`, `inkBottom`).
- */
+/** Latin ascenders usually outnumber descenders, and baseline punctuation helps distinguish upright text from an inverted reading. */
 function strokes(ink: Uint8Array, w: number, h: number) {
   let up = 0;
   let down = 0;
@@ -257,7 +237,7 @@ function strokes(ink: Uint8Array, w: number, h: number) {
         }
       }
 
-      const reach = Math.max(1.5, STICK_OUT * xHeight);
+      const reach = Math.max(1.5, STROKE_EXTENSION_X_HEIGHT_FRACTION * xHeight);
       // A run of sticking-out columns is one stroke.
       let wasUp = false;
       let wasDown = false;
@@ -272,7 +252,7 @@ function strokes(ink: Uint8Array, w: number, h: number) {
       }
 
       // Each run of inked columns with blank ones either side is a mark when it is small enough.
-      const mark = Math.max(2, MARK * xHeight);
+      const mark = Math.max(2, MAX_MARK_SIZE_IN_X_HEIGHTS * xHeight);
       const space = Math.max(MIN_SPACE, SPACE * xHeight);
       for (let a = 1; a < STRIP - 1; a++) {
         if (tops[a] < 0 || tops[a - 1] >= 0) continue;
@@ -292,11 +272,11 @@ function strokes(ink: Uint8Array, w: number, h: number) {
         const xRow = Math.max(0, Math.round(xAt));
         const baseRow = Math.min(h - 1, Math.round(bMid + bSlope * dx));
         // How many columns from x on, stepping by `step`, are blank between the x-line and the baseline,
-        // up to FAR spaces.
+        // up to GAP_SEARCH_SPACE_MULTIPLIER times the minimum qualifying gap.
         const blank = (x: number, step: number) => {
           let n = 0;
-          for (; n < FAR * space; n++, x += step) {
-            if (x < 0 || x >= w) return FAR * space;
+          for (; n < GAP_SEARCH_SPACE_MULTIPLIER * space; n++, x += step) {
+            if (x < 0 || x >= w) return GAP_SEARCH_SPACE_MULTIPLIER * space;
             for (let y = xRow; y <= baseRow; y++) if (ink[y * w + x]) return n;
           }
           return n;
@@ -316,38 +296,23 @@ function strokes(ink: Uint8Array, w: number, h: number) {
   return { up, down, inkTop, inkBottom, lines, low, high };
 }
 
-// Upright Latin text leans about 0.5 to the up side (sticking up minus hanging down, over both) on a
-// flat scan. The DocUNet photos that turn upright lean 0.28 to 0.58, but a page read across its lines
-// leans up to 1.0 on a handful of strokes, so the lean alone rules out little: the gates below do.
+// Correct DocUNet turns lean 0.28–0.58, while a handful of sideways strokes can reach 1.0.
 const SURE_LEAN = 0.2;
 // About a third of Latin letters stick up and some hang down, so it never leans past about 0.7.
 // Further, the strokes are something else: vowel points under every letter, a script's long tails.
 const MAX_LEAN = 0.7;
-// The lean must also hold over enough strokes that chance can't explain it: it is this many
-// standard deviations from even, (up - down) / √(up + down). On 130 DocUNet photos turned four ways,
-// a page read across its lines passes every other gate at up to 3.7, and a reading that turns the
-// page right starts at 5.2.
+// On DocUNet, sideways readings that pass the other gates reach 3.7 standard deviations, while correct turns start at 5.2.
 const SURE_DEVIATIONS = 4.5;
 // Lowercase text has an ascender or capital in nearly every word: at least this many per line in a strip.
 // Text in capitals sticks out only at stray marks (commas, Q), which don't show reliably which way is up.
 const SURE_PER_LINE = 0.8;
-// Strokes alone can't tell upright Cyrillic (or another script heavy in descenders) from
-// upside-down Latin, so the full stops and commas must agree: on the side the strokes say is up,
-// those on the baseline must outnumber those hanging from the x-line by this many standard
-// deviations, (stops - hanging) / √(stops + hanging).
+// Punctuation confirms the stroke reading because upright Cyrillic can lean like upside-down Latin.
 const SURE_STOPS = 1.5;
-// Some scripts' letters leave stop-sized marks too: Hebrew's yod hangs from the top of the line, so
-// upside down one ending a word sits like a full stop. Such marks also come alone between wide gaps
-// in a typewriter font, and right-to-left text turned the other way up has its own full stops on the
-// other edge, with the space on the other side. Latin has few such marks, so they must stay below
-// this share of the full stops.
+// Inverted Hebrew yods and isolated marks in typewriter fonts can resemble stops. Right-to-left stops space the opposite way.
 const MAX_SCRIPT_MARKS = 2 / 3;
 // A few such marks tell nothing: on a short page, two broken letters reach two thirds of its three full stops.
 const MIN_SCRIPT_MARKS = 4;
-// Latin letters hold about as much ink at the top of the x-height as at the bottom, or more: n, m
-// and h arch there, a, c, e and s close there. Hebrew's hold far more at the top, in the bars across
-// ב ד ה כ ר ת, so upside down, the way Latin would read them as upright, they are heavy at the
-// bottom. The top third of the letters must hold at least this share of the bottom third's ink.
+// Inverted Hebrew puts its heavy top bars at the bottom, unlike typical upright Latin text.
 const MIN_BALANCE = 0.95;
 
 // Without stroke agreement, stops alone need twice SURE_STOPS (at least 9 net marks) to rule out chance.
@@ -380,7 +345,7 @@ function lean({ up, down, inkTop, inkBottom, lines, low, high }: ReturnType<type
 
 type Reading = ReturnType<typeof lean>;
 
-/** The gates reading `a` fails as the way the text runs, with `b` the page read the other way. */
+/** Returns the orientation checks `a` fails when compared with the perpendicular reading `b`. */
 function failedGates(a: Reading, b: Reading): string[] {
   const gates: [string, boolean][] = [
     ['lean', Math.abs(a.lean) >= SURE_LEAN],

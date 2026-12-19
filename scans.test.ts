@@ -97,7 +97,6 @@ jest.mock('expo-file-system', () => {
 
 const ROOT = 'file:///doc/scans';
 const put = (uri: string, text = 'x') => mockFs.nodes.set(uri, text);
-// A scan folder holding the given page files, e.g. ['p1.jpg'].
 const putScan = (id: string, pages: string[] = []) => {
   put(ROOT, DIR);
   put(`${ROOT}/${id}`, DIR);
@@ -290,7 +289,7 @@ it('listScans still lists a scan whose leftover replacement cannot be removed', 
 it('listScans puts back an original killed mid-replace and drops a copy cut short', async () => {
   putScan('5', ['p1.jpg', 'o1.jpg.tmp', 'o2.jpg', 'o2.jpg.tmp']);
   expect(listScans()[0].pages).toEqual([`${ROOT}/5/p1.jpg`]);
-  // Its move never happened, so the whole write is the photo: put it back, filtered page or not.
+  // The move stops after deleting the old original, so listing restores the complete staged copy.
   expect(mockFs.nodes.get(`${ROOT}/5/o1.jpg`)).toBe('img-o1.jpg.tmp');
   expect(mockFs.nodes.get(`${ROOT}/5/o2.jpg`)).toBe('img-o2.jpg');
   expect([...mockFs.nodes.keys()].filter((k) => k.endsWith('.tmp'))).toEqual([]);
@@ -305,7 +304,6 @@ it('listScans deletes a first original copy and never makes the original from it
   expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg`)).toBe(false);
   expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg.part`)).toBe(false);
 
-  // The original is made again from the page, whole.
   await keepOriginal(`${ROOT}/5/p1.jpg`);
   expect(mockFs.nodes.get(`${ROOT}/5/o1.jpg`)).toBe('img-p1.jpg');
 });
@@ -334,7 +332,6 @@ it('keepOriginal writes the first original copy as .part and drops it when the r
   expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg`)).toBe(false);
   expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg.part`)).toBe(true);
 
-  // Never renamed into place: listing drops it, and the next copy starts from the page again.
   listScans();
   expect(mockFs.nodes.has(`${ROOT}/5/o1.jpg.part`)).toBe(false);
   await keepOriginal(page);
@@ -353,7 +350,6 @@ it('heldPhoto shows the stored untouched photo, and the page when it has none', 
 
   expect(heldPhoto(`${ROOT}/5/p1.jpg`)).toBe(`${ROOT}/5/p1.jpg`);
   expect(heldPhoto(`${ROOT}/5/p2.jpg`)).toBe(`${ROOT}/5/o2.jpg`);
-  // A uri that is no page keeps itself.
   expect(heldPhoto('file:///cache/photo.jpg')).toBe('file:///cache/photo.jpg');
 });
 

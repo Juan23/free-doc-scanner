@@ -130,8 +130,7 @@ it('rejects cropping a reviewed photo after use or disposal', async () => {
   await expect(disposed.crop(disposed.corners, dest)).rejects.toThrow('Reviewed photo was already used or disposed');
 });
 
-// Shapes drawn on a dark desk.
-function shapes(draw: (canvas: SkCanvas, paint: SkPaint) => void): Uint8Array {
+function shapesOnDarkDesk(draw: (canvas: SkCanvas, paint: SkPaint) => void): Uint8Array {
   const surface = Skia.Surface.Make(W, H)!;
   const canvas = surface.getCanvas();
   canvas.drawColor(Skia.Color('rgb(60,50,40)'));
@@ -144,8 +143,7 @@ function pixel(bytes: Uint8Array, x: number, y: number): number[] {
   return [...(image.readPixels(x, y, { width: 1, height: 1, colorType: 4, alphaType: 3 }) as Uint8Array).slice(0, 3)];
 }
 
-// Where a camera with focal length `f` px, centred on the photo, sees the corners of a page `ratio` times
-// as wide as tall, tipped back `pitch` and turned `yaw` radians.
+// Projects a page centred in the frame with focal length in pixels and pitch and yaw in radians.
 function seen(ratio: number, f: number, pitch: number, yaw: number): Quad {
   return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([sx, sy]) => {
     const [x0, y0] = [(sx * ratio) / 2, sy / 2];
@@ -240,7 +238,7 @@ it('trims a thin line of desk and keeps the nearby rule and flush printed footer
   const corners: Quad = [
     { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
   ];
-  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+  mockFiles.set('file:///cache/photo.jpg', shapesOnDarkDesk((canvas, paint) => {
     paint.setColor(Skia.Color('white'));
     canvas.drawRect(Skia.XYWHRect(103, 100, 697, 1000), paint);
     paint.setColor(Skia.Color('black'));
@@ -265,7 +263,7 @@ it('trims a thin line of desk along the right and bottom edges', async () => {
   const corners: Quad = [
     { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
   ];
-  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+  mockFiles.set('file:///cache/photo.jpg', shapesOnDarkDesk((canvas, paint) => {
     paint.setColor(Skia.Color('white'));
     canvas.drawRect(Skia.XYWHRect(100, 100, 697, 997), paint);
   }));
@@ -283,7 +281,7 @@ it('trims a wider strip of desk along a whole side', async () => {
   const corners: Quad = [
     { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
   ];
-  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+  mockFiles.set('file:///cache/photo.jpg', shapesOnDarkDesk((canvas, paint) => {
     paint.setColor(Skia.Color('white'));
     canvas.drawRect(Skia.XYWHRect(118, 100, 682, 1000), paint);
   }));
@@ -301,7 +299,7 @@ it('keeps the first letter where a wedge of desk narrows along the page edge', a
   const corners: Quad = [
     { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
   ];
-  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+  mockFiles.set('file:///cache/photo.jpg', shapesOnDarkDesk((canvas, paint) => {
     const paper = Skia.Path.Polygon([
       { x: 106, y: 100 }, corners[1], corners[2], { x: 122, y: 1100 },
     ], true);
@@ -325,7 +323,7 @@ it('trims a thin strip of desk along half of one side without cutting past 8 px'
   const corners: Quad = [
     { x: 100, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 1100 }, { x: 100, y: 1100 },
   ];
-  mockFiles.set('file:///cache/photo.jpg', shapes((canvas, paint) => {
+  mockFiles.set('file:///cache/photo.jpg', shapesOnDarkDesk((canvas, paint) => {
     paint.setColor(Skia.Color('white'));
     canvas.drawRect(Skia.XYWHRect(103, 100, 697, 500), paint);
     canvas.drawRect(Skia.XYWHRect(100, 600, 700, 500), paint);
@@ -370,14 +368,13 @@ function letter(turns: number, margin: number): Uint8Array {
   const ink = new CanvasKit.Paint();
   ink.setColor(CanvasKit.Color(30, 30, 40));
   ink.setAntiAlias(true);
-  // The wrapped Skia API has no font in Jest, but CanvasKit's own default typeface draws real text.
+  // Use CanvasKit’s default typeface because the Skia Jest wrapper has no font.
   const font = new CanvasKit.Font(CanvasKit.Typeface.GetDefault(), 22);
   for (let i = 0; i < 30; i++) canvas.drawText(LINE, 110, 160 + i * 36, ink, font);
   return surface.makeImageSnapshot().encodeToBytes(CanvasKit.ImageFormat.JPEG, 92);
 }
 
-/** Mean brightness difference per pixel between two JPEGs of the same size. */
-function difference(a: Uint8Array, b: Uint8Array): number {
+function meanPixelBrightnessDifference(a: Uint8Array, b: Uint8Array): number {
   const [ia, ib] = [a, b].map((bytes) => Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes))!);
   const [width, height] = [ia.width(), ia.height()];
   expect([ib.width(), ib.height()]).toEqual([width, height]);
@@ -414,7 +411,7 @@ it('stands a sideways page upright as it crops it, in one JPEG encode', async ()
   const encodes = await encodesOf(() => cropPage('file:///cache/photo.jpg', inset(40, 1680, 1280), 'file:///cache/page.jpg'));
 
   expect(encodes).toBe(1);
-  expect(difference(mockFiles.get('file:///cache/page.jpg')!, mockFiles.get('file:///cache/expected.jpg')!)).toBeLessThan(3);
+  expect(meanPixelBrightnessDifference(mockFiles.get('file:///cache/page.jpg')!, mockFiles.get('file:///cache/expected.jpg')!)).toBeLessThan(3);
 }, 60000);
 
 it('stands a sideways whole photo upright in one JPEG encode', async () => {
@@ -423,7 +420,7 @@ it('stands a sideways whole photo upright in one JPEG encode', async () => {
   const encodes = await encodesOf(() => cropPage('file:///cache/photo.jpg', inset(0, 1600, 1200), 'file:///cache/page.jpg'));
 
   expect(encodes).toBe(1);
-  expect(difference(mockFiles.get('file:///cache/page.jpg')!, letter(0, 0))).toBeLessThan(3);
+  expect(meanPixelBrightnessDifference(mockFiles.get('file:///cache/page.jpg')!, letter(0, 0))).toBeLessThan(3);
 }, 60000);
 
 it('keeps a page unturned when its text cannot be read', async () => {
