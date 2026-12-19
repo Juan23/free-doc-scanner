@@ -26,7 +26,7 @@ Film the finger and screen together with a fixed external camera, preferably at 
 | `pdf_open` | Save PDF tap → folder picker ready for input. Use the detail bar for a consistent path across sizes. | |
 | `pdf_picker` | Picker ready → release on the folder confirmation button. | |
 | `pdf_after_confirm` | Folder confirmation → **PDF saved** toast. This includes picker dismissal and the write. | |
-| `jpeg_save` | Save JPEG tap → **JPEGs saved to Photos** toast with permission already granted. | |
+| `jpeg_save` | Save JPEG tap → **Saved 1 JPEG to Photos** on iOS or **Saved 1 JPEG to Gallery** on Android. For multiple pages, use the matching plural toast. Grant permission before timing. | |
 
 Keep each timed scan at Clean/Normal before capture and for both exports. Export from the detail bar before the filter tests. On one page, use the editor's Pages control to reach detail. The auto-opened editor's first thumbnail fill still belongs to the first review. In the filter test, select Grayscale, tap Strength, begin the drag one second after the slider appears, and move from Normal toward Strong over about one second. Use a page with visible pale print and shading so a change is easy to see. Restore the page to Clean/Normal after the edit. Use for new scans changes the default explicitly. Record any unexpected permission dialog, cancellation or save failure. Time an unexpected system prompt separately from prompt-ready to confirmation and label the affected sample. Check the expected page count and order in each export outside the timing interval.
 
