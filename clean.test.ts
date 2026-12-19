@@ -958,7 +958,13 @@ describe('using one page\'s filter on every page', () => {
     pages.forEach((p) => mockFiles.set(p, photographedPage()));
     await cleanPages([pages[1]], grayStrong);
 
-    expect(await cleanPages(pages, pageFilter(pages[1])!)).toBe(0);
+    const result = jest.fn();
+    expect(await cleanPages(pages, pageFilter(pages[1])!, undefined, result)).toBe(0);
+    expect(result.mock.calls).toEqual([
+      [{ uri: pages[0], status: 'changed', written: true }],
+      [{ uri: pages[1], status: 'unchanged', written: false }],
+      [{ uri: pages[2], status: 'changed', written: true }],
+    ]);
 
     for (const p of pages) {
       expect(pageFilter(p)).toEqual(grayStrong);
@@ -983,9 +989,11 @@ it('retries from the untouched original when recording the filter fails after th
   mockFiles.set(PAGE1, photo);
   const filter: Filter = { kind: 'clean', strength: 1 };
   const record = jest.spyOn(File.prototype, 'writeSync').mockImplementationOnce(() => { throw new Error('record write interrupted'); });
+  const result = jest.fn();
   let changed: Uint8Array;
   try {
-    expect(await cleanPages([PAGE1], filter)).toBe(1);
+    expect(await cleanPages([PAGE1], filter, undefined, result)).toBe(1);
+    expect(result).toHaveBeenCalledWith({ uri: PAGE1, status: 'failed', written: true });
     expect(pageFilter(PAGE1)).toBeNull();
     changed = mockFiles.get(PAGE1)!;
     expect(changed).not.toEqual(photo);

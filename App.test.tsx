@@ -5,7 +5,7 @@ import App from './App';
 import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { deleteScan, editScanPage, heldPhoto, listScans, renameScan } from './scans';
 import { saveJpegs, savePdf } from './save';
-import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview } from './clean';
+import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview, type Filter } from './clean';
 import { rotatePage } from './upright';
 import { Alert, Animated, Linking, Platform, type AppStateStatus } from 'react-native';
 
@@ -125,6 +125,10 @@ beforeEach(() => {
   mockTakePicture.mockResolvedValue({ uri: 'camera' });
   jest.mocked(readDraft).mockReturnValue(null);
   jest.mocked(sharedFilter).mockReturnValue(null);
+  jest.mocked(cleanPages).mockImplementation(async (pages, _filter, _progress, result) => {
+    for (const uri of pages) result?.({ uri, status: 'changed', written: true });
+    return 0;
+  });
   jest.mocked(strengthPreview).mockReturnValue({ preview() {}, warm() {}, stop() {}, isStopped: () => false, async finish() {} });
   root = createRoot({ textComponentTypes: ['Text'] });
   draft = { revision: 0, scanId: scan.id, first: 1, added: false, pages: [], filter: { kind: 'clean', strength: 1 } };
@@ -430,7 +434,6 @@ it('keeps the first export when another save is tapped during iOS editor dismiss
 });
 
 it('saves JPEG directly from the one-page editor and keeps the edit when photo access is denied', async () => {
-  jest.mocked(cleanPages).mockResolvedValueOnce(0);
   jest.mocked(saveJpegs).mockResolvedValueOnce('denied');
   await acceptFirstPage();
   await pressText('Finish scan');
@@ -632,7 +635,6 @@ it('keeps the pager at the current page while pinching and panning, then re-enab
 it('keeps the batch strength slider scoped to the selected pages', async () => {
   jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg', 'p3.jpg'] });
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
-  jest.mocked(cleanPages).mockResolvedValue(0);
   await acceptFirstPage();
   await pressText('Finish scan');
   await pressText('Select');
@@ -645,7 +647,101 @@ it('keeps the batch strength slider scoped to the selected pages', async () => {
     slider.props.onSlidingStart();
     slider.props.onSlidingComplete(1.5);
   });
-  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg', 'p3.jpg'], { kind: 'clean', strength: 1.5 }, expect.any(Function));
+  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg', 'p3.jpg'], { kind: 'clean', strength: 1.5 }, expect.any(Function), expect.any(Function));
+});
+
+it('shows the recorded filter for the current page or picks and refreshes it after an edit', async () => {
+  jest.mocked(listScans).mockReturnValue([{ ...scan, pages: ['p1.jpg', 'p2.jpg'] }]);
+  const clean: Filter = { kind: 'clean', strength: 1 };
+  const gray: Filter = { kind: 'gray', strength: 1 };
+  const records = new Map([['p1.jpg', clean], ['p2.jpg', gray]]);
+  jest.mocked(sharedFilter).mockImplementation(pages => {
+    const first = records.get(pages[0]);
+    return first && pages.every(page => records.get(page) === first) ? first : null;
+  });
+  jest.mocked(cleanPages).mockImplementationOnce(async (pages, filter, _progress, result) => {
+    records.set(pages[0], filter!);
+    result?.({ uri: pages[0], status: 'changed', written: true });
+    return 0;
+  });
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 2 pages'));
+  await press(label('Edit page 1'));
+  const activeModal = () => find(node => node.type === 'Modal' && node.props.visible);
+  const checked = (filter: string) => activeModal().queryAll(node => node.props.accessibilityLabel === filter)[0].props.accessibilityState.checked;
+  expect(checked('Clean')).toBe(true);
+
+  jest.mocked(sharedFilter).mockClear();
+  await pressText('Before');
+  expect(sharedFilter).not.toHaveBeenCalled();
+  const pager = find(node => node.type === 'FlatList' && node.props.pagingEnabled);
+  await act(async () => pager.props.onScroll({ nativeEvent: { contentOffset: { x: 400 } } }));
+  expect(checked('Grayscale')).toBe(true);
+  await press(activeModal().queryAll(node => node.props.accessibilityLabel === 'Original')[0]);
+  expect(checked('Original')).toBe(true);
+  await press(label('Back to pages'));
+
+  await pressText('Select');
+  await pressText('All');
+  await press(label('Save or filter'));
+  await pressText('Filter these pages');
+  expect(['Original', 'Clean', 'Grayscale'].map(checked)).toEqual([false, false, false]);
+  await act(async () => activeModal().props.onRequestClose());
+  await press(label('Page 1'));
+  await press(label('Save or filter'));
+  await pressText('Filter these pages');
+  expect(checked('Original')).toBe(true);
+});
+
+it('keeps the filter sheet open through final preview and saving, then allows PDF export', async () => {
+  jest.mocked(listScans).mockReturnValue([{ ...scan, pages: ['p1.jpg', 'p2.jpg'] }]);
+  jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
+  let finishPreview!: () => void;
+  let finishSave!: () => void;
+  jest.mocked(strengthPreview).mockReturnValue({
+    preview() {}, warm() {}, stop() {}, isStopped: () => false,
+    finish: () => new Promise(resolve => { finishPreview = resolve; }),
+  });
+  jest.mocked(cleanPages).mockImplementation((pages, _filter, _progress, result) => new Promise(resolve => {
+    finishSave = () => {
+      for (const uri of pages) result?.({ uri, status: 'changed', written: true });
+      resolve(0);
+    };
+  }));
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 2 pages'));
+  await pressText('Select');
+  await pressText('All');
+  await press(label('Save or filter'));
+  await pressText('Filter these pages');
+  const sheet = find(node => node.type === 'Modal' && node.props.visible && node.props.transparent);
+  const close = (text: string) => sheet.queryAll(node => node.props.accessibilityLabel === text)[0];
+  const slider = label('Clean-up strength');
+  await act(async () => {
+    slider.props.onSlidingStart();
+    slider.props.onValueChange(1.5);
+    slider.props.onSlidingComplete(1.5);
+    sheet.props.onRequestClose();
+  });
+  expect(sheet.props.visible).toBe(true);
+  expect(cleanPages).not.toHaveBeenCalled();
+  await press(close('Done'));
+  expect(sheet.props.visible).toBe(true);
+  await act(async () => finishPreview());
+  await press(close('Close'));
+  expect(sheet.props.visible).toBe(true);
+  await act(async () => finishSave());
+  await press(close('Done'));
+  expect(sheet.props.visible).toBe(false);
+
+  jest.mocked(savePdf).mockResolvedValueOnce('saved');
+  await press(label('Save or filter'));
+  await pressText('Save as PDF');
+  expect(sheet.props.visible).toBe(false);
+  expect(savePdf).not.toHaveBeenCalled();
+  await act(async () => sheet.props.onDismiss());
+  expect(savePdf).toHaveBeenCalledWith(['p1.jpg', 'p2.jpg'], 'Scan', expect.any(Function));
+  expect(hasText('PDF saved')).toBe(true);
 });
 
 it('returns to Pages with Done when reopening a captured page', async () => {
@@ -662,8 +758,9 @@ it('returns to Pages with Done when reopening a captured page', async () => {
 
 it('opens Strength at the current Grayscale value and disables it for Original', async () => {
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'gray', strength: 1.5 });
-  jest.mocked(cleanPages).mockImplementationOnce(async (_pages, filter) => {
+  jest.mocked(cleanPages).mockImplementationOnce(async (pages, filter, _progress, result) => {
     jest.mocked(sharedFilter).mockReturnValue(filter ?? null);
+    result?.({ uri: pages[0], status: 'changed', written: true });
     return 0;
   });
   await acceptFirstPage();
@@ -682,7 +779,6 @@ it('gives filter selection feedback through Android system haptics on older phon
   const version = jest.replaceProperty(Platform, 'Version', 29);
   try {
     jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
-    jest.mocked(cleanPages).mockResolvedValue(0);
     await acceptFirstPage();
     await pressText('Finish scan');
     mockAndroidHaptics.mockClear();
@@ -711,7 +807,6 @@ it('allows another Rotate tap while the newly loaded page is still turning', asy
 
 it('gives one selection cue as the thumb enters the Normal detent and lifts there', async () => {
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1.5 });
-  jest.mocked(cleanPages).mockResolvedValue(0);
   jest.mocked(strengthPreview).mockReturnValue({
     preview() {}, warm() {}, stop() {}, isStopped: () => false, async finish() {},
   });
@@ -728,13 +823,12 @@ it('gives one selection cue as the thumb enters the Normal detent and lifts ther
     slider.props.onSlidingComplete(1.03);
   });
   expect(mockSelection).toHaveBeenCalledTimes(1);
-  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'clean', strength: 1 }, expect.any(Function));
+  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'clean', strength: 1 }, expect.any(Function), expect.any(Function));
 });
 
 it('shows a detail-sized strength preview in the same position as the original and the saved page', async () => {
   const image = { dispose: jest.fn() } as unknown as Parameters<Parameters<typeof strengthPreview>[2]>[0];
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
-  jest.mocked(cleanPages).mockResolvedValue(0);
   jest.mocked(strengthPreview).mockImplementation((_uri, _width, show) => ({
     preview: () => show(image), warm() {}, stop() {}, isStopped: () => false, async finish() {},
   }));
@@ -769,8 +863,15 @@ it('shows a detail-sized strength preview in the same position as the original a
     label('Clean-up strength').props.onValueChange(1.5);
   });
   expect(page().queryAll(node => node.type === 'SkiaImage')).toHaveLength(1);
-  await act(async () => label('Clean-up strength').props.onSlidingComplete(1.5));
-  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'clean', strength: 1.5 }, expect.any(Function));
+  const editor = find(node => node.type === 'Modal' && node.props.visible);
+  const save = editor.queryAll(node => node.props.accessibilityLabel === 'Save PDF')[0];
+  await act(async () => {
+    label('Clean-up strength').props.onSlidingComplete(1.5);
+    editor.props.onRequestClose();
+    save.props.onPress();
+  });
+  expect(editor.props.visible).toBe(true);
+  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'clean', strength: 1.5 }, expect.any(Function), expect.any(Function));
   expect(Alert.alert).not.toHaveBeenCalled();
   const saved = page().queryAll(node => node.props.source?.uri === 'p1.jpg?v=1')[0];
   expect(saved).toBeDefined();
@@ -780,25 +881,39 @@ it('shows a detail-sized strength preview in the same position as the original a
   expect(transform()).toEqual(inspected);
 });
 
-it('shows delayed batch filter progress inside the editor and clears it after a partial failure', async () => {
+it('keeps the editor open during batch filtering and restores dismissal after a partial failure', async () => {
   jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg'] });
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
   let pageStarted!: (page: number, total: number) => void;
   let filtered!: (failed: number) => void;
-  jest.mocked(cleanPages).mockImplementation((_pages, _filter, report) => {
+  jest.mocked(cleanPages).mockImplementation((_pages, _filter, report, result) => {
     pageStarted = (page, total) => report?.(page, total);
     pageStarted(1, 2);
-    return new Promise(resolve => { filtered = resolve; });
+    return new Promise(resolve => {
+      filtered = (failed) => {
+        result?.({ uri: 'p1.jpg', status: 'changed', written: true });
+        result?.({ uri: 'p2.jpg', status: 'failed', written: false });
+        resolve(failed);
+      };
+    });
   });
   await acceptFirstPage();
   await pressText('Finish scan');
   await press(label('Edit page 1'));
-  const editorHas = (status: string) => find(node => node.type === 'Modal' && node.props.visible)
+  const editor = find(node => node.type === 'Modal' && node.props.visible);
+  const editorHas = (status: string) => editor
     .queryAll(node => node.type === 'Text' && node.children.includes(status)).length > 0;
+  const platform = jest.replaceProperty(Platform, 'OS', 'android');
   jest.useFakeTimers();
   try {
     await pressText('Apply to all 2');
     expect(editorHas('Processing page 1 of 2')).toBe(false);
+    await act(async () => editor.props.onRequestClose());
+    expect(editor.props.visible).toBe(true);
+    await press(label('Back to pages'));
+    expect(editor.props.visible).toBe(true);
+    await press(editor.queryAll(node => node.props.accessibilityLabel === 'Done')[0]);
+    expect(editor.props.visible).toBe(true);
     await act(async () => jest.advanceTimersByTime(1000));
     expect(editorHas('Processing page 1 of 2')).toBe(true);
     await act(async () => pageStarted(2, 2));
@@ -806,11 +921,57 @@ it('shows delayed batch filter progress inside the editor and clears it after a 
     await act(async () => filtered(1));
     expect(editorHas('Processing page 2 of 2')).toBe(false);
     expect(editorHas('1 page changed')).toBe(true);
-    expect(Alert.alert).toHaveBeenCalledWith('Could not change filter', 'One page could not be changed.');
+    expect(Alert.alert).toHaveBeenCalledWith('Could not change filter', 'Could not filter page 2.');
     expect(setDefaultFilter).not.toHaveBeenCalled();
+    await act(async () => editor.props.onRequestClose());
+    expect(editor.props.visible).toBe(false);
   } finally {
+    platform.restore();
     jest.useRealTimers();
   }
+});
+
+it('reports one changed page and leaves the skipped image alone when applying to all', async () => {
+  jest.mocked(listScans).mockReturnValue([{ ...scan, pages: ['p1.jpg', 'p2.jpg'] }]);
+  jest.mocked(sharedFilter).mockReturnValue({ kind: 'clean', strength: 1 });
+  jest.mocked(cleanPages).mockImplementationOnce(async (_pages, _filter, _progress, result) => {
+    result?.({ uri: 'p1.jpg', status: 'unchanged', written: false });
+    result?.({ uri: 'p2.jpg', status: 'changed', written: true });
+    return 0;
+  });
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 2 pages'));
+  await press(label('Edit page 1'));
+  await pressText('Apply to all 2');
+
+  expect(hasText('1 page changed')).toBe(true);
+  await press(label('Back to pages'));
+  expect(label('Edit page 1').queryAll(node => node.type === 'Image')[0].props.source.uri).toBe('p1.jpg');
+  expect(label('Edit page 2').queryAll(node => node.type === 'Image')[0].props.source.uri).toBe('p2.jpg?v=1');
+});
+
+it('reports failed picks by scan position and reloads an image whose filter record failed', async () => {
+  jest.mocked(listScans).mockReturnValue([{ ...scan, pages: ['p1.jpg', 'p3.jpg', 'p2.jpg', 'p4.jpg'] }]);
+  jest.mocked(cleanPages).mockImplementationOnce(async (_pages, _filter, _progress, result) => {
+    result?.({ uri: 'p3.jpg', status: 'failed', written: true });
+    result?.({ uri: 'p4.jpg', status: 'failed', written: false });
+    return 2;
+  });
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 4 pages'));
+  await pressText('Select');
+  await press(label('Page 4'));
+  await press(label('Page 2'));
+  await press(label('Save or filter'));
+  await pressText('Filter these pages');
+  await press(label('Grayscale'));
+
+  expect(Alert.alert).toHaveBeenCalledWith('Could not change filter', 'Could not filter pages 2, 4.');
+  const sheet = find(node => node.type === 'Modal' && node.props.visible && node.props.transparent);
+  expect(sheet.queryAll(node => node.type === 'Text' && String(node.children[0]).endsWith(' changed'))).toHaveLength(0);
+  await act(async () => sheet.props.onRequestClose());
+  expect(label('Page 2').queryAll(node => node.type === 'Image')[0].props.source.uri).toBe('p3.jpg?v=1');
+  expect(label('Page 4').queryAll(node => node.type === 'Image')[0].props.source.uri).toBe('p4.jpg');
 });
 
 it('offers Retry when the camera never reports ready', async () => {
@@ -965,20 +1126,20 @@ it('offers draft recovery before changing the order of a partially published sca
 });
 
 it('changes one page to Grayscale without changing the default for the next scan', async () => {
-  jest.mocked(cleanPages).mockResolvedValue(0);
   await acceptFirstPage();
   await pressText('Finish scan');
 
   await press(label('Grayscale'));
 
-  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'gray', strength: 1 }, expect.any(Function));
+  expect(cleanPages).toHaveBeenCalledWith(['p1.jpg'], { kind: 'gray', strength: 1 }, expect.any(Function), expect.any(Function));
   expect(setDefaultFilter).not.toHaveBeenCalled();
 });
 
 it('saves the current filter and strength for new scans on explicit request', async () => {
   jest.mocked(sharedFilter).mockReturnValue({ kind: 'gray', strength: 1 });
-  jest.mocked(cleanPages).mockImplementationOnce(async (_pages, filter) => {
+  jest.mocked(cleanPages).mockImplementationOnce(async (pages, filter, _progress, result) => {
     jest.mocked(sharedFilter).mockReturnValue(filter ?? null);
+    result?.({ uri: pages[0], status: 'changed', written: true });
     return 0;
   });
   await acceptFirstPage();
