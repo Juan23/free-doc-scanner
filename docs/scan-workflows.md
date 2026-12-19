@@ -1,5 +1,11 @@
 # Scan workflows
 
+## History
+
+History reads the newest folders first, six per batch. The first cards work while older scans load. Until a card is ready or the search finishes, the app shows a spinner and disables Scan. Opening a scan or starting a capture pauses the remaining reads because listing a folder can also recover interrupted writes.
+
+An Add pages draft checks its own folder directly. Deleting a scan updates the list in memory. If deletion fails partway through, the app rereads just that folder to show surviving pages.
+
 ## Capture and recovery
 
 The manual camera uses a letterboxed 4:3 live view to match the photo. Focus is continuous in Expo Camera 58. The corner finder runs after capture. The camera stays mounted behind corner review for Next page and Retake. The shutter waits for `onCameraReady`. A mount error or five-second timeout offers Retry camera. Review turns off the torch and magnifies the corner being dragged.

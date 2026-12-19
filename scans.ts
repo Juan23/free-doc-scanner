@@ -217,24 +217,55 @@ export function editScanPage(id: string, uri: string, edit: PageEdit): Scan {
   return makeScan(dir, pages);
 }
 
-/** All kept scans, newest first. A folder with no pages never got its first page, so it is not a scan. */
-export function listScans(): Scan[] {
+function readHistoryFolder(dir: Directory): Scan | null {
+  try {
+    const pages = scanContents(dir).pages;
+    return pages.length ? makeScan(dir, pages) : null;
+  } catch {
+    return null;
+  }
+}
+
+const HISTORY_BATCH_SIZE = 6;
+
+/** Reads history newest first, with a bounded number of folder reads per batch. */
+export function* listScanBatches(): Generator<Scan[], Scan[], void> {
   const dir = root();
   if (!dir.exists) return [];
-  const scans: Scan[] = [];
-  for (const entry of dir.list()) {
-    if (entry instanceof Directory && /^\d+$/.test(entry.name)) {
-      // One unreadable folder must not crash the app at launch.
-      try {
-        const scan = toScan(entry);
-        if (scan.pages.length) scans.push(scan);
-      } catch {}
+  const folders = dir.list()
+    .filter((entry): entry is Directory => entry instanceof Directory && /^\d+$/.test(entry.name))
+    .sort((a, b) => Number(b.name) - Number(a.name));
+  let batch: Scan[] = [];
+  for (const [index, folder] of folders.entries()) {
+    if (index && index % HISTORY_BATCH_SIZE === 0) {
+      yield batch;
+      batch = [];
     }
+    const scan = readHistoryFolder(folder);
+    if (scan) batch.push(scan);
   }
-  return scans.sort((a, b) => Number(b.id) - Number(a.id));
+  return batch;
+}
+
+/** All kept scans, newest first. */
+export function listScans(): Scan[] {
+  const scans: Scan[] = [];
+  const batches = listScanBatches();
+  for (let batch = batches.next(); ; batch = batches.next()) {
+    scans.push(...batch.value);
+    if (batch.done) return scans;
+  }
 }
 
 export const scanFolder = (id: string) => new Directory(root(), id);
+
+export function readHistoryScan(id: string): Scan | null {
+  return readHistoryFolder(scanFolder(id));
+}
+
+export function scanExists(id: string): boolean {
+  return /^\d+$/.test(id) && scanFolder(id).exists;
+}
 
 export function nextScanId(): string {
   root().create({ idempotent: true, intermediates: true });

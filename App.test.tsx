@@ -3,7 +3,7 @@ import { Camera, type PermissionResponse, type PermissionStatus } from 'expo-cam
 import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import App from './App';
 import { acceptPage, discardDraft, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
-import { deleteScan, editScanPage, heldPhoto, listScans, renameScan } from './scans';
+import { deleteScan, editScanPage, heldPhoto, listScanBatches, listScans, readHistoryScan, renameScan, scanExists } from './scans';
 import { saveJpegs, savePdf } from './save';
 import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview, type Filter } from './clean';
 import { rotatePage } from './upright';
@@ -88,7 +88,7 @@ jest.mock('./clean', () => ({
   cleanPages: jest.fn(), setDefaultFilter: jest.fn(), filterPreviews: async () => null,
   sharedFilter: jest.fn(), strengthPreview: jest.fn(),
 }));
-jest.mock('./scans', () => ({ deleteScan: jest.fn(), listScans: jest.fn(), heldPhoto: jest.fn(), renameScan: jest.fn(), MAX_SCAN_NAME_LENGTH: 56, editScanPage: jest.fn() }));
+jest.mock('./scans', () => ({ deleteScan: jest.fn(), listScans: jest.fn(), listScanBatches: jest.fn(), scanExists: jest.fn(), readHistoryScan: jest.fn(), heldPhoto: jest.fn(), renameScan: jest.fn(), MAX_SCAN_NAME_LENGTH: 56, editScanPage: jest.fn() }));
 jest.mock('./upright', () => ({ rotatePage: jest.fn() }));
 jest.mock('./save', () => ({
   pagesToSave: jest.requireActual<typeof import('./save')>('./save').pagesToSave,
@@ -115,6 +115,8 @@ beforeEach(() => {
   jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValue(granted);
   jest.mocked(Linking.openSettings).mockResolvedValue(undefined);
   jest.mocked(listScans).mockReturnValue([]);
+  jest.mocked(scanExists).mockReturnValue(true);
+  jest.mocked(listScanBatches).mockImplementation(function* () { return listScans(); });
   jest.mocked(Animated.timing).mockImplementation(() => ({ start() {}, stop() {}, reset() {} }));
   mockExportSound.mockResolvedValue(undefined);
   mockImpact.mockResolvedValue(undefined);
@@ -257,6 +259,23 @@ it('asks again on Scan when Android can prompt after a cached refusal', async ()
   await act(async () => root.render(<App />));
   await pressText('Scan');
   expect(label('Close camera')).toBeDefined();
+});
+
+it.each(['launch', 'Add pages'])('finds an older draft target directly from %s', async entry => {
+  const newest = { ...scan, id: '124', name: 'Newest' };
+  const saved = { ...draft, added: true, first: 2 };
+  jest.mocked(listScans).mockReturnValue([newest]);
+  if (entry === 'launch') jest.mocked(readDraft).mockReturnValue(saved);
+  await act(async () => root.render(<App />));
+  if (entry === 'Add pages') {
+    await press(label('Newest, 1 page'));
+    jest.mocked(readDraft).mockReturnValue(saved);
+    await press(label('Add pages'));
+  }
+
+  expect(jest.mocked(Alert.alert).mock.lastCall?.[0]).toBe('Resume scan?');
+  expect(scanExists).toHaveBeenCalledWith(scan.id);
+  expect(listScans).toHaveBeenCalledTimes(1);
 });
 
 it.each(['Resume', 'Discard'])('offers a saved Add pages draft once at launch and can %s it', async action => {
@@ -1195,6 +1214,35 @@ it('selects only the unconfirmed pages after a partial JPEG export', async () =>
   expect(Alert.alert).toHaveBeenCalledWith('Could not save', 'Saved 1 of 2 JPEGs. The remaining pages are selected for retry.');
 });
 
+it('opens a loaded history card while older scans are still waiting', async () => {
+  const newest = { ...scan, id: '124', name: 'Newest' };
+  jest.mocked(listScans).mockReturnValue([newest, scan]);
+  const readOlder = jest.fn(() => [scan]);
+  jest.mocked(listScanBatches).mockImplementation(function* () {
+    yield [];
+    yield [newest];
+    return readOlder();
+  });
+  jest.useFakeTimers();
+  try {
+    await act(async () => root.render(<App />));
+    expect(label('Scan').props.disabled).toBe(true);
+    expect(hasText('Stored on this phone')).toBe(false);
+
+    await act(async () => { jest.advanceTimersToNextTimer(); });
+    expect(label('Newest, 1 page').props.disabled).toBe(false);
+    expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Scan, 1 page')).toHaveLength(0);
+    await press(label('Newest, 1 page'));
+    expect(label('Edit page 1')).toBeDefined();
+    await act(async () => { jest.advanceTimersToNextTimer(); });
+    expect(readOlder).not.toHaveBeenCalled();
+    await pressText('Scans');
+    expect(label('Scan, 1 page').props.disabled).toBe(false);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('shows the completed scan in history without waiting for another directory listing', async () => {
   await acceptFirstPage();
   await pressText('Finish scan');
@@ -1243,6 +1291,40 @@ it('uses the restored order for detail and exports when reopening the app', asyn
   expect(savePdf).toHaveBeenCalledWith(restored.pages, scan.name, expect.any(Function));
   await press(label('Save JPEG'));
   expect(saveJpegs).toHaveBeenCalledWith(restored.pages, scan.name, expect.any(Function), restored.pages);
+});
+
+it.each([false, true])('updates only the deleted scan while older history loads (partial failure: %s)', async partial => {
+  const newest = { ...scan, id: '124', name: 'Newest', pages: ['new-p1.jpg', 'new-p2.jpg'] };
+  const survivor = { ...newest, pages: ['new-p2.jpg'] };
+  jest.mocked(listScans).mockReturnValueOnce([newest, scan]).mockReturnValue(partial ? [survivor, scan] : [scan]);
+  jest.mocked(listScanBatches).mockImplementation(function* () {
+    yield [newest];
+    return [scan];
+  });
+  if (partial) {
+    jest.mocked(deleteScan).mockImplementation(() => { throw new Error('delete failed'); });
+    jest.mocked(readHistoryScan).mockReturnValue(survivor);
+  }
+
+  await act(async () => root.render(<App />));
+  await press(label('Newest, 2 pages'));
+  await press(label('More'));
+  await press(label('Delete scan'));
+  await act(async () => { jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === 'Delete')?.onPress?.(); });
+
+  expect(listScans).not.toHaveBeenCalled();
+  expect(label('Scan, 1 page')).toBeDefined();
+  expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Newest, 2 pages')).toHaveLength(0);
+  if (partial) {
+    expect(readHistoryScan).toHaveBeenCalledTimes(1);
+    expect(readHistoryScan).toHaveBeenCalledWith(newest.id);
+    expect(Alert.alert).toHaveBeenLastCalledWith('Could not delete', 'delete failed');
+    await press(label('Newest, 1 page'));
+    expect(label('Edit page 1').queryAll(node => node.props.source?.uri === 'new-p2.jpg')).toHaveLength(1);
+  } else {
+    expect(readHistoryScan).not.toHaveBeenCalled();
+    expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Newest, 1 page')).toHaveLength(0);
+  }
 });
 
 it('asks to delete the scan when its last page is deleted', async () => {
