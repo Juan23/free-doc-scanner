@@ -34,11 +34,13 @@ async function storeDraft(draft: Draft): Promise<void> {
 
 export function readDraft(): Draft | null {
   const dir = folder();
-  if (!dir.exists) return null;
-  const records = dir.list().filter(f => /^\d+\.json$/.test(f.name)).sort((a, b) => parseInt(b.name) - parseInt(a.name));
-  for (const record of records) {
-    try {
+  try {
+    if (!dir.exists) return null;
+    const records = dir.list().filter(f => /^\d+\.json$/.test(f.name)).sort((a, b) => parseInt(b.name) - parseInt(a.name));
+    for (const record of records) {
+      // An older revision can omit accepted pages, so stop if a newer record cannot be read.
       const draft = JSON.parse(new File(record.uri).textSync()) as Draft;
+      if (!Array.isArray(draft.pages)) throw new Error('Invalid draft pages');
       if (draft.pages.length) {
         // iOS can move the app's container in an update, so saved absolute paths go stale.
         const here = (uri: string) => new File(dir, uri.slice(uri.lastIndexOf('/') + 1)).uri;
@@ -46,9 +48,11 @@ export function readDraft(): Draft | null {
         pruneDraft(draft);
         return draft;
       }
-    } catch {}
+    }
+    return null;
+  } catch (error) {
+    throw new Error('Could not read saved draft', { cause: error });
   }
-  return null;
 }
 
 export function discardDraft(): void {
@@ -57,6 +61,7 @@ export function discardDraft(): void {
 }
 
 export function newDraft(scan?: Scan): Draft {
+  if (readDraft()) throw new Error('Resume or discard the saved draft first.');
   // Clear any files left by an interrupted first acceptance.
   discardDraft();
   return {

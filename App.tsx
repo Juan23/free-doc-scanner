@@ -4,7 +4,7 @@ import { Camera, CameraView } from 'expo-camera';
 import { File } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -145,6 +145,14 @@ export default function App() {
   );
 }
 
+function lookupDraft() {
+  try {
+    return readDraft();
+  } catch {
+    return undefined;
+  }
+}
+
 function Root() {
   const [scans, setScans] = useState<Scan[]>(() => listScans());
   const [open, setOpen] = useState<Scan | null>(null);
@@ -156,7 +164,7 @@ function Root() {
   const progress = useDelayedProgress();
   const [message, setMessage] = useState('');
   const [exportSoundEnabled, setExportSoundEnabled] = useState(false);
-  const [capture, setCapture] = useState<Draft | null>(null);
+  const [capture, setCapture] = useState<{ draft: Draft; finishOnOpen?: boolean } | null>(null);
   const [cameraRecovery, setCameraRecovery] = useState<{ scan?: Scan; resumed?: Draft; canAskAgain: boolean } | null>(null);
   // Pages picked in Select mode, or null outside it.
   const [picked, setPicked] = useState<string[] | null>(null);
@@ -170,17 +178,21 @@ function Root() {
   const settingsReturn = useRef<ReturnType<typeof AppState.addEventListener> | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
+  const checkedLaunchDraft = useRef(false);
+  const promptLaunchDraft = useEffectEvent((draft: ReturnType<typeof lookupDraft>) => recoverDraft(draft));
+
   // Scans left behind when the app was killed mid-scan.
   useEffect(() => {
     clearScannerCache();
-    const draft = readDraft();
-    if (draft) offerDraft(draft);
+    if (!checkedLaunchDraft.current) {
+      checkedLaunchDraft.current = true;
+      promptLaunchDraft(lookupDraft());
+    }
     return () => {
       clearTimeout(toastTimer.current);
       settingsReturn.current?.remove();
       settingsReturn.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- offer recovery only at launch
   }, []);
 
   const cancelCameraRecovery = useCallback(() => {
@@ -232,11 +244,28 @@ function Root() {
   }
 
   // Discard can leave published pages that the scan list and open scan need to show.
-  function refresh() {
+  function refresh(scanId = open?.id ?? null) {
     const all = listScans();
     setScans(all);
     setPicked(null);
-    if (open) setOpen(all.find((s) => s.id === open.id) ?? null);
+    setOpen(all.find(s => s.id === scanId) ?? null);
+  }
+
+  function discardSavedDraft() {
+    return guarded(async () => { discardDraft(); refresh(); }, 'Could not discard draft');
+  }
+
+  function offerUnreadableDraft(retry: () => void) {
+    Alert.alert('Could not read saved draft', undefined, [
+      { text: 'Retry', onPress: retry },
+      { text: 'Discard', style: 'destructive', onPress: discardSavedDraft },
+      { text: 'Cancel', style: 'cancel' },
+    ], { cancelable: true });
+  }
+
+  function recoverDraft(draft: ReturnType<typeof lookupDraft>) {
+    if (draft === undefined) offerUnreadableDraft(() => recoverDraft(lookupDraft()));
+    else if (draft) offerDraft(draft);
   }
 
   function offerDraft(draft: Draft) {
@@ -247,13 +276,20 @@ function Root() {
       {
         text: 'Discard',
         style: 'destructive',
-        onPress: () => guarded(async () => { discardDraft(); refresh(); }, 'Could not discard draft'),
+        onPress: discardSavedDraft,
       },
+      ...(missingTarget || draft.finalizing ? [] : [{
+        text: 'Finish scan',
+        onPress: () => {
+          setMessage('');
+          setCapture({ draft, finishOnOpen: true });
+        },
+      }]),
     ], { cancelable: false });
   }
 
   function openCapture(scan?: Scan, resumed?: Draft) {
-    setCapture(resumed ?? newDraft(scan));
+    setCapture({ draft: resumed ?? newDraft(scan) });
     setCameraRecovery(null);
   }
 
@@ -281,10 +317,14 @@ function Root() {
       if (!scan && !resumed && !cameraRecovery) impactFeedback();
       setMessage('');
       if (!resumed) {
-        const draft = readDraft();
+        const draft = lookupDraft();
+        if (draft === undefined) {
+          offerUnreadableDraft(() => { void scanPages(scan); });
+          return;
+        }
         if (draft) { offerDraft(draft); return; }
       }
-      if (resumed?.finalizing) { setCapture(resumed); return; }
+      if (resumed?.finalizing) { openCapture(undefined, resumed); return; }
       // Android can prompt again after a dismissal or Settings change even when Expo cached a refusal.
       let permission = await Camera.getCameraPermissionsAsync();
       if (!permission.granted) permission = await Camera.requestCameraPermissionsAsync();
@@ -300,10 +340,10 @@ function Root() {
   const addToOpen = () => open && scanPages(open);
   const endCapture = (scan?: Scan, sound = false) => {
     setExportSoundEnabled(sound);
-    setEditFirst(!!scan && !capture?.added && scan.pages.length === 1);
+    setEditFirst(!!scan && !capture?.draft.added && scan.pages.length === 1);
     setCapture(null);
     if (!scan) {
-      refresh();
+      refresh(capture?.draft.added ? capture.draft.scanId : null);
       return;
     }
     // Finish already read this folder. Leave the rest of the library off the save path.
@@ -457,7 +497,7 @@ function Root() {
   return (
     <View style={styles.screen}>
       {capture ? (
-        <Capture draft={capture} onEnd={endCapture} />
+        <Capture draft={capture.draft} finishOnOpen={capture.finishOnOpen} onEnd={endCapture} />
       ) : open && managing ? (
         <ManagePages scan={open} busy={busy} shown={shown} onEdit={changePage} onDone={() => setManaging(false)} />
       ) : open ? (
@@ -1577,7 +1617,7 @@ const deleteQuietly = (uri: string) => {
 };
 
 // Only unaccepted shots are temporary; accepted photos and corners live in the durable draft.
-function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) => void }) {
+function Capture(props: { draft: Draft; finishOnOpen?: boolean; onEnd: (scan?: Scan, sound?: boolean) => void }) {
   const insets = useSafeAreaInsets();
   const camera = useRef<CameraView>(null);
   const [, redraw] = useState(0);
@@ -1590,7 +1630,9 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   const [cameraError, setCameraError] = useState('');
   const [cameraKey, setCameraKey] = useState(0);
   const progress = useDelayedProgress();
-  useEffect(() => { void queue.start(); }, [queue]);
+  useEffect(() => {
+    if (!props.finishOnOpen) void queue.start();
+  }, [queue, props.finishOnOpen]);
   const [photo, setPhoto] = useState<Photo | null>(null);
   const shutterShade = useAnimatedValue(0);
   const cornerReveal = useAnimatedValue(0.65);
@@ -1676,6 +1718,15 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     notify(true);
     props.onEnd(scan, shutterSound);
   };
+  const finishAccepted = () => step(finish, 'Could not save pages');
+  const finishOnEntry = useEffectEvent(finishAccepted);
+  const startedFinish = useRef(false);
+  useEffect(() => {
+    if (props.finishOnOpen && !startedFinish.current) {
+      startedFinish.current = true;
+      void finishOnEntry();
+    }
+  }, [props.finishOnOpen]);
   const keep = (done: boolean) => {
     let errorTitle = 'Could not keep page';
     return step(async () => {
@@ -1784,16 +1835,16 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
   const photoHeight = (photoWidth * 4) / 3;
   const toolsOverlap = (viewfinder.height - photoHeight) / 2 < insets.top + 50;
   const cameraButton = [styles.cameraButton, toolsOverlap && styles.cameraBackdrop];
-  const finalizing = !!props.draft.finalizing;
+  const cameraOff = !!(props.finishOnOpen || props.draft.finalizing);
   useEffect(() => {
-    if (ready || cameraError || photoWidth <= 0 || finalizing) return;
+    if (ready || cameraError || photoWidth <= 0 || cameraOff) return;
     const timer = setTimeout(() => setCameraError('Camera did not start'), CAMERA_READY_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, [cameraKey, photoWidth, ready, cameraError, finalizing]);
-  const shutterDisabled = working || !ready || !!cameraError || preparing || finalizing || !!photo;
+  }, [cameraKey, photoWidth, ready, cameraError, cameraOff]);
+  const shutterDisabled = working || !ready || !!cameraError || preparing || cameraOff || !!photo;
   const waitingForCrop = preparing && !working;
   let cameraStatus = '';
-  if (!cameraError && !finalizing) {
+  if (!cameraError && !cameraOff) {
     if (shotStage === 'capturing') cameraStatus = 'Hold still';
     else if (shotStage === 'preparing') cameraStatus = 'Finding corners…';
     else if (!ready) cameraStatus = 'Opening camera…';
@@ -1804,7 +1855,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
     <View style={styles.capture} pointerEvents={photo ? 'none' : 'auto'}>
       <View style={[styles.flex, styles.viewfinder]} onLayout={(e) => setViewfinder(e.nativeEvent.layout)}>
         {/* Sized to the photo's 4:3 so the preview shows exactly what the shutter takes. */}
-        {photoWidth > 0 && !props.draft.finalizing && (
+        {photoWidth > 0 && !cameraOff && (
           <View style={{ width: photoWidth, height: photoHeight }}>
             <CameraView
               key={cameraKey}
@@ -1874,7 +1925,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
       <View style={[styles.captureBar, { paddingBottom: bottomPad(insets.bottom) }]}>
         <View style={styles.captureSlot}>
           {!!last && (
-            <Pressable disabled={working || props.draft.finalizing} onPress={() => setChooserOpen(true)} accessibilityLabel={`${pagesLabel(pages.length)} taken. Review pages`} style={styles.camThumbBox}>
+            <Pressable disabled={working || cameraOff} onPress={() => setChooserOpen(true)} accessibilityLabel={`${pagesLabel(pages.length)} taken. Review pages`} style={styles.camThumbBox}>
               <Animated.View pointerEvents="none" style={{ transform: thumbnailTransform }}>
                 <Image
                   key={last}
@@ -1912,7 +1963,7 @@ function Capture(props: { draft: Draft; onEnd: (scan?: Scan, sound?: boolean) =>
               accessibilityRole="button"
               accessibilityState={{ disabled: working }}
               disabled={working}
-              onPress={() => step(finish, 'Could not save pages')}
+              onPress={finishAccepted}
               style={[styles.finishCamera, working && styles.disabled]}>
               <Text style={styles.finishScanText} maxFontSizeMultiplier={1.5}>Finish scan</Text>
             </MotionButton>

@@ -214,6 +214,24 @@ it('cancels an inline name edit and uses the saved name in detail, history and e
   expect(hasText('Tax receipts')).toBe(true);
 });
 
+it('offers to retry an unreadable draft before Scan can replace it', async () => {
+  await act(async () => root.render(<App />));
+  jest.mocked(readDraft).mockImplementationOnce(() => { throw new Error('Could not read saved draft'); });
+  await pressText('Scan');
+  expect(Alert.alert).toHaveBeenLastCalledWith('Could not read saved draft', undefined, expect.arrayContaining([
+    expect.objectContaining({ text: 'Retry' }),
+    expect.objectContaining({ text: 'Discard', style: 'destructive' }),
+  ]), { cancelable: true });
+  expect(newDraft).not.toHaveBeenCalled();
+  expect(discardDraft).not.toHaveBeenCalled();
+
+  await acceptPage(draft, 'camera', [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }]);
+  jest.mocked(readDraft).mockReturnValue(draft);
+  await act(async () => jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === 'Retry')?.onPress?.());
+  expect(jest.mocked(Alert.alert).mock.lastCall?.[0]).toBe('Resume scan?');
+  expect(newDraft).not.toHaveBeenCalled();
+});
+
 it('asks on Scan and waits for Retry before asking again after a refusal', async () => {
   jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValueOnce(denied);
   await act(async () => root.render(<App />));
@@ -235,6 +253,89 @@ it('asks again on Scan when Android can prompt after a cached refusal', async ()
   await act(async () => root.render(<App />));
   await pressText('Scan');
   expect(label('Close camera')).toBeDefined();
+});
+
+it.each(['Resume', 'Discard'])('offers a saved Add pages draft once at launch and can %s it', async action => {
+  jest.mocked(listScans).mockReturnValue([scan]);
+  await acceptPage(draft, 'camera', [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }]);
+  const saved = { ...draft, added: true, first: 2, finalizing: true };
+  jest.mocked(readDraft).mockReturnValue(saved);
+  await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+  await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+  expect(jest.mocked(Alert.alert).mock.calls.map(([title]) => title)).toEqual(['Resume scan?']);
+
+  await act(async () => {
+    jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === action)?.onPress?.();
+  });
+  if (action === 'Resume') {
+    await pressText('Finish scan');
+    expect(finishDraft).toHaveBeenCalledWith(saved, expect.any(Function));
+  } else {
+    expect(discardDraft).toHaveBeenCalledTimes(1);
+    expect(deleteScan).not.toHaveBeenCalled();
+    expect(label('Scan, 1 page')).toBeDefined();
+  }
+  expect(jest.mocked(Alert.alert).mock.calls.map(([title]) => title)).toEqual(['Resume scan?']);
+});
+
+it.each([false, true])('finishes an accepted draft with camera access denied (Add pages: %s)', async added => {
+  jest.mocked(listScans).mockReturnValue(added ? [scan] : []);
+  jest.mocked(Camera.getCameraPermissionsAsync).mockResolvedValue(blocked);
+  jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValue(blocked);
+  await acceptPage(draft, 'camera', [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }]);
+  const saved: Draft = { ...draft, added, first: added ? 2 : 1, filter: { kind: 'gray', strength: 0.5 } };
+  jest.mocked(readDraft).mockReturnValue(saved);
+  const result = { ...scan, pages: added ? ['p1.jpg', 'p2.jpg'] : ['p1.jpg'] };
+  jest.mocked(finishDraft).mockResolvedValue(result);
+
+  let finishCrop!: () => void;
+  jest.mocked(queue.retry).mockReturnValue(new Promise<void>(resolve => { finishCrop = resolve; }));
+  await act(async () => root.render(<React.StrictMode><App /></React.StrictMode>));
+  const [title, , buttons] = jest.mocked(Alert.alert).mock.lastCall!;
+  expect(title).toBe('Resume scan?');
+  expect(buttons!.length).toBeLessThanOrEqual(3);
+  const finish = buttons!.find(button => button.text === 'Finish scan');
+  expect(finish).toBeDefined();
+  await act(async () => finish?.onPress?.());
+  await layoutCamera();
+  expect(root.container.queryAll(node => node.type === 'CameraView')).toHaveLength(0);
+  expect(Camera.getCameraPermissionsAsync).not.toHaveBeenCalled();
+  expect(Camera.requestCameraPermissionsAsync).not.toHaveBeenCalled();
+  expect(saved.finalizing).toBeUndefined();
+  expect(finishDraft).not.toHaveBeenCalled();
+  await act(async () => finishCrop());
+  expect(finishDraft).toHaveBeenCalledTimes(1);
+  expect(finishDraft).toHaveBeenCalledWith(expect.objectContaining({
+    scanId: scan.id, added, first: added ? 2 : 1, filter: { kind: 'gray', strength: 0.5 }, pages: saved.pages,
+  }), expect.any(Function));
+  expect(label(`Edit page ${result.pages.length}`)).toBeDefined();
+});
+
+it('offers Finish scan again after canceling a refused camera request', async () => {
+  await acceptPage(draft, 'camera', [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }]);
+  jest.mocked(readDraft).mockReturnValue(draft);
+  jest.mocked(Camera.requestCameraPermissionsAsync).mockResolvedValue(denied);
+  await act(async () => root.render(<App />));
+  const choose = (text: string) => act(async () => {
+    const button = jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(action => action.text === text);
+    expect(button).toBeDefined();
+    button?.onPress?.();
+  });
+
+  await choose('Resume');
+  expect(Camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(hasText('Camera access needed')).toBe(true);
+  await pressText('Cancel');
+  expect(discardDraft).not.toHaveBeenCalled();
+  expect(finishDraft).not.toHaveBeenCalled();
+  expect(draft.finalizing).toBeUndefined();
+
+  await pressText('Scan');
+  expect(jest.mocked(Alert.alert).mock.lastCall?.[0]).toBe('Resume scan?');
+  await choose('Finish scan');
+  expect(finishDraft).toHaveBeenCalledWith(draft, expect.any(Function));
+  expect(Camera.requestCameraPermissionsAsync).toHaveBeenCalledTimes(1);
+  expect(newDraft).not.toHaveBeenCalled();
 });
 
 it('resumes the existing draft after choosing Ask every time in Settings from Add pages', async () => {
@@ -848,6 +949,40 @@ it('appends the next page after Android Back leaves review', async () => {
   await press(label('Take photo'));
   await pressText('Next page');
   expect(acceptPage).toHaveBeenLastCalledWith(draft, 'camera', expect.anything(), undefined);
+});
+
+it.each([
+  ['cold launch', true, false, false],
+  ['another scan', true, true, false],
+  ['a deleted target', true, true, true],
+  ['a new capture', false, true, false],
+])('routes camera discard after resuming from %s', async (_case, added, fromOtherScan, deleted) => {
+  const other = { id: '456', name: 'Other scan', pages: ['other-p1.jpg'] };
+  const refreshed = { ...scan, pages: ['p1.jpg', 'p2.jpg'] };
+  await acceptPage(draft, 'camera', [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 200 }, { x: 0, y: 200 }]);
+  const saved = { ...draft, added, first: added ? 2 : 1, finalizing: true };
+  jest.mocked(listScans).mockReturnValue([scan, other]);
+  if (!fromOtherScan) jest.mocked(readDraft).mockReturnValue(saved);
+  await act(async () => root.render(<App />));
+  if (fromOtherScan) {
+    await press(label('Other scan, 1 page'));
+    jest.mocked(readDraft).mockReturnValue(saved);
+    await press(label('Add pages'));
+  }
+  expect(jest.mocked(Alert.alert).mock.lastCall?.[0]).toBe('Resume scan?');
+  await act(async () => jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === 'Resume')?.onPress?.());
+  await press(label('Close camera'));
+  jest.mocked(listScans).mockReturnValue(deleted ? [other] : [refreshed, other]);
+  await act(async () => jest.mocked(Alert.alert).mock.lastCall?.[2]?.find(button => button.text === 'Discard')?.onPress?.());
+
+  expect(discardDraft).toHaveBeenCalledTimes(1);
+  if (added && !deleted) {
+    expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Edit page 2')).toHaveLength(1);
+    expect(label('Add pages')).toBeDefined();
+  } else {
+    expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Other scan, 1 page')).toHaveLength(1);
+    expect(hasText('Scans')).toBe(true);
+  }
 });
 
 it('can discard an interrupted save and return to Scans', async () => {
