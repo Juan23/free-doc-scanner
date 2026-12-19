@@ -36,7 +36,7 @@ import { cleanPages, filterPreviews, setDefaultFilter, sharedFilter, type Filter
 import { isConvex, reviewPhoto, type Point, type Quad } from './crop';
 import { clearScannerCache, pagesToSave, pickOnLongPress, saveJpegs, savePdf } from './save';
 import { deleteScan, editScanPage, heldPhoto, listScanBatches, listScans, MAX_SCAN_NAME_LENGTH, readHistoryScan, renameScan, scanExists, type PageEdit, type Scan } from './scans';
-import { rotatePage } from './upright';
+import { rotatePage, type RotationSession } from './upright';
 import { disposeNextFrame } from './liveImages';
 import { acceptPage, discardDraft, draftPagePosition, draftQueue, finishDraft, newDraft, pageFailure, readDraft, type Draft } from './draft';
 import { useStrengthPreview } from './useStrengthPreview';
@@ -156,7 +156,8 @@ function lookupDraft() {
 
 function Root() {
   const [scans, setScans] = useState<Scan[]>([]);
-  const [history] = useState(listScanBatches);
+  const [pendingRotation, setPendingRotation] = useState(false);
+  const [history] = useState(() => listScanBatches(() => setPendingRotation(true)));
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [open, setOpen] = useState<Scan | null>(null);
   const [managing, setManaging] = useState(false);
@@ -276,9 +277,11 @@ function Root() {
 
   // Discard can leave published pages that the scan list and open scan need to show.
   function refresh(scanId = open?.id ?? null) {
-    const all = listScans();
+    let pending = false;
+    const all = listScans(() => { pending = true; });
     history.return([]);
     setScans(all);
+    setPendingRotation(pending);
     setHistoryLoaded(true);
     setPicked(null);
     setOpen(all.find(s => s.id === scanId) ?? null);
@@ -393,9 +396,9 @@ function Root() {
       return next;
     });
 
-  const rotate = (page: string) =>
+  const rotate = (page: string, session: RotationSession) =>
     guarded(async () => {
-      await rotatePage(page, 1);
+      await rotatePage(page, 1, session);
       setTurns((t) => ({ ...t, [page]: (t[page] ?? 0) + 1 }));
       touchPages([page]);
     }, 'Could not rotate');
@@ -589,6 +592,7 @@ function Root() {
         <Home
           scans={scans}
           loading={!historyLoaded}
+          pendingRotation={pendingRotation}
           busy={busy}
           shown={shown}
           onScan={scanNew}
@@ -668,6 +672,7 @@ function ManagePages({ scan, busy, shown, onEdit, onDone }: {
 function Home(props: {
   scans: Scan[];
   loading: boolean;
+  pendingRotation: boolean;
   busy: boolean;
   shown: (page: string) => string;
   onScan: () => void;
@@ -735,6 +740,11 @@ function Home(props: {
   return (
     <View style={[styles.flex, { paddingTop: insets.top + 16 }]}>
       {header}
+      {props.pendingRotation && (
+        <View style={styles.homeHeader}>
+          <Text style={styles.messageText}>Some pages are hidden because rotation didn’t finish. Restart the app to try again.</Text>
+        </View>
+      )}
       {body}
       {grid && <View pointerEvents="none" style={[styles.fade, { height: pillRoom + 44 }]} />}
       <View pointerEvents="box-none" style={[styles.pillWrap, { bottom: bottomPad(insets.bottom) }]}>
@@ -818,7 +828,7 @@ function Detail(props: {
   onDelete: () => void;
   onManage: () => void;
   onAdd: () => void;
-  onRotate: (page: string) => void;
+  onRotate: (page: string, session: RotationSession) => void;
   onFilterPage: (page: string, filter: Filter, kindChanged?: boolean) => Promise<boolean>;
   onFilterPages: (pages: string[], filter: Filter, kindChanged?: boolean) => Promise<boolean>;
   onSave: (kind: ExportKind, dismiss?: () => Promise<void>) => void;
@@ -829,6 +839,7 @@ function Detail(props: {
   const [editorIndex, setEditorIndex] = useState<number | null>(props.editFirst ? 0 : null);
   const [automaticEditor, setAutomaticEditor] = useState(props.editFirst);
   const [current, setCurrent] = useState(0);
+  const rotationSession = useRef<RotationSession | null>(null);
   const [pageOptions, setPageOptions] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [turning, setTurning] = useState<{ page: string; turn: number } | null>(null);
@@ -923,6 +934,7 @@ function Detail(props: {
     closeFilterPanel();
   };
   const closeEditor = () => {
+    rotationSession.current = null;
     exportSource.current = null;
     setPageOptions(false);
     setAutomaticEditor(false);
@@ -1187,6 +1199,7 @@ function Detail(props: {
                 // A horizontal list is mirrored on right-to-left phones, so page 1 sits at the far end.
                 const page = I18nManager.isRTL ? scan.pages.length - 1 - slid : slid;
                 if (scan.pages[page] && page !== current) {
+                  rotationSession.current = null;
                   setCurrent(page);
                   setComparing(false);
                   setTurning(null);
@@ -1256,7 +1269,7 @@ function Detail(props: {
               onPress={() => {
                 const page = scan.pages[current];
                 setTurning({ page, turn: (props.turns[page] ?? 0) + 1 });
-                props.onRotate(page);
+                props.onRotate(page, rotationSession.current ??= {});
               }}
               style={[styles.toolButton, disabled]}>
               <EditorIcon name="rotate" />
@@ -1268,7 +1281,10 @@ function Detail(props: {
               <FilterStrip
                 {...stripProps}
                 key={editing ? editedPage : undefined}
-                editor={{ count: scan.pages.length, apply: (filter) => props.onFilterPages(scan.pages, filter) }}
+                editor={{ count: scan.pages.length, apply: (filter) => {
+                  rotationSession.current = null;
+                  return props.onFilterPages(scan.pages, filter);
+                } }}
                 onPreview={(filter) => {
                   setComparing(false);
                   livePreview.preview(filter);
@@ -1276,7 +1292,10 @@ function Detail(props: {
                 onFilter={(filter, kindChanged) => {
                   setComparing(false);
                   if (filter.kind !== recorded?.kind) livePreview.session.hide();
-                  return livePreview.session.store(filter, (f) => props.onFilterPage(editedPage, f, kindChanged), { keep: 'untilPageLoads' });
+                  return livePreview.session.store(filter, (f) => {
+                    rotationSession.current = null;
+                    return props.onFilterPage(editedPage, f, kindChanged);
+                  }, { keep: 'untilPageLoads' });
                 }}
               />
             )}

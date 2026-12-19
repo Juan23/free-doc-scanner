@@ -14,10 +14,11 @@ export type Scan = { id: string; name: string; pages: string[] };
 
 const root = () => new Directory(Paths.document, 'scans');
 const PAGE = /^p(\d+)\.jpg$/;
-// First copies can be incomplete, so recovery is reserved for replacements that lose the old file during the move.
+// Without a rotation marker, only a replacement whose target is gone is known to be complete.
 const REPLACEMENT = /^([po]\d+\.jpg)\.tmp$/;
 const PART = /^[po]\d+\.jpg\.part$/;
-const PAGE_FILES = /^(?:[po](\d+)\.jpg(?:\.(?:tmp|part))?|f(\d+)\.json)$/;
+const PAGE_FILES = /^(?:[po](\d+)\.jpg(?:\.(?:tmp|part|rotate))?|f(\d+)\.json)$/;
+const ROTATION = /^(p(\d+)\.jpg)\.rotate$/;
 const LAYOUT = /^pages-(\d+)\.json$/;
 
 type PageLayout = { order: number[]; removed: number[] };
@@ -53,6 +54,25 @@ export function originalOf(uri: string): string {
   return uri.replace(/p(\d+\.jpg)$/, 'o$1');
 }
 
+export const rotationMarker = (uri: string) => new File(`${uri}.rotate`);
+
+/** Completes a paired rotation whose two temporary files were fully written. */
+export function recoverPageRotation(uri: string): void {
+  const marker = rotationMarker(uri);
+  if (!marker.exists) return;
+  for (const target of [originalOf(uri), uri]) {
+    const file = new File(target);
+    const tmp = new File(`${target}.tmp`);
+    if (tmp.exists) {
+      // An interrupted copy from an older build can leave a partial destination beside the complete source.
+      publishPageReplacement(tmp, file);
+    } else if (!file.exists) {
+      throw new Error('missing rotation file');
+    }
+  }
+  marker.delete();
+}
+
 /** The untouched photo of the page at `uri` when one is stored, else the page itself. */
 export function heldPhoto(uri: string): string {
   const original = originalOf(uri);
@@ -61,6 +81,7 @@ export function heldPhoto(uri: string): string {
 
 /** Keeps the page at `uri` as its untouched original, once: an original already there stays. Returns true when it made the copy. */
 export async function keepOriginal(uri: string): Promise<boolean> {
+  recoverPageRotation(uri);
   const original = originalOf(uri);
   if (original === uri || new File(original).exists) return false;
   await copyNewPage(uri, original);
@@ -71,7 +92,15 @@ export async function keepOriginal(uri: string): Promise<boolean> {
 export async function copyNewPage(from: string, to: string): Promise<void> {
   const part = new File(`${to}.part`);
   await new File(from).copy(part, { overwrite: true });
-  await part.move(new File(to));
+  const destination = new File(to);
+  if (destination.exists) throw new Error('destination exists');
+  part.rename(destination.name);
+}
+
+export function publishPageReplacement(staged: File, destination: File): void {
+  // A failed rename leaves the complete .tmp for recovery if the old file is gone.
+  if (destination.exists) destination.delete();
+  staged.rename(destination.name);
 }
 
 /** Copies the page at `from` over the page at `to`, as a page write, so a crash mid-copy can't leave a broken page. */
@@ -79,7 +108,7 @@ export async function copyPage(from: string, to: string, beforeMove?: () => void
   const tmp = new File(`${to}.tmp`);
   await new File(from).copy(tmp, { overwrite: true });
   beforeMove?.();
-  await tmp.move(new File(to), { overwrite: true });
+  publishPageReplacement(tmp, new File(to));
 }
 
 /** Replaces the page at `uri` with `image` as a JPEG. Swapping in a finished file means a crash mid-write can't leave a broken page. */
@@ -90,7 +119,7 @@ export async function replacePage(uri: string, image: SkImage, beforeMove?: () =
   const tmp = new File(`${uri}.tmp`);
   await tmp.write(bytes);
   beforeMove?.();
-  await tmp.move(new File(uri), { overwrite: true });
+  publishPageReplacement(tmp, new File(uri));
 }
 
 /** The folder's page files, including finished replacements recovered after interruption. */
@@ -156,7 +185,7 @@ export async function renameScan(scan: Scan, value: string): Promise<string> {
 }
 
 function scanContents(dir: Directory) {
-  const entries = dir.list();
+  let entries = dir.list();
   const revisions = entries.flatMap(file => {
     const match = LAYOUT.exec(file.name);
     return match && file instanceof File ? [{ file, n: Number(match[1]) }] : [];
@@ -174,12 +203,26 @@ function scanContents(dir: Directory) {
   }
   const removed = new Set(layout.removed);
   removeDeletedPages(entries, removed);
-  const pages = pagesIn(entries, removed);
+  const pending = new Set<number>();
+  let recoveredRotation = false;
+  for (const entry of entries) {
+    const match = ROTATION.exec(entry.name);
+    if (!(entry instanceof File) || !match || removed.has(Number(match[2]))) continue;
+    try {
+      recoverPageRotation(new File(dir, match[1]).uri);
+      recoveredRotation = true;
+    } catch {
+      // Leave the marker and remaining replacements for another recovery attempt.
+      pending.add(Number(match[2]));
+    }
+  }
+  if (recoveredRotation) entries = dir.list();
+  const pages = pagesIn(entries, new Set([...removed, ...pending]));
   const ranks = new Map(layout.order.map((n, i) => [n, i]));
   const unranked = layout.order.length;
   // New captures append by their reserved file numbers, including after a partial save.
   pages.sort((a, b) => (ranks.get(a.n) ?? unranked) - (ranks.get(b.n) ?? unranked) || a.n - b.n);
-  return { entries, pages, removed, revisions };
+  return { entries, pages, removed, pending, revisions };
 }
 
 const makeScan = (dir: Directory, pages: { name: string }[]): Scan => ({
@@ -195,7 +238,8 @@ export type PageEdit = 'earlier' | 'later' | 'delete';
 /** Changes the visible order while keeping each surviving page at its existing URI. */
 export function editScanPage(id: string, uri: string, edit: PageEdit): Scan {
   const dir = scanFolder(id);
-  const { entries, pages, removed, revisions } = scanContents(dir);
+  const { entries, pages, removed, pending, revisions } = scanContents(dir);
+  if (pending.size) throw new Error('could not recover rotation');
   const index = pages.findIndex(page => new File(dir, page.name).uri === uri);
   if (index < 0) throw new Error('This page is no longer in the scan.');
   if (edit === 'delete') {
@@ -217,9 +261,10 @@ export function editScanPage(id: string, uri: string, edit: PageEdit): Scan {
   return makeScan(dir, pages);
 }
 
-function readHistoryFolder(dir: Directory): Scan | null {
+function readHistoryFolder(dir: Directory, onPendingRotation?: () => void): Scan | null {
   try {
-    const pages = scanContents(dir).pages;
+    const { pages, pending } = scanContents(dir);
+    if (pending.size) onPendingRotation?.();
     return pages.length ? makeScan(dir, pages) : null;
   } catch {
     return null;
@@ -229,7 +274,7 @@ function readHistoryFolder(dir: Directory): Scan | null {
 const HISTORY_BATCH_SIZE = 6;
 
 /** Reads history newest first, with a bounded number of folder reads per batch. */
-export function* listScanBatches(): Generator<Scan[], Scan[], void> {
+export function* listScanBatches(onPendingRotation?: () => void): Generator<Scan[], Scan[], void> {
   const dir = root();
   if (!dir.exists) return [];
   const folders = dir.list()
@@ -241,16 +286,16 @@ export function* listScanBatches(): Generator<Scan[], Scan[], void> {
       yield batch;
       batch = [];
     }
-    const scan = readHistoryFolder(folder);
+    const scan = readHistoryFolder(folder, onPendingRotation);
     if (scan) batch.push(scan);
   }
   return batch;
 }
 
 /** All kept scans, newest first. */
-export function listScans(): Scan[] {
+export function listScans(onPendingRotation?: () => void): Scan[] {
   const scans: Scan[] = [];
-  const batches = listScanBatches();
+  const batches = listScanBatches(onPendingRotation);
   for (let batch = batches.next(); ; batch = batches.next()) {
     scans.push(...batch.value);
     if (batch.done) return scans;
@@ -275,8 +320,8 @@ export function nextScanId(): string {
 }
 
 export function nextPageNumber(id: string): number {
-  const { pages, removed } = scanContents(scanFolder(id));
-  return Math.max(0, ...removed, ...pages.map(p => p.n)) + 1;
+  const { pages, removed, pending } = scanContents(scanFolder(id));
+  return Math.max(0, ...removed, ...pending, ...pages.map(p => p.n)) + 1;
 }
 
 /** Removes a scan and its pages from app storage. Files already saved elsewhere stay. Errors reach the caller. */

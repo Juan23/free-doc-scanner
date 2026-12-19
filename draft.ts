@@ -27,7 +27,7 @@ async function storeDraft(draft: Draft): Promise<void> {
   const revision = draft.revision + 1;
   const part = new File(dir, `${revision}.part`);
   await part.write(JSON.stringify({ ...draft, revision }));
-  await part.move(new File(dir, `${revision}.json`));
+  part.rename(`${revision}.json`);
   draft.revision = revision;
   pruneDraft(draft);
 }
@@ -120,7 +120,7 @@ export function draftQueue(draft: Draft, changed: () => void) {
           const part = `${page.output}.part`;
           if (photo) await photo.crop(page.corners, part);
           else await cropPage(page.shot, page.corners, part);
-          await new File(part).move(new File(page.output));
+          new File(part).rename(new File(page.output).name);
         } catch {
           failed.add(page);
         } finally {

@@ -2,7 +2,7 @@ import { AlphaType, ColorType, FilterMode, ImageFormat, MipmapMode, Skia, TileMo
 import { File } from 'expo-file-system';
 
 import { pageFilter } from './clean';
-import { originalOf, readPage } from './scans';
+import { decodePage, originalOf, publishPageReplacement, readPage, recoverPageRotation, rotationMarker } from './scans';
 
 // Text is looked for on a copy this long, where body text is still 5-10 px high.
 const SMALL_LONG_SIDE = 1000;
@@ -478,9 +478,10 @@ export function turnedImage(image: SkImage, turns: number): SkImage {
   return turned;
 }
 
-async function encodeTurned(uri: string, turns: number): Promise<Uint8Array> {
+async function encodeTurned(uri: string, turns: number, source?: Uint8Array): Promise<Uint8Array> {
+  if (source && !turns) return source;
   let turned: SkImage;
-  const image = await readPage(uri);
+  const image = source ? decodePage(source) : await readPage(uri);
   try {
     turned = turnedImage(image, turns);
   } finally {
@@ -496,44 +497,92 @@ async function encodeTurned(uri: string, turns: number): Promise<Uint8Array> {
   }
 }
 
-async function moveTmpOver(path: string): Promise<void> {
+function publishRotationFile(path: string): void {
   const tmp = new File(`${path}.tmp`);
-  if (tmp.exists) await tmp.move(new File(path), { overwrite: true });
+  if (tmp.exists) publishPageReplacement(tmp, new File(path));
 }
 
-/**
- * Turns the stored page JPEG at `uri` clockwise by `quarterTurns` × 90°, replacing it and its
- * untouched original alike so a later filter change keeps the turn.
- */
-export async function rotatePage(uri: string, quarterTurns: number): Promise<void> {
-  const turns = ((quarterTurns % 4) + 4) % 4;
-  if (!turns) return;
+type RotationSources = { page: Uint8Array; original?: Uint8Array };
+export type RotationSession = {
+  last?: { key: string; turns: number; sources: RotationSources };
+};
+
+function rotationKey(uri: string, original: string | undefined): string | undefined {
+  try {
+    const keys = (original ? [uri, original] : [uri]).map(path => {
+      const { exists, modificationTime, size } = new File(path).info();
+      return exists && modificationTime != null && size != null ? [path, modificationTime, size] : null;
+    });
+    if (keys.every(key => key !== null)) return JSON.stringify(keys);
+  } catch {}
+}
+
+async function readRotationSources(uri: string, originalUri?: string): Promise<RotationSources> {
+  const page = await new File(uri).bytes();
+  const original = originalUri ? await new File(originalUri).bytes() : undefined;
+  const identical = original && original.length === page.length && page.every((byte, i) => byte === original[i]);
+  return { page, original: identical ? page : original };
+}
+
+/** Finishes a pending turn or turns the stored page and its original together. */
+export async function rotatePage(uri: string, quarterTurns: number, session?: RotationSession): Promise<void> {
+  const step = ((quarterTurns % 4) + 4) % 4;
+  if (!step) return;
+  const last = session?.last;
+  if (session) delete session.last;
+  if (rotationMarker(uri).exists) {
+    recoverPageRotation(uri);
+    return;
+  }
   const original = originalOf(uri);
   const hasOriginal = original !== uri && new File(original).exists;
+  if (!session) {
+    await writeRotation(uri, original, hasOriginal, step);
+    return;
+  }
+
+  const originalUri = hasOriginal ? original : undefined;
+  const key = rotationKey(uri, originalUri);
+  const previous = key !== undefined && last?.key === key ? last : undefined;
+  const sources = previous?.sources ?? await readRotationSources(uri, originalUri);
+  const turns = ((previous?.turns ?? 0) + step) % 4;
+  await writeRotation(uri, original, hasOriginal, turns, sources);
+  const savedKey = rotationKey(uri, originalUri);
+  if (savedKey !== undefined) session.last = { key: savedKey, turns, sources };
+}
+
+async function writeRotation(uri: string, original: string, hasOriginal: boolean, turns: number, sources?: RotationSources) {
   const originalTmp = hasOriginal ? new File(`${original}.tmp`) : null;
   const pageTmp = new File(`${uri}.tmp`);
-  let moving = false;
+  const marker = originalTmp && rotationMarker(uri);
   try {
     let originalBytes: Uint8Array | null = null;
     if (originalTmp) {
-      originalBytes = await encodeTurned(original, turns);
+      originalBytes = await encodeTurned(original, turns, sources?.original);
       await originalTmp.write(originalBytes);
     }
-    const pageBytes = originalBytes && pageFilter(uri)?.kind === 'original' ? originalBytes : await encodeTurned(uri, turns);
+    const pageBytes = originalBytes && (sources ? sources.page === sources.original : pageFilter(uri)?.kind === 'original')
+      ? originalBytes
+      : await encodeTurned(uri, turns, sources?.page);
     await pageTmp.write(pageBytes);
 
-    // Move only after both .tmp files are written, so a read or encode error leaves the pair as it was.
-    moving = true;
-    if (originalTmp) await originalTmp.move(new File(original), { overwrite: true });
-    await pageTmp.move(new File(uri), { overwrite: true });
+    // Publish only after both .tmp files are written, so a read or encode error leaves the pair as it was.
+    marker?.create();
+    if (originalTmp) publishPageReplacement(originalTmp, new File(original));
+    publishPageReplacement(pageTmp, new File(uri));
+    marker?.delete();
   } catch (e) {
-    // Once the original has changed, retry the moves: a half-turned pair can't be undone.
-    if (moving && hasOriginal && !(new File(original).exists && new File(`${original}.tmp`).exists)) {
-      try {
-        await moveTmpOver(uri);
-        await moveTmpOver(original);
-        return;
-      } catch {}
+    if (marker?.exists) {
+      // Once the original has changed, retry publication: a half-turned pair can't be undone.
+      if (!(new File(original).exists && new File(`${original}.tmp`).exists)) {
+        try {
+          publishRotationFile(uri);
+          publishRotationFile(original);
+          marker.delete();
+          return;
+        } catch {}
+      }
+      throw e;
     }
     // Keep a .tmp whose target is already gone so listing puts the complete replacement back.
     for (const target of hasOriginal ? [original, uri] : [uri]) {

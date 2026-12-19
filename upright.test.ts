@@ -5,8 +5,10 @@
 import { ImageFormat, Skia, TileMode } from '@shopify/react-native-skia';
 import { File } from 'expo-file-system';
 
+import { cleanPages } from './clean';
 import { cropPage } from './crop';
-import { readUpright, rotatePage } from './upright';
+import { heldPhoto, listScans } from './scans';
+import { readUpright, rotatePage, type RotationSession } from './upright';
 
 // Real Skia (CanvasKit) does the pixel work; only the files are in memory.
 const { existsSync, readFileSync } = jest.requireActual('fs');
@@ -17,13 +19,25 @@ jest.mock('@shopify/react-native-skia', () =>
 );
 
 jest.mock('expo-file-system', () => {
+  const times = new WeakMap<Uint8Array, number>();
+  let nextTime = 0;
   class File {
     uri: string;
-    constructor(uri: string) {
-      this.uri = uri;
+    constructor(parent: string | { uri: string }, name?: string) {
+      const uri = typeof parent === 'string' ? parent : parent.uri;
+      this.uri = name === undefined ? uri : `${uri}/${name}`;
+    }
+    get name() {
+      return this.uri.split('/').pop()!;
     }
     get exists() {
       return mockFiles.has(this.uri);
+    }
+    info() {
+      const bytes = mockFiles.get(this.uri);
+      if (!bytes) return { exists: false };
+      if (!times.has(bytes)) times.set(bytes, ++nextTime);
+      return { exists: true, size: bytes.length, modificationTime: times.get(bytes) };
     }
     async bytes() {
       const b = mockFiles.get(this.uri);
@@ -38,6 +52,13 @@ jest.mock('expo-file-system', () => {
     async write(b: Uint8Array) {
       mockFiles.set(this.uri, b);
     }
+    create() {
+      if (this.exists) throw new Error('file already exists');
+      this.writeSync('');
+    }
+    writeSync(text: string) {
+      mockFiles.set(this.uri, Uint8Array.from(text, c => c.charCodeAt(0)));
+    }
     delete() {
       mockFiles.delete(this.uri);
     }
@@ -47,8 +68,39 @@ jest.mock('expo-file-system', () => {
       mockFiles.delete(this.uri);
       this.uri = dest.uri;
     }
+    async copy(dest: File) {
+      mockFiles.set(dest.uri, mockFiles.get(this.uri)!);
+    }
+    rename(name: string) {
+      const to = this.uri.replace(/[^/]+$/, name);
+      if (mockFiles.has(to)) throw new Error('destination exists');
+      mockFiles.set(to, mockFiles.get(this.uri)!);
+      mockFiles.delete(this.uri);
+      this.uri = to;
+    }
   }
-  return { File };
+  class Directory {
+    uri: string;
+    constructor(...parts: (string | { uri: string })[]) {
+      this.uri = parts.map(part => typeof part === 'string' ? part : part.uri).join('/');
+    }
+    get name() {
+      return this.uri.split('/').pop()!;
+    }
+    get exists() {
+      return [...mockFiles.keys()].some(uri => uri.startsWith(`${this.uri}/`));
+    }
+    list() {
+      const children = new Set([...mockFiles.keys()]
+        .filter(uri => uri.startsWith(`${this.uri}/`))
+        .map(uri => uri.slice(this.uri.length + 1).split('/')[0]));
+      return [...children].map(name => {
+        const uri = `${this.uri}/${name}`;
+        return mockFiles.has(uri) ? new File(uri) : new Directory(uri);
+      });
+    }
+  }
+  return { File, Directory, Paths: { document: 'file:///doc' } };
 });
 
 beforeEach(() => mockFiles.clear());
@@ -435,7 +487,10 @@ function marked(): Uint8Array {
 
 const isRed = (bytes: Uint8Array, x: number, y: number) => {
   const image = decode(bytes);
-  const [r, g, b] = image.readPixels(x, y, { width: 1, height: 1, colorType: 4, alphaType: 3 }) as Uint8Array;
+  const pixels = image.readPixels(x, y, { width: 1, height: 1, colorType: 4, alphaType: 3 }) as Uint8Array | null;
+  image.dispose();
+  if (!pixels) return false;
+  const [r, g, b] = pixels;
   return r > 200 && g < 60 && b < 60;
 };
 
@@ -490,7 +545,55 @@ it('turns the untouched original along with the page, keeping at most one decode
   expect(isRed(mockFiles.get(ORIGINAL)!, 180, 20)).toBe(true);
 }, 30000);
 
-it('decodes only once when rotating a page whose filter is Original, leaving page and original byte-identical', async () => {
+it.each([false, true])('uses the starting JPEGs for every turn and restores their bytes (paired: %s)', async (paired) => {
+  const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
+  const page = marked();
+  const original = paired ? landscape() : undefined;
+  const sources = original ? [[PAGE, page], [ORIGINAL, original]] as const : [[PAGE, page]] as const;
+  for (const [uri, bytes] of sources) mockFiles.set(uri, bytes);
+  await rotatePage(PAGE, 3);
+  const singleTurn = sources.map(([uri]) => mockFiles.get(uri));
+  for (const [uri, bytes] of sources) mockFiles.set(uri, bytes);
+
+  const session = {};
+  for (let tap = 1; tap <= 3; tap++) {
+    await rotatePage(PAGE, 1, session);
+    const [x, y] = [[180, 20], [280, 180], [20, 280]][tap - 1];
+    expect(isRed(mockFiles.get(PAGE)!, x, y)).toBe(true);
+  }
+  expect(sources.map(([uri], index) => Buffer.from(mockFiles.get(uri)!).equals(Buffer.from(singleTurn[index]!))))
+    .toEqual(sources.map(() => true));
+  await rotatePage(PAGE, 1, session);
+  for (const [uri, bytes] of sources) {
+    expect(Buffer.from(mockFiles.get(uri)!).equals(Buffer.from(bytes))).toBe(true);
+  }
+});
+
+it('keeps the saved angle when filtering and rotates the newly filtered JPEG on the next tap', async () => {
+  const original = 'file:///doc/scans/1/o1.jpg';
+  const start = marked();
+  mockFiles.set(PAGE, start);
+  mockFiles.set(original, start);
+
+  const session = {};
+  await rotatePage(PAGE, 1, session);
+  const turnedOriginal = mockFiles.get(original)!;
+  expect(await cleanPages([PAGE], { kind: 'gray', strength: 1 })).toBe(0);
+  const filtered = mockFiles.get(PAGE)!;
+  const image = decode(filtered);
+  expect([image.width(), image.height()]).toEqual([200, 300]);
+  image.dispose();
+
+  await rotatePage(PAGE, 1);
+  const expected = mockFiles.get(PAGE)!;
+  mockFiles.set(PAGE, filtered);
+  mockFiles.set(original, turnedOriginal);
+  await rotatePage(PAGE, 1, session);
+  expect(Buffer.from(mockFiles.get(PAGE)!).equals(Buffer.from(expected))).toBe(true);
+  expect(isRed(mockFiles.get(original)!, 280, 180)).toBe(true);
+});
+
+it.each([undefined, {}])('decodes only once when rotating identical JPEGs with the Original filter (session: %j)', async (session) => {
   const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
   const FILTER = 'file:///doc/scans/1/f1.json';
   const bytes = marked();
@@ -500,7 +603,7 @@ it('decodes only once when rotating a page whose filter is Original, leaving pag
   const decoded = jest.spyOn(Skia.Image, 'MakeImageFromEncoded');
 
   try {
-    await rotatePage(PAGE, 1);
+    await rotatePage(PAGE, 1, session);
 
     expect(decoded).toHaveBeenCalledTimes(1);
   } finally {
@@ -534,34 +637,85 @@ it.each([
   expect(new Map(mockFiles)).toEqual(files);
 });
 
-it('keeps the untouched original when moving the rotated page fails', async () => {
+it('lists the turned pair after interruption between moves and keeps its turn when filtering', async () => {
+  const original = 'file:///doc/scans/1/o1.jpg';
+  mockFiles.set(original, marked());
+  await rotatePage(original, 1);
+  const turned = mockFiles.get(original)!;
+  mockFiles.set(PAGE, marked());
+  mockFiles.set(`${PAGE}.tmp`, turned);
+  new File(`${PAGE}.rotate`).create();
+
+  for (let listing = 0; listing < 2; listing++) {
+    const [scan] = listScans();
+    expect(scan.pages).toEqual([PAGE]);
+    expect(heldPhoto(scan.pages[0])).toBe(original);
+    expect([PAGE, heldPhoto(scan.pages[0])].map(uri => isRed(mockFiles.get(uri)!, 180, 20)))
+      .toEqual([true, true]);
+  }
+  expect(await cleanPages([PAGE], { kind: 'clean', strength: 1 })).toBe(0);
+  expect(isRed(mockFiles.get(PAGE)!, 180, 20)).toBe(true);
+  expect(mockFiles.get(original)).toEqual(turned);
+});
+
+it.each([
+  ['rotation retry', (session: RotationSession) => rotatePage(PAGE, 1, session)],
+  ['filter', async () => expect(await cleanPages([PAGE], { kind: 'original', strength: 1 })).toBe(0)],
+] as const)('rejects a persistent publication error and recovers via %s', async (edit, retry) => {
   const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
   mockFiles.set(PAGE, marked());
   mockFiles.set(ORIGINAL, marked());
-  const move = File.prototype.move;
-  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest, options) {
-    if (dest.uri === PAGE) throw new Error('disk full');
-    return move.call(this, dest, options);
+  const session: RotationSession = {};
+  const remove = File.prototype.delete;
+  const spy = jest.spyOn(File.prototype, 'delete').mockImplementation(function (this: File) {
+    if (this.uri === PAGE) throw new Error('disk full');
+    remove.call(this);
   });
   try {
-    await expect(rotatePage(PAGE, 1)).rejects.toThrow('disk full');
+    await expect(rotatePage(PAGE, 1, session)).rejects.toThrow('disk full');
   } finally {
     spy.mockRestore();
   }
   expect(mockFiles.has(ORIGINAL)).toBe(true);
-  expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
+  await retry(session);
+  expect([PAGE, ORIGINAL].map(uri => isRed(mockFiles.get(uri)!, 180, 20))).toEqual([true, true]);
+  expect(mockFiles.has(`${PAGE}.rotate`)).toBe(false);
+  expect(mockFiles.has(`${PAGE}.tmp`)).toBe(false);
+  expect(mockFiles.has(`${ORIGINAL}.tmp`)).toBe(false);
+  if (edit === 'rotation retry') {
+    await rotatePage(PAGE, 1, session);
+    expect([PAGE, ORIGINAL].map(uri => isRed(mockFiles.get(uri)!, 280, 180))).toEqual([true, true]);
+  }
 });
 
-it('keeps a complete .tmp when moving the rotated page fails after deleting the destination', async () => {
+it('lists a complete rotated JPEG after publication is interrupted', async () => {
   mockFiles.set(PAGE, marked());
-  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest) {
-    if (dest.uri === PAGE) {
-      mockFiles.delete(dest.uri);
-      throw new Error('move failed');
-    }
+  const move = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest) {
+    mockFiles.set(dest.uri, mockFiles.get(this.uri)!.slice(0, 3));
+    throw new Error('copy interrupted');
+  });
+  const rename = jest.spyOn(File.prototype, 'rename').mockImplementation(() => {
+    throw new Error('rename failed');
   });
   try {
-    await expect(rotatePage(PAGE, 1)).rejects.toThrow('move failed');
+    await expect(rotatePage(PAGE, 1)).rejects.toThrow();
+  } finally {
+    move.mockRestore();
+    rename.mockRestore();
+  }
+
+  expect(listScans()[0].pages).toEqual([PAGE]);
+  expect(mockFiles.get(PAGE)!.length).toBeGreaterThan(3);
+  expect(isRed(mockFiles.get(PAGE)!, 180, 20)).toBe(true);
+});
+
+it('keeps a complete .tmp when renaming the rotated page fails after deleting the destination', async () => {
+  mockFiles.set(PAGE, marked());
+  const spy = jest.spyOn(File.prototype, 'rename').mockImplementation(() => {
+    throw new Error('rename failed');
+  });
+  try {
+    await expect(rotatePage(PAGE, 1)).rejects.toThrow('rename failed');
   } finally {
     spy.mockRestore();
   }
@@ -571,29 +725,38 @@ it('keeps a complete .tmp when moving the rotated page fails after deleting the 
   expect(isRed(surviving!, 180, 20)).toBe(true);
 });
 
-// A move that deletes its target and then fails would leave the page and original at different angles.
+// A failed publication can leave the page and original at different angles.
 it.each([
-  ['the original fails after deleting its target', 'o1.jpg', true],
-  ['the page fails after the original moved', 'p1.jpg', false],
-])('finishes the turn on both files when moving %s once', async (_, failing, deletesTarget) => {
+  ['renaming the original fails after deleting its target', 'o1.jpg', true],
+  ['deleting the page fails after the original is published', 'p1.jpg', false],
+])('finishes the turn on both files when %s once', async (_, failing, failsRename) => {
   const ORIGINAL = 'file:///doc/scans/1/o1.jpg';
   mockFiles.set(PAGE, marked());
   mockFiles.set(ORIGINAL, marked());
-  const move = File.prototype.move;
+  const rename = File.prototype.rename;
+  const remove = File.prototype.delete;
   let failed = false;
-  const spy = jest.spyOn(File.prototype, 'move').mockImplementation(async function (this: File, dest, options) {
-    if (!failed && dest.uri.endsWith(failing)) {
+  const renameSpy = jest.spyOn(File.prototype, 'rename').mockImplementation(function (this: File, name) {
+    if (!failed && failsRename && name === failing) {
       failed = true;
-      if (deletesTarget) mockFiles.delete(dest.uri);
-      throw new Error('move failed');
+      throw new Error('rename failed');
     }
-    return move.call(this, dest, options);
+    rename.call(this, name);
+  });
+  const deleteSpy = jest.spyOn(File.prototype, 'delete').mockImplementation(function (this: File) {
+    if (!failed && !failsRename && this.name === failing) {
+      failed = true;
+      throw new Error('delete failed');
+    }
+    remove.call(this);
   });
   try {
     await rotatePage(PAGE, 1);
   } finally {
-    spy.mockRestore();
+    renameSpy.mockRestore();
+    deleteSpy.mockRestore();
   }
+  expect(failed).toBe(true);
   expect([...mockFiles.keys()].sort()).toEqual([ORIGINAL, PAGE]);
   for (const file of [mockFiles.get(PAGE)!, mockFiles.get(ORIGINAL)!]) {
     expect([decode(file).width(), decode(file).height()]).toEqual([200, 300]);

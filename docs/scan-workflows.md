@@ -16,7 +16,7 @@ On 2026-11-04, Apple's VisionKit scanner opened in Auto and provided a toggle to
 
 `expo-camera` is patched (`patches/`, applied by `patch-package` on install) to drop its fake emulator photo from Android `takePicture`, so the emulator's `-camera-back imagefile:` picture is taken. It builds expo-camera from source, since its prebuilt binaries would leave the patched code out. A version bump needs the patch regenerated with `npx patch-package expo-camera`.
 
-`capture-draft/` holds accepted photos, corners and completed crops. Each new manifest is published before obsolete files are removed. At launch, Scan and Add pages, an unreadable manifest offers Retry, Discard and Cancel. Only an explicit discard may replace an unreadable draft. A saved draft keeps its original target and filter. Resume opens the camera for further shots or retakes. Finish scan saves accepted pages without asking for camera access. If a crop fails, the prompt returns with the affected page numbers so Resume can lead to a retake. Once publication starts, Resume returns directly to the save retry. A deleted target allows only Discard.
+`capture-draft/` holds accepted photos, corners and completed crops. Crops and draft manifests are written to a temporary file and renamed in the same folder. A stopped write leaves the crop pending or keeps the previous manifest readable. Each new manifest is published before obsolete files are removed. At launch, Scan and Add pages, an unreadable manifest offers Retry, Discard and Cancel. Only an explicit discard may replace an unreadable draft. A saved draft keeps its original target and filter. Resume opens the camera for further shots or retakes. Finish scan saves accepted pages without asking for camera access. If a crop fails, the prompt returns with the affected page numbers so Resume can lead to a retake. Once publication starts, Resume returns directly to the save retry. A deleted target allows only Discard.
 
 Finish scan attempts every page and reports failed page numbers. A retry uses the same page numbers. Discard keeps published pages. Discarding from the camera returns to the refreshed Add pages target, or to Scans for a new capture or a missing target. Finish scan reads the saved folder once and updates history in memory.
 
@@ -24,13 +24,19 @@ Finish scan attempts every page and reports failed page numbers. A retry uses th
 
 `Root` handles the Delete scan confirmation and owns the picked page URIs. Long-pressing a page enters Select mode with that page picked or adds it to the current picks. In Select mode Cancel clears the selection, All picks every page, and Save or filter stays disabled until a page is picked. The sheet offers Save as PDF, Save as JPEG, Filter these pages and Cancel. Its Cancel closes the sheet and keeps the picks.
 
-The page editor is a full-screen modal. Pages and Done close it. Before is available when a separate untouched original exists. `heldPhoto` in `scans.ts` falls back to the stored page. Rotate turns both the saved page and its original. The saved page's image URI uses `?v=<n>` after edits to reload it and refresh Android's Fresco cache.
+The page editor is a full-screen modal. Pages and Done close it once the current edit finishes. Before is available when a separate untouched original exists. `heldPhoto` in `scans.ts` falls back to the stored page. The saved page's image URI uses `?v=<n>` after edits to reload it and refresh Android's Fresco cache.
+
+Rotate saves both the page and its original at the new angle after every tap. For consecutive turns the editor keeps the starting JPEG bytes for one page and its original. Each tap uses those bytes at the accumulated angle. Four taps restore them exactly. Closing the editor, changing pages or applying a filter ends the sequence.
 
 ## Scan files
 
 `scans.ts` keeps each scan in the app's document folder in a directory named by creation time in milliseconds. It holds `p1.jpg`, `p2.jpg` and so on, with untouched originals in `o1.jpg`, `o2.jpg` and so on. These originals are straightened and upright, before filtering. An older scan gets an original on its first filter change. A renamed scan has `name.json`. An unrenamed scan uses the date and time from the directory name. Page numbers determine the order until a move or deletion records the order and removed pages in `pages-<n>.json`.
 
-The first copy of a page or original uses a `.part` file. Listing discards leftover `.part` files, which may be incomplete. Replacements use a `.tmp` file. Listing recovers it if the move lost the old file and discards it if the old file is still present.
+The first copy of a page or original uses a `.part` file. Listing discards leftover `.part` files, which may be incomplete. Replacements use a `.tmp` file. Listing recovers it if the old file is gone and discards it if the old file is still present. Both paths publish with a rename in the same folder. The Android `expo-file-system` patch makes local file renames fail if the filesystem cannot rename the file. A copy fallback could leave an incomplete JPEG under the final name.
+
+When a page has an original, rotation finishes both `.tmp` files before creating `pN.jpg.rotate`. Retrying Rotate with that marker finishes the pending turn and starts a new sequence on the following tap. Applying a filter also finishes the pending turn before reading the original.
+
+Listing completes both replacements before removing the marker. If recovery fails, the page stays out of history and its number stays reserved. History shows one warning and still loads the other pages and scans. The next listing retries recovery, including when the app reopens. Deleted pages stay deleted.
 
 ## Export and progress
 
