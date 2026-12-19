@@ -1,0 +1,64 @@
+diff --git a/node_modules/expo-file-system/android/src/main/java/expo/modules/filesystem/FileSystemPath.kt b/node_modules/expo-file-system/android/src/main/java/expo/modules/filesystem/FileSystemPath.kt
+index a14a28b..bf4adba 100644
+--- a/node_modules/expo-file-system/android/src/main/java/expo/modules/filesystem/FileSystemPath.kt
++++ b/node_modules/expo-file-system/android/src/main/java/expo/modules/filesystem/FileSystemPath.kt
+@@ -249,10 +249,42 @@ abstract class FileSystemPath(var uri: Uri) : SharedObject() {
+     uri = finalUri
+   }
+
++  // The picker grants a tree URI. Children can have opaque IDs, so use their display names.
++  private fun renamePickedFile(newName: String): Uri {
++    val resolver = appContext?.reactContext?.contentResolver ?: throw Exceptions.ReactContextLost()
++    val children = DocumentsContract.buildChildDocumentsUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
++    val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
++    val names = mutableSetOf<String>()
++    val id = DocumentsContract.getDocumentId(uri)
++    var found = false
++    resolver.query(children, columns, null, null, null)?.use { cursor ->
++      if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || cursor.extras.containsKey(DocumentsContract.EXTRA_ERROR)) {
++        throw UnableToMoveException("Incomplete folder listing")
++      }
++      while (cursor.moveToNext()) {
++        if (cursor.getString(0) == id) found = true
++        names.add(cursor.getString(1).lowercase())
++      }
++    }
++    if (!found) throw UnableToMoveException("File not found in the picked folder")
++    val extension = newName.lastIndexOf('.').takeIf { it > 0 } ?: newName.length
++    var name = newName
++    var number = 2
++    while (name.lowercase() in names) {
++      name = newName.take(extension) + " (" + number++ + ")" + newName.substring(extension)
++    }
++    return DocumentsContract.renameDocument(resolver, uri, name)
++      ?: throw UnableToMoveException("The folder provider could not rename the file")
++  }
++
+   fun rename(newName: String) {
+     validateType()
+     validatePermission(FilePermissionService.Permission.WRITE)
+     validateFileSystemChildName(newName)
++    if (this is FileSystemFile && file is SAFDocumentFile) {
++      uri = renamePickedFile(newName)
++      return
++    }
+     val parent = javaFile.parentFile
+       ?: throw UnableToCreateException("parent directory does not exist")
+     // Use canonical paths only for containment checks, so symlinks and aliases cannot escape the parent.
+diff --git a/node_modules/expo-file-system/expo-module.config.json b/node_modules/expo-file-system/expo-module.config.json
+index 0d7f626..61c6eb9 100644
+--- a/node_modules/expo-file-system/expo-module.config.json
++++ b/node_modules/expo-file-system/expo-module.config.json
+@@ -8,11 +8,6 @@
+     "modules": [
+       "expo.modules.filesystem.FileSystemModule",
+       "expo.modules.filesystem.legacy.FileSystemLegacyModule"
+-    ],
+-    "publication": {
+-      "groupId": "host.exp.exponent",
+-      "artifactId": "expo.modules.filesystem",
+-      "repository": "local-maven-repo"
+-    }
++    ]
+   }
+ }

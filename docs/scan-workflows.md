@@ -36,6 +36,10 @@ The first copy of a page or original uses a `.part` file. Listing discards lefto
 
 `pagesToSave` in `save.ts` keeps the picked pages in saved scan order or returns all pages when none are picked. Exports from the sheet and one-page editor wait for the modal to dismiss, using `onDismiss` on iOS. PDF opens the folder picker first. Cancellation returns before PDF creation. Both formats derive filenames from the saved scan name. JPEG suffixes use each page's position in the full saved order.
 
+The copy in the picked folder starts as `Incomplete PDF.part`. Once both handles close, the app renames it to the scan name with a `.pdf` extension. It adds a number when the name is taken. A failed rename prompts the user to choose another folder. Cleanup tries to remove only this export's temporary file. A process exit can leave a partial file under its temporary name.
+
+The Android `expo-file-system` patch enables rename for files in the picked directory. It checks display names through the Storage Access Framework because document IDs can be opaque. The patch disables the prebuilt library so the app uses the changed source. After upgrading the SDK, regenerate the patch with `npx patch-package expo-file-system`, rebuild Android and check interruption and retry with an existing document.
+
 `save.ts` writes the PDF a page at a time to a cache file and copies it to the selected folder. The writer uses pdf-lib to read each JPEG header. It centres the image on A4 in portrait or landscape and preserves its shape. A page over twice as tall as wide uses A4 width and its own aspect ratio to preserve receipt text size. The writer rounds the 250 dpi width at the chosen PDF size. When the image width exceeds that width by more than 5%, it scales down with Skia without mipmaps and encodes at JPEG quality 90. Other pages use their saved JPEG bytes.
 
 On 2026-11-24 the 250 dpi path reduced six DocUNet scans to 67–83% of their saved size and a full 12 MP photo to 51%. Small Latin and Chinese print remained as sharp as before. At 200 dpi it still read, and at 150 dpi the Chinese strokes softened.
