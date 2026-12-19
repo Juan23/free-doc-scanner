@@ -6,7 +6,7 @@ A lightweight, free document scanner for iOS and Android. Scan a document and sa
 
 - Frame the page and tap the shutter when ready. The camera shows when it is opening, capturing or finding corners. Drag a corner to see a magnified view of the edge. Choose Next page or Finish scan. While the previous page is being prepared the shutter is disabled. If saving fails, tap Finish scan to retry.
 - Pinch or double-tap a page to zoom. Drag to pan, then zoom out to fit before swiping between pages. Tap **Before** to inspect the original at the same zoom, then **After** to see the edit. You can also hold the page for a quick look at the original.
-- Camera access is requested when you scan. If access is denied, choose **Retry** or **Open Settings**. A draft keeps its original scan when you resume.
+- Camera access is requested when you scan. If access is denied, choose **Retry** or **Open Settings**. On the resume prompt, tap **Finish scan** to save accepted pages without camera access. Tap **Resume** to take or retake photos. The draft keeps its original scan.
 - Sound starts off. Tap the speaker icon in the camera to hear the shutter and a short confirmation after each successful export. Opening a scan from history starts silent.
 - A new one-page scan opens with **Save JPEG** and **Save PDF**. Tap **Pages** to return to the grid. In a multi-page scan, **Done** closes the editor.
 - Open **More** and tap **Rename** to change the name used in history and exports. Save an empty name to restore the date and time.

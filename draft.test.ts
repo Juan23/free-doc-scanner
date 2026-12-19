@@ -2,7 +2,7 @@ import { acceptPage, newDraft, readDraft, draftQueue, finishDraft } from './draf
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter } from './clean';
 import { editScanPage, keepOriginal, listScans } from './scans';
-import { Paths } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, reads: 0 };
 const DIR = '<dir>';
@@ -108,6 +108,30 @@ it('accepts durably before processing and resumes the accepted corners after cac
   expect(readDraft()).toBeNull();
   expect(newDraft().filter).toEqual({ kind: 'gray', strength: 1.5 });
 });
+it('blocks a new scan while a draft manifest cannot be read and recovers it on retry', async () => {
+  const draft = newDraft();
+  const first = await acceptPage(draft, 'camera', corners);
+  const manifest = 'file:///doc/capture-draft/1.json';
+  const previous = mockFs.nodes.get(manifest)!;
+  const second = await acceptPage(draft, 'camera', corners);
+  mockFs.nodes.set(manifest, previous);
+  const before = [...mockFs.nodes];
+  const textSync = File.prototype.textSync;
+  const read = jest.spyOn(File.prototype, 'textSync').mockImplementation(function (this: File) {
+    if (this.name === '2.json') throw new Error('read failed');
+    return textSync.call(this);
+  });
+  try {
+    expect(() => readDraft()).toThrow('Could not read saved draft');
+    expect(() => newDraft()).toThrow('Could not read saved draft');
+    expect([...mockFs.nodes]).toEqual(before);
+  } finally {
+    read.mockRestore();
+  }
+  expect(readDraft()?.pages).toEqual([first, second]);
+  expect(() => newDraft()).toThrow();
+});
+
 it('resumes a draft after iOS moves the app container in an update', async () => {
   const draft = newDraft();
   await acceptPage(draft, 'camera', corners);
