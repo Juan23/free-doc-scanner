@@ -4,7 +4,7 @@
 
 ## Photos and labels
 
-The quality set contains 12 existing SmartDoc 2015 Challenge 1 photographs from the local `smartdoc-framed` set. It includes real blur, local washout, faint print and illustrations. Each photo shows a document filling much of the frame. The harness uses the supplied frames and stores only their IDs. [Dataset reference](../AGENTS.md)
+The quality set contains 12 existing SmartDoc 2015 Challenge 1 photographs from the local `smartdoc-framed` set. It includes real blur, local washout, faint print and illustrations. Each photo shows a document filling much of the frame. The harness uses the supplied frames and stores only their IDs. [Dataset reference](datasets.md#local-test-photos)
 
 One visual pass assigned labels before the comparative run. The paired frames show the same printed page. Compare the indicated regions at native pixel size, using the sharper frame to confirm which features were present. `Blur` means visible smearing or softening of strokes. Some smearing is directional, but there is no motion telemetry to distinguish all motion blur from missed focus. `Glare` is a visible local veil that removes detail in a printed illustration. It is labeled visually and does not require the camera to clip a colour channel. `Detail` means content visible in the comparison photo is hard to distinguish. Labels can overlap.
 
