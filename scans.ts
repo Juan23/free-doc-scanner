@@ -35,12 +35,12 @@ function removeDeletedPages(entries: (File | Directory)[], removed: Set<number>)
   }
 }
 
-/** The page's image. Throws when the file is not a readable image. */
+/** Throws if the file cannot be read as an image. */
 export async function readPage(uri: string): Promise<SkImage> {
   return decodePage(await new File(uri).bytes());
 }
 
-/** The image encoded in `bytes`. Throws when they are not a readable image. */
+/** Throws if the bytes cannot be decoded as an image. */
 export function decodePage(bytes: Uint8Array): SkImage {
   const data = Skia.Data.fromBytes(bytes);
   const image = Skia.Image.MakeImageFromEncoded(data);
@@ -79,7 +79,7 @@ export function heldPhoto(uri: string): string {
   return original !== uri && new File(original).exists ? original : uri;
 }
 
-/** Keeps the page at `uri` as its untouched original, once: an original already there stays. Returns true when it made the copy. */
+/** Creates the untouched original only if absent. Returns true if it creates the copy. */
 export async function keepOriginal(uri: string): Promise<boolean> {
   recoverPageRotation(uri);
   const original = originalOf(uri);
@@ -132,7 +132,6 @@ function pagesIn(entries: (File | Directory)[], removed: Set<number>): { n: numb
     const match = PAGE_FILES.exec(name);
     if (match && removed.has(Number(match[1] ?? match[2]))) continue;
     if (PART.test(name)) {
-      // A first copy can be incomplete, so it is never recovered.
       removeFile(f);
       continue;
     }
@@ -146,7 +145,7 @@ function pagesIn(entries: (File | Directory)[], removed: Set<number>): { n: numb
           f.rename(target);
           name = target;
         } else {
-          // With its file still there, the write was cut short, so the replacement goes.
+          // When the target exists, keep it and discard the staged replacement.
           f.delete();
         }
       } catch {}

@@ -4,7 +4,7 @@
 /// <reference types="jest" />
 import { pageAspect, type Point, type Quad } from './crop';
 
-/* eslint-disable @typescript-eslint/no-require-imports */
+/* eslint-disable @typescript-eslint/no-require-imports -- Jest reads local benchmark files with Node. */
 const fs = require('fs') as { readFileSync: (p: string, enc: string) => string };
 const path = require('path') as { join: (...parts: string[]) => string };
 /* eslint-enable @typescript-eslint/no-require-imports */
@@ -18,7 +18,6 @@ jest.mock('expo-file-system', () => ({}));
 const SMARTDOC_SAMPLE_DIR = process.env.SMARTDOC;
 const GT_DIR = path.join(SMARTDOC_SAMPLE_DIR ?? '', 'input_sample_groundtruth', 'background00_gt');
 const VIDEOS = ['datasheet001', 'letter001', 'magazine001'];
-// SmartDoc's frames are 1920 x 1080 and its pages A4.
 const FRAME_WIDTH = 1920;
 const FRAME_HEIGHT = 1080;
 const A4_ASPECT = 210 / 297;

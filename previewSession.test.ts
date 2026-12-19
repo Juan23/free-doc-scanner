@@ -1,7 +1,6 @@
 import { previewSession, type PreviewRun } from './previewSession';
 
-// A run that records what it was asked, and finishes when the test says so.
-function fakeRun() {
+function controllablePreviewRun() {
   let resolveFinish!: () => void;
   const run = {
     previews: [] as number[],
@@ -24,14 +23,14 @@ function fakeRun() {
 const filter = (strength: number) => ({ kind: 'clean' as const, strength });
 
 function setup() {
-  const runs: ReturnType<typeof fakeRun>[] = [];
+  const runs: ReturnType<typeof controllablePreviewRun>[] = [];
   const events = { cleared: 0, finishing: [] as boolean[] };
   const session = previewSession({
     clear: () => void events.cleared++,
     finishing: (on) => void events.finishing.push(on),
   });
   const start = (): PreviewRun => {
-    const run = fakeRun();
+    const run = controllablePreviewRun();
     runs.push(run);
     return run;
   };
@@ -67,7 +66,6 @@ it('stops the catching-up preview when hidden mid-store, still stores, and does 
 
   expect(runs[0].stopped).toBe(true);
   expect(applied).toEqual([1]);
-  // Not waiting for the page: the subject change clears it as usual.
   expect(events.cleared).toBe(clearedBefore + 1);
 });
 

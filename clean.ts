@@ -50,7 +50,7 @@ export function setDefaultFilter(filter: Filter): void {
   filterFile().writeSync(JSON.stringify(filter));
 }
 
-// The shader keeps 1 to 3 px strokes that drawImageRectOptions skips when shrinking 1600 to 4032 px photos to 500 px.
+// The shader preserves 1–3 px strokes that drawImageRectOptions loses when shrinking 1600–4032 px photos to 500 px.
 export function shrunkCopy(
   image: SkImage,
   outW: number,
@@ -81,7 +81,7 @@ const sameFilter = (a: Filter | null, b: Filter) =>
 
 const ANALYSIS_CACHE_SIZE = 3;
 type AnalysisEntry = { prepared: PreparedClean; refs: number };
-// Ordered oldest to newest; entries are reference-counted so eviction does not dispose one in use.
+// Reference counts keep evicted analysis alive while a draw uses it.
 const analysisCache = new Map<string, AnalysisEntry>();
 
 function analysisKey(uri: string): string | null {
@@ -142,14 +142,13 @@ function withPrepared<T>(key: string | null, photo: SkImage, draw: (prepared: Pr
 
 const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0));
 
-// A page's last filter is stored beside it, such as f3.json for p3.jpg.
 const filterRecord = (uri: string) => {
   const record = uri.replace(/p(\d+)\.jpg$/, 'f$1.json');
   if (record === uri) throw new Error('not a stored page');
   return new File(record);
 };
 
-/** The filter the page at `uri` was last given, or null when none is recorded. */
+/** Returns null when the filter record is missing or unreadable. */
 export function pageFilter(uri: string): Filter | null {
   try {
     const f = filterRecord(uri);
@@ -382,7 +381,7 @@ async function cleanPage(uri: string, filter: Filter, invalidateRecord: () => vo
   }
 }
 
-/** Applies the filter from each untouched photo and returns the count of failures. A failed page may still have been written. */
+/** Filters from each untouched photo and returns the failure count. A failed page may still have been written. */
 export async function cleanPages(
   pageUris: string[],
   filter: Filter = NORMAL,

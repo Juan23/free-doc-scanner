@@ -169,8 +169,7 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
   try {
     dir = await Directory.pickDirectoryAsync();
   } catch (e) {
-    // Both platforms reject on cancel. Android release builds minify the exception class the
-    // error code is derived from, so match the message ("…cancelled by the user") as well.
+    // Match the message too because Android release builds can minify the exception name used for the cancellation code.
     const { code, message } = e as { code?: string; message?: string };
     if (/cancel/i.test(`${code} ${message}`)) return 'cancelled';
     throw e;

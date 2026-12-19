@@ -390,7 +390,7 @@ function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, 
   expect(right).toBeGreaterThanOrEqual(89);
 }, 60000);
 
-// The owner accepted this receipt at 2.11%: the finder keeps a desk margin around its torn edge (#164).
+// The torn edge keeps a desk margin, so this receipt allows 2.2% (#164).
 const trainingLimitPct = { 'cord-test-01.jpg': 2.2 };
 
 (training ? it : it.skip)('finds the page within 2% of the diagonal in every training photo', () => {

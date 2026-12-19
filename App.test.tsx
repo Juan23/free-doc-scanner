@@ -1004,9 +1004,11 @@ it('shows a detail-sized strength preview in the same position as the original a
   const page = () => label('Page 1 of 1');
   const touch = { identifier: 0, locationX: 160, locationY: 300 };
   // The second contact starts within the double-tap window, but ends outside it.
-  for (const timestamp of [0, 464]) {
+  const secondPressStartsAt = 464;
+  const pressDurationMs = 117;
+  for (const timestamp of [0, secondPressStartsAt]) {
     await act(async () => page().props.onTouchStart({ nativeEvent: { timestamp, touches: [touch] } }));
-    await act(async () => page().props.onTouchEnd({ nativeEvent: { timestamp: timestamp + 117, touches: [] } }));
+    await act(async () => page().props.onTouchEnd({ nativeEvent: { timestamp: timestamp + pressDurationMs, touches: [] } }));
   }
   const transform = () => page().queryAll(node => !!node.props.style?.transform)[0].props.style.transform;
   const inspected = transform();

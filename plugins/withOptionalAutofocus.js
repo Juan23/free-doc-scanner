@@ -1,7 +1,6 @@
 const { withAndroidManifest } = require('expo/config-plugins');
 
-// Declaring the camera permission makes Google Play require a camera with autofocus unless the
-// manifest says otherwise. Fixed-focus cameras can still scan.
+// Override Google Play’s implied autofocus requirement so fixed-focus devices can install the app.
 module.exports = (config) =>
   withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;

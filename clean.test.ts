@@ -156,10 +156,14 @@ it('writes Clean in place and keeps the untouched photo', async () => {
     'file:///doc/scans/1/p1.jpg',
   ]);
   const page = mockFiles.get('file:///doc/scans/1/p1.jpg')!;
-  expect(luma(page, 30, 400)).toBeGreaterThan(245); // lit paper
-  expect(luma(page, 570, 400)).toBeGreaterThan(245); // paper in shadow
-  expect(luma(page, 80, 208)).toBeLessThan(50); // ink in the light
-  expect(luma(page, 520, 208)).toBeLessThan(50); // ink in the shadow
+  const litPaper = luma(page, 30, 400);
+  const shadedPaper = luma(page, 570, 400);
+  const litInk = luma(page, 80, 208);
+  const shadedInk = luma(page, 520, 208);
+  expect(litPaper).toBeGreaterThan(245);
+  expect(shadedPaper).toBeGreaterThan(245);
+  expect(litInk).toBeLessThan(50);
+  expect(shadedInk).toBeLessThan(50);
 }, 30000);
 
 it('stores the page again on raster when the app backgrounds during the write', async () => {
@@ -392,8 +396,7 @@ function decode(bytes: Uint8Array): SkImage {
   }
 }
 
-// The mean difference per colour channel, 0-255.
-function meanDifference(a: SkImage, b: SkImage): number {
+function meanRgbByteDifference(a: SkImage, b: SkImage): number {
   const pa = readPixels(a);
   const pb = readPixels(b);
   let sum = 0;
@@ -537,7 +540,7 @@ it('filters an older page with no original and no record, and records it', async
 }, 30000);
 
 it('Original on an older page records Original and leaves the page as it is', async () => {
-  // The older page as stored: its clean-up is already in it.
+  // The legacy page starts without an untouched copy.
   const older = photographedPage();
   mockFiles.set(PAGE1, older);
   await cleanPages([PAGE1], { kind: 'clean', strength: 1 });
@@ -564,8 +567,8 @@ it('stops previewing when cancelled, makes no further image and writes no file',
   const files = new Map(mockFiles);
   let calls = 0;
 
-  // Asked before decoding, then once after each yield: true on the third means one image was made.
-  const previews = await filterPreviews(PAGE1, 150, () => ++calls >= 3);
+  const cancelAfterFirstThumbnail = () => ++calls >= 3;
+  const previews = await filterPreviews(PAGE1, 150, cancelAfterFirstThumbnail);
 
   expect(previews).toBeNull();
   expect(calls).toBe(3);
@@ -596,7 +599,7 @@ it('previews Original, Clean and Grayscale Normal from the untouched photo, writ
         : prepared.draw(source, filter.strength, filter.kind === 'gray', { gpu: false });
       const direct = shrunkCopy(filtered, 150, 200);
       try {
-        expect(meanDifference(previews[filter.kind], direct)).toBeLessThan(0.5);
+        expect(meanRgbByteDifference(previews[filter.kind], direct)).toBeLessThan(0.5);
       } finally {
         direct.dispose();
         if (filtered !== source) filtered.dispose();
@@ -739,7 +742,7 @@ describe('the strength slider\'s live preview', () => {
     try {
       expect(shown.length).toBe(1);
       expect(shown[0].width()).toBe(300);
-      expect(meanDifference(shown[0], onScreen)).toBeLessThan(0.05);
+      expect(meanRgbByteDifference(shown[0], onScreen)).toBeLessThan(0.05);
       expect(mockFiles).toEqual(files);
     } finally {
       live.stop();
@@ -808,7 +811,7 @@ describe('the strength slider\'s live preview', () => {
     const direct = prepared.draw(source, 1.2, false, { gpu: false });
     try {
       expect(shown.length).toBe(1);
-      expect(meanDifference(shown[0], direct)).toBeLessThan(0.05);
+      expect(meanRgbByteDifference(shown[0], direct)).toBeLessThan(0.05);
       expect(live.isStopped()).toBe(true);
     } finally {
       prepared.dispose();
@@ -846,7 +849,7 @@ describe('the strength slider\'s live preview', () => {
     const direct = prepared.draw(source, 2, true, { gpu: false });
     try {
       expect(shown.length).toBe(1);
-      expect(meanDifference(shown[0], direct)).toBeLessThan(0.05);
+      expect(meanRgbByteDifference(shown[0], direct)).toBeLessThan(0.05);
     } finally {
       prepared.dispose();
       for (const image of [source, direct, ...shown]) image.dispose();

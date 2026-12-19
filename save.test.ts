@@ -196,7 +196,6 @@ jest.mock('expo-file-system', () => {
 jest.mock('pdf-lib', () => ({
   JpegEmbedder: { for: async () => ({ width: 1, height: 1, bitsPerComponent: 8, colorSpace: 'DeviceRGB' }) },
 }));
-// A 1 px page is never shrunk, so the Skia side of writePdf never runs here.
 jest.mock('@shopify/react-native-skia', () => ({}));
 jest.mock('./clean', () => ({}));
 jest.mock('expo-media-library', () => ({

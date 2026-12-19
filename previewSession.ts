@@ -1,11 +1,10 @@
 import type { Filter } from './clean';
 
-/** What the session needs of a strengthPreview run. */
 export type PreviewRun = {
   preview(filter: Filter): void;
   warm(filter: Filter): void;
   stop(): void;
-  /** True once stopped, by `stop` or by a failed pass. */
+  /** True after explicit stop, finish, or a failed pass. */
   isStopped(): boolean;
   finish(filter: Filter): Promise<void>;
 };
@@ -63,7 +62,7 @@ export function previewSession(events: { clear: () => void; finishing: (on: bool
       noWarm = true;
       hide();
     },
-    // Only the first lift stores while catching up; `apply` returns false when turned away or failed.
+    // A false result from apply means the save was declined or failed.
     async store(filter: Filter, apply: (filter: Filter) => unknown, options?: { keep: Keep }) {
       if (storing) return;
       storing = true;

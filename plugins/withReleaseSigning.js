@@ -16,7 +16,6 @@ module.exports = (config) =>
   withAppBuildGradle(config, (cfg) => {
     let src = cfg.modResults.contents;
     if (src.includes(MARK)) return cfg;
-    // Add release signingConfig after the debug one, then pick it for release when the key is configured.
     src = src.replace(/(signingConfigs \{\s*debug \{[^}]*\})/, `$1${SIGNING}`);
     src = src.replace(
       /(buildTypes \{[^]*?release \{[^]*?)signingConfig signingConfigs\.debug/,
