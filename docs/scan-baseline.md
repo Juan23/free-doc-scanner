@@ -6,7 +6,7 @@ This procedure measures normal one-, five- and ten-page scans before tuning. Phy
 
 1. Use one iPhone and one representative Android phone. Use a locally installed release build from the same source revision on both. Record the run date, build number or version code, source revision, build type, phone model, OS version, display refresh mode, power mode and profiler or recording settings. Keep debug runs in their own groups.
 2. Use a fixed stack of ten ordinary pages on a plain desk, with all four corners visible and the page filling most of the frame. Include a text page, a receipt or form with pale print, and a page with a colour picture. Record the page order, lighting, framing and torch setting. Use page 1 for the one-page run and pages 1–5 for the five-page run. Keep the same stack and conditions for both phones and later builds.
-3. Grant camera and Photos/Gallery permissions before measured runs. Use the same local PDF folder each time. Keep scans, exports, recordings, traces and raw notes in local storage with sync off. Use the local dataset folders described in `AGENTS.md`. Exclude `payroll-register.jpg` and keep all photos and datasets out of Git.
+3. Grant camera and Photos/Gallery permissions before measured runs. Use the same local PDF folder each time. Keep scans, exports, recordings, traces and raw notes in local storage with sync off. Use the [local test photos](datasets.md#local-test-photos). Exclude `payroll-register.jpg` and keep all photos and datasets out of Git.
 4. Do one practice scan per phone. Then attempt ten runs per page count per phone. Alternate the order of the page counts between rounds. Start each run by closing the app process, reopening to Scans and waiting for it to settle. Resolve any leftover draft before starting a new attempt. This makes each first camera open process-cold. Record interruptions, errors and retakes against the original attempt. Keep their counts even when a duration is unavailable. Ten observations give a p95 equal to the largest value for once-per-run metrics. Use the same sample plan for comparisons and collect more runs if finer tail resolution is needed.
 
 ## Time the scan and edit
@@ -48,9 +48,7 @@ Use a separate pass on each phone with the same fixed stack. Before capture, mar
 
 ## Page detection reference
 
-When a side of the first candidate lacks edge support, the finder first tries brightness alone. It accepts that outline if all four sides have strong edges and the first candidate is at most 15% larger. Otherwise it tries colour contrast alone, requiring support on all four sides. If that fails, it keeps the first candidate.
-
-When a crease splits a handheld receipt, the edge detector can enclose only part of the page. The finder prefers a neutral paper outline with four supported edges if its area exceeds the edge result by more than 15%. See the [Drive test set](datasets.md) for the two receipt checks.
+See [page detection and perspective](crop.md#find-the-corners) for the finder and [the Drive test set](datasets.md#drive-test-set) for the two receipt checks.
 
 The earlier colour contrast change was measured separately. On SmartDoc framed, 89 of 95 photos met the 2% limit, up from 88. The pale letter retained its footer and margins. Its maximum corner error dropped from 4.09% to 0.78%. The remaining misses included five crops with extra desk and one full frame. The desktop median finder time held at 8 ms. On the 18-photo DocUNet and receipt set, no corner moved by more than 0.12 pixels. Two archived Android camera inputs returned the same corners as before.
 

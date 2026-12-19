@@ -2,6 +2,18 @@
 
 **Keep the current reader.** The prototype recovered one more flatbed scan and no additional phone photos. Both readers made zero wrong turns under the existing benchmark labels and kept every additional upright control. That gain is too narrow to justify relaxing a script safeguard in the app.
 
+## Reader
+
+`cropPage` calls `readUpright` before trimming or JPEG encoding, regardless of the filter. The reader leaves the page as supplied when unsure. Manual Rotate uses `rotatePage` to turn both the stored page and its original by quarter turns.
+
+The reader checks whether stroke shape and baseline punctuation agree about the top of the text. Strong baseline stops can also settle the direction when stroke shape is inconclusive, as on some Chinese, Cyrillic and capital-letter pages. That path requires at least three standard deviations, at most half as much evidence the other way, and passes the stroke lean, bottom weight and script mark checks.
+
+The script checks guard against marks such as Hebrew yod that resemble punctuation after a turn. A space on each side counts as a direction cue only when the larger gap is at least three times the other. The script gate vetoes a turn when it counts at least four marks and their count reaches two thirds of the baseline stops. A stop between closely spaced letters in a form or receipt supports a stroke reading. The punctuation-only path treats it as a possible script mark. Very large stroke lean and heavy letter bottoms can also veto a turn.
+
+The whole-page copy is at most 1000 px long. When it is inconclusive, the reader tries the middle half of the width and height at a scale of up to 2000 px. It skips the closer look when the whole page is at full size or script marks alone vetoed a turn. A weak central turn hint can lead to four quadrant readings. At least one sure quadrant must support the hint, and sure upright or conflicting results veto the turn.
+
+The [acceptance gates](../AGENTS.md#test-photos-and-acceptance-gates) give the floors and wrong-turn constraint. Use the [DocUNet commands](#reproduce-the-current-docunet-scores) below.
+
 ## Method
 
 The checkout was `120f237` (Expo SDK 58). Jest and CanvasKit ran on an arm64 Mac. Each real photograph went through the app's page finder and crop. The orientation reader saw the straightened pixels before JPEG encoding. DocUNet flatbed scans went directly to the same reader. Each page was read as supplied and after one, two and three clockwise quarter turns.
