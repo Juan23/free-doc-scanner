@@ -4,7 +4,7 @@ import { cleanPages, defaultFilter } from './clean';
 import { editScanPage, keepOriginal, listScans } from './scans';
 import { File, Paths } from 'expo-file-system';
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
-const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRenameTo: '', reads: 0 };
+const mockFs = { nodes: new Map<string, string>(), failDelete: false, failRenameTo: '', reads: 0 };
 const DIR = '<dir>';
 
 jest.mock('@shopify/react-native-skia', () => ({}));
@@ -58,7 +58,12 @@ jest.mock('expo-file-system', () => {
     }
     async move(dest: File, options?: { overwrite?: boolean }) {
       await tick();
-      if (++mockFs.moves === mockFs.failMoveAt) throw new Error('move failed');
+      if (dest.name === mockFs.failRenameTo) {
+        // Android can fall back to a copy after a failed rename and stop mid-file.
+        mockFs.failRenameTo = '';
+        mockFs.nodes.set(dest.uri, mockFs.nodes.get(this.uri)!.slice(0, 3));
+        throw new Error('copy interrupted');
+      }
       if (dest.exists && !options?.overwrite) throw new Error('destination exists');
       mockFs.nodes.set(dest.uri, mockFs.nodes.get(this.uri)!);
       mockFs.nodes.delete(this.uri);
@@ -91,7 +96,7 @@ jest.mock('expo-file-system', () => {
 
 const corners: Quad = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 30 }, { x: 0, y: 30 }];
 beforeEach(() => {
-  mockFs.nodes.clear(); mockFs.failMoveAt = 0; mockFs.moves = 0; mockFs.failRenameTo = '';
+  mockFs.nodes.clear(); mockFs.failRenameTo = '';
   jest.mocked(defaultFilter).mockReturnValue({ kind: 'clean', strength: 1 });
   jest.mocked(cleanPages).mockReset().mockImplementation(async ([page]) => { await keepOriginal(page); return 0; });
   jest.mocked(cropPage).mockReset().mockImplementation(async (shot, _corners, out) => { mockFs.nodes.set(out, 'crop-' + mockFs.nodes.get(shot)); });
@@ -158,11 +163,26 @@ it('resumes a draft after iOS moves the app container in an update', async () =>
 });
 it('keeps the previous manifest when acceptance is interrupted', async () => {
   const draft = newDraft();
-  mockFs.failMoveAt = mockFs.moves + 1;
+  mockFs.failRenameTo = '1.json';
   await expect(acceptPage(draft, 'camera', corners)).rejects.toThrow();
   expect(readDraft()).toBeNull();
   expect(draft.pages).toEqual([]);
 });
+
+it('reprocesses an interrupted draft crop on restart before publishing the scan', async () => {
+  const draft = newDraft();
+  const page = await acceptPage(draft, 'camera', corners);
+  mockFs.failRenameTo = new File(page.output).name;
+  const initial = draftQueue(draft, () => {});
+  await initial.start();
+  expect(initial.failed()).toEqual([1]);
+
+  const resumed = readDraft()!;
+  await draftQueue(resumed, () => {}).start();
+  const scan = await finishDraft(resumed, () => {});
+  expect(mockFs.nodes.get(scan.pages[0])).toBe('crop-photo');
+});
+
 it('serializes crops and retries a failed page without repeating successful work', async () => {
   const draft = newDraft();
   await acceptPage(draft, 'camera', corners);
@@ -215,6 +235,19 @@ it('replaces a bad middle page without changing its neighbors and prunes the old
   await draftQueue(draft, () => {}).start();
   const scan = await finishDraft(draft, () => {});
   expect(scan.pages.map(page => mockFs.nodes.get(page))).toEqual(['crop-first', 'crop-replacement', 'crop-last']);
+});
+
+it('can reopen the accepted pages if publishing the save manifest is interrupted', async () => {
+  const draft = newDraft();
+  const page = await acceptPage(draft, 'camera', corners);
+  await draftQueue(draft, () => {}).start();
+  mockFs.failRenameTo = '2.json';
+  await expect(finishDraft(draft, () => {})).rejects.toThrow();
+
+  const resumed = readDraft()!;
+  expect(resumed.pages).toEqual([page]);
+  const scan = await finishDraft(resumed, () => {});
+  expect(mockFs.nodes.get(scan.pages[0])).toBe('crop-photo');
 });
 
 it('resumes a new scan after publishing its first page was interrupted', async () => {
