@@ -654,7 +654,7 @@ it('keeps JPEG progress until a library error and allows a fresh export', async 
     expect(hasText('Saving JPEG 1 of 1')).toBe(false);
     await act(async () => jest.advanceTimersByTime(1000));
     expect(hasText('Saving JPEG 1 of 1')).toBe(true);
-    expect(hasText('JPEGs saved to Photos')).toBe(false);
+    expect(hasText('Saved 1 JPEG to Photos')).toBe(false);
     await act(async () => writeFailed(new Error('disk full')));
     expect(hasText('Saving JPEG 1 of 1')).toBe(false);
     expect(Alert.alert).toHaveBeenCalledWith('Could not save', 'disk full');
@@ -662,7 +662,7 @@ it('keeps JPEG progress until a library error and allows a fresh export', async 
     expect(label('Save JPEG').props.disabled).toBe(false);
     jest.mocked(saveJpegs).mockResolvedValueOnce('saved');
     await pressText('Save JPEG');
-    expect(hasText('JPEGs saved to Photos')).toBe(true);
+    expect(hasText('Saved 1 JPEG to Photos')).toBe(true);
     expect(mockNotification.mock.calls).toEqual([['error'], ['success']]);
   } finally {
     jest.useRealTimers();
@@ -1170,6 +1170,25 @@ it('reports a slow single-page filter inside the editor', async () => {
     expect(hasText('Processing page 1 of 1')).toBe(false);
   } finally {
     jest.useRealTimers();
+  }
+});
+
+it('confirms how many selected JPEGs reached Gallery on Android', async () => {
+  const os = jest.replaceProperty(Platform, 'OS', 'android');
+  try {
+    jest.mocked(listScans).mockReturnValue([{ ...scan, pages: ['p1.jpg', 'p2.jpg', 'p3.jpg'] }]);
+    jest.mocked(saveJpegs).mockResolvedValue('saved');
+    await act(async () => root.render(<App />));
+    await press(label('Scan, 3 pages'));
+    await pressText('Select');
+    await press(label('Page 1'));
+    await press(label('Page 3'));
+    await press(label('Save or filter'));
+    expect(hasText('2 images to Gallery')).toBe(true);
+    await pressText('Save as JPEG');
+    expect(hasText('Saved 2 JPEGs to Gallery')).toBe(true);
+  } finally {
+    os.restore();
   }
 });
 
