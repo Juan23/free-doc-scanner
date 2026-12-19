@@ -154,6 +154,15 @@ function exportStem(name: string): string {
   return name.trim().replace(/[<>:"/\\|?*%#]|\p{Cc}/gu, '-').replace(/[. ]+$/, '') || 'Scan';
 }
 
+function availableExportName(dir: Directory, stem: string, extension: string): string {
+  let name = stem + extension;
+  // SAF resolves collisions using provider display names, which need not match URI paths.
+  for (let n = 2; Platform.OS !== 'android' && (new File(dir, name).exists || new Directory(dir, name).exists); n++) {
+    name = `${stem} (${n})${extension}`;
+  }
+  return name;
+}
+
 /** Asks the user for a folder and writes the pages there as `<name>.pdf`, never overwriting. */
 export async function savePdf(pages: string[], name: string, report?: ExportProgress): Promise<'saved' | 'cancelled'> {
   let dir: Directory;
@@ -185,16 +194,7 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
     handle = undefined;
 
     report?.('Writing file…');
-    let fileName = `${stem}.pdf`;
-    // Android's SAF provider renames a taken name itself; iOS would fail on a file or delete a folder.
-    for (
-      let n = 2;
-      Platform.OS !== 'android' && (new File(dir, fileName).exists || new Directory(dir, fileName).exists);
-      n++
-    ) {
-      fileName = `${stem} (${n}).pdf`;
-    }
-    const out = dir.createFile(fileName, 'application/pdf');
+    const out = dir.createFile(availableExportName(dir, 'Incomplete PDF', '.part'), 'application/octet-stream');
     let src: FileHandle | undefined;
     let dst: FileHandle | undefined;
     try {
@@ -209,6 +209,12 @@ export async function savePdf(pages: string[], name: string, report?: ExportProg
       src = undefined;
       dst.close();
       dst = undefined;
+      const fileName = availableExportName(dir, stem, '.pdf');
+      try {
+        out.rename(fileName);
+      } catch {
+        throw new Error('Could not finish saving the PDF in this folder. Choose a different folder and try again.');
+      }
     } catch (e) {
       try {
         src?.close();
