@@ -64,6 +64,7 @@ const CAPTURE_INSET = 8;
 const THUMB_START = 22;
 const CAPTURE_THUMB_WIDTH = 44;
 
+const jpegDestination = () => Platform.OS === 'android' ? 'Gallery' : 'Photos';
 const pagesLabel = (n: number) => `${n} ${n === 1 ? 'page' : 'pages'}`;
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -369,7 +370,7 @@ function Root() {
       }
       const result = await saveJpegs(pages, scan.name, progress.report, scan.pages);
       if (result === 'saved') {
-        confirmExport('JPEGs saved to Photos');
+        confirmExport(`Saved ${pages.length} ${pages.length === 1 ? 'JPEG' : 'JPEGs'} to ${jpegDestination()}`);
       } else if (result === 'denied') {
         askForSettings('Photo access needed', 'Allow photo access in Settings to save JPEGs.');
       } else {
@@ -580,7 +581,7 @@ function Home(props: {
       {props.scans.length > 0 && (
         <View style={styles.privacy}>
           <LockIcon />
-          <Text style={styles.privacyText}>On this phone only</Text>
+          <Text style={styles.privacyText}>Stored on this phone</Text>
         </View>
       )}
     </View>
@@ -1266,7 +1267,7 @@ function Detail(props: {
             <SheetRow
               icon="jpeg"
               title="Save as JPEG"
-              subtitle={`${pickedPages.length} ${pickedPages.length === 1 ? 'image' : 'images'} to Photos`}
+              subtitle={`${pickedPages.length} ${pickedPages.length === 1 ? 'image' : 'images'} to ${jpegDestination()}`}
               busy={busy}
               onPress={() => saveFromModal('jpeg', 'sheet')}
             />

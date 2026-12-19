@@ -19,6 +19,7 @@ const mockFs = {
   failRead: false,
   failWrite: false,
   failDestWrite: false,
+  failCopySource: null as string | null,
   failDelete: false,
   safUri: null as string | null,
 };
@@ -36,6 +37,7 @@ function resetFs() {
   mockFs.failRead = false;
   mockFs.failWrite = false;
   mockFs.failDestWrite = false;
+  mockFs.failCopySource = null;
   mockFs.failDelete = false;
   mockFs.safUri = null;
 }
@@ -108,8 +110,9 @@ jest.mock('expo-file-system', () => {
     }
     async copy(dest: File) {
       await mockTick();
-      mockFs.written.set(dest.uri, mockFs.written.get(this.uri)!);
       mockFs.existing.add(dest.uri);
+      if (this.uri === mockFs.failCopySource) throw new Error('disk full');
+      mockFs.written.set(dest.uri, mockFs.written.get(this.uri)!);
       mockFs.finished.add(dest.uri);
     }
     delete() {
@@ -399,11 +402,12 @@ it('on Android puts all pages in one album, in order, after the copies finished'
   });
   const save = saveJpegs(['file:///p1.jpg', 'file:///p2.jpg'], 'Scan X', report);
   await writing;
-  expect(mockFs.deleted).toEqual([]);
+  const stagedDuringFirstSave = [...mockFs.existing];
   releaseWrite();
   expect(await save).toBe('saved');
+  expect(stagedDuringFirstSave).toEqual(['file:///cache/DocumentScanner/Scan X p1.jpg']);
   expect(report.mock.calls).toEqual([
-    ['Preparing JPEG 1 of 2'], ['Preparing JPEG 2 of 2'], ['Saving JPEG 1 of 2'], ['Saving JPEG 2 of 2'],
+    ['Preparing JPEG 1 of 2'], ['Saving JPEG 1 of 2'], ['Preparing JPEG 2 of 2'], ['Saving JPEG 2 of 2'],
   ]);
   expect(Album.create).toHaveBeenNthCalledWith(1, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan%20X%20p1.jpg']);
   expect(Album.create).toHaveBeenNthCalledWith(2, 'Free Doc Scanner', ['file:///cache/DocumentScanner/Scan%20X%20p2.jpg']);
@@ -447,9 +451,29 @@ it.each(['ios','android'] as const)('on %s offers only unconfirmed JPEGs for ret
   ((os === 'android' ? Album.create : Asset.create) as jest.Mock).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'));
   const report = jest.fn();
   expect(await saveJpegs(pages, 'Scan X', report)).toEqual({ remaining: ['file:///p2.jpg'], checkGallery: [] });
-  expect(report.mock.calls.slice(-2)).toEqual([['Saving JPEG 1 of 2'], ['Saving JPEG 2 of 2']]);
+  expect(report.mock.calls).toEqual([
+    ['Preparing JPEG 1 of 2'], ['Saving JPEG 1 of 2'], ['Preparing JPEG 2 of 2'], ['Saving JPEG 2 of 2'],
+  ]);
   expect([...mockFs.existing]).toEqual(pages);
   expect(pages.map(uri => mockFs.written.get(uri))).toEqual([new Uint8Array([1]), new Uint8Array([2])]);
+});
+
+it('offers only unpublished JPEGs for retry when the second cache copy fails', async () => {
+  const pages = ['file:///p1.jpg', 'file:///p2.jpg', 'file:///p3.jpg'];
+  pages.forEach((uri, i) => mockFs.written.set(uri, new Uint8Array([i + 1])));
+  mockFs.failCopySource = pages[1];
+  (requestPermissionsAsync as jest.Mock).mockResolvedValue({ granted: true });
+  (Asset.create as jest.Mock).mockResolvedValue(undefined);
+
+  await expect(saveJpegs(pages, 'Scan X')).resolves.toEqual({
+    remaining: [pages[1], pages[2]], checkGallery: [],
+  });
+  expect((Asset.create as jest.Mock).mock.calls).toEqual([['file:///cache/DocumentScanner/Scan X p1.jpg']]);
+  expect(mockFs.deleted).toEqual([
+    'file:///cache/DocumentScanner/Scan X p1.jpg',
+    'file:///cache/DocumentScanner/Scan X p2.jpg',
+  ]);
+  expect([...mockFs.existing]).toEqual([]);
 });
 
 it('clearScannerCache deletes the DocumentScanner and Camera folders and never throws', () => {

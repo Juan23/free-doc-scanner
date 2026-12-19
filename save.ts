@@ -241,42 +241,37 @@ export async function saveJpegs(pages: string[], name: string, report?: ExportPr
   dir.create({ idempotent: true });
   const stem = exportStem(name);
   const positions = new Map(scanOrder.map((page, i) => [page, i + 1]));
-  const temps = pages.map(page => new File(dir, `${stem} p${positions.get(page)}.jpg`));
-  try {
-    for (const [i, tmp] of temps.entries()) {
-      report?.(`Preparing JPEG ${i + 1} of ${temps.length}`);
+  const checkGallery: string[] = [];
+  for (const [i, page] of pages.entries()) {
+    const tmp = new File(dir, `${stem} p${positions.get(page)}.jpg`);
+    try {
+      report?.(`Preparing JPEG ${i + 1} of ${pages.length}`);
       if (tmp.exists) tmp.delete();
-      await new File(pages[i]).copy(tmp);
-    }
-    const checkGallery: string[] = [];
-    // One acknowledgement per page lets a retry skip the JPEGs already saved.
-    for (const [i, tmp] of temps.entries()) {
-      report?.(`Saving JPEG ${i + 1} of ${temps.length}`);
-      try {
-        if (Platform.OS === 'android') {
-          // Android's MimeTypeMap rejects raw punctuation when reading the extension from the URL.
-          const filename = encodeURIComponent(tmp.name).replace(/[!'~*]/g, c => '%' + c.charCodeAt(0).toString(16));
+      await new File(page).copy(tmp);
+      report?.(`Saving JPEG ${i + 1} of ${pages.length}`);
+      if (Platform.OS === 'android') {
+        // Android's MimeTypeMap rejects raw punctuation when reading the extension from the URL.
+        const filename = encodeURIComponent(tmp.name).replace(/[!'~*]/g, c => '%' + c.charCodeAt(0).toString(16));
+        try {
           await Album.create(ALBUM, [tmp.uri.slice(0, tmp.uri.lastIndexOf('/') + 1) + filename]);
-        } else await Asset.create(tmp.uri); // iOS albums would require full library access.
-      } catch (error) {
-        // SDK 58 looks up the album after publishing the file on both Android storage paths.
-        if (Platform.OS === 'android' &&
-          /newly created album was not found in the MediaStore|Could not find album with relativePath/i.test(String(error))) {
+        } catch (error) {
+          // SDK 58 looks up the album after publishing the file on both Android storage paths.
+          if (!/newly created album was not found in the MediaStore|Could not find album with relativePath/i.test(String(error))) {
+            throw error;
+          }
           checkGallery.push(tmp.name);
-          continue;
         }
-        if (!i) throw error;
-        return { remaining: pages.slice(i), checkGallery };
-      }
-    }
-    if (checkGallery.length) return { remaining: [], checkGallery };
-  } finally {
-    for (const tmp of temps) {
+      } else await Asset.create(tmp.uri); // iOS albums would require full library access.
+    } catch (error) {
+      if (!i) throw error;
+      return { remaining: pages.slice(i), checkGallery };
+    } finally {
       try {
         if (tmp.exists) tmp.delete();
       } catch {}
     }
   }
+  if (checkGallery.length) return { remaining: [], checkGallery };
   return 'saved';
 }
 
