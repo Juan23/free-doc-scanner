@@ -1,19 +1,21 @@
 import type { SkImage } from '@shopify/react-native-skia';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Image, Modal, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { FlatList, Modal, PixelRatio, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { filterPreviews, sharedFilter, type Filter } from './clean';
 import { pickOnLongPress } from './save';
-import { MAX_SCAN_NAME_LENGTH } from './scans';
+import { MAX_SCAN_NAME_LENGTH, scanTitle } from './scans';
 import { disposeNextFrame } from './liveImages';
 import { useStrengthPreview } from './useStrengthPreview';
 import { inspectionDensity } from './InspectionPage';
 import { THUMB_W } from './FilterStrip';
 import { PageEditor, type PageEditorOperations } from './PageEditor';
 import { PANEL_PREVIEW_MARGIN, SelectionSheet } from './SelectionSheet';
-import { Check, Chevron, detailStyles, ExportButtons, type ExportKind, Toast } from './DetailControls';
+import { Check, Chevron, ExportButtons, type ExportKind, navStyles, Toast } from './DetailControls';
+import { PageTile } from './PageImage';
+import { MotionButton } from './scannerMotion';
 import { ProgressOverlay } from './ScanProgress';
-import { bottomPad, C, pagesLabel } from './scannerUi';
+import { bottomPad, C, pagesLabel, RADIUS, ui } from './scannerUi';
 
 type ExportModal = 'editor' | 'sheet';
 
@@ -65,7 +67,9 @@ export function Detail(props: PageEditorOperations & {
   }, [editing, editedPage, filtering, pickedPages, props.edits]);
   const turned = previewPage ? (props.turns[previewPage] ?? 0) : 0;
   const previewKey = previewPage ? `${previewPage}#${turned}` : '';
-  const thumbs = previewKey && previews.key === previewKey ? previews.images : null;
+  // The last page's thumbnails stay until this page's are ready.
+  const thumbs = previewKey ? previews.images : null;
+  const thumbsReady = previews.key === previewKey;
   useEffect(() => {
     if (!previewPage || previews.key === previewKey) return;
     let stale = false;
@@ -88,7 +92,7 @@ export function Detail(props: PageEditorOperations & {
   const previewDensity = PixelRatio.get() * (editing ? inspectionDensity(width, previewHeight) : 1);
   const livePreview = useStrengthPreview(previewPage, (editing ? width : width - 2 * PANEL_PREVIEW_MARGIN) * previewDensity, previewHeight * previewDensity, subjectKey, recorded?.kind === 'original' ? null : recorded);
   const [tapped, setTapped] = useState<Filter['kind'] | null>(null);
-  const panelImage = livePreview.image ?? (tapped && thumbs ? thumbs[tapped] : null);
+  const panelImage = livePreview.image ?? (tapped && thumbs && thumbsReady ? thumbs[tapped] : null);
   // Until a lift's store starts, another action would take its turn in Root's queue and drop it.
   const renaming = props.nameDraft !== null;
   const busy = props.busy || livePreview.finishing || renaming;
@@ -100,7 +104,8 @@ export function Detail(props: PageEditorOperations & {
     onPreview: livePreview.preview,
     onUseForNewScans: props.onUseForNewScans,
   };
-  const disabled = busy && detailStyles.disabled;
+  // Work that ends in a moment only blocks taps: fading the screen for it reads as a flicker.
+  const navDisabled = renaming && ui.disabled;
   const closeFilterPanel = () => {
     setTapped(null);
     livePreview.session.hide();
@@ -113,10 +118,11 @@ export function Detail(props: PageEditorOperations & {
   }, [automaticEditor, editing, sheetOpen, panel]);
   const dismissalBlocked = () => props.isBusy() || livePreview.session.isStoring();
   const requestCloseSheet = () => {
-    if (dismissalBlocked()) return;
+    if (dismissalBlocked()) return false;
     exportSource.current = null;
     setSheetOpen(false);
     closeFilterPanel();
+    return true;
   };
   const saveFromModal = (kind: ExportKind, modal: ExportModal, close: () => void) => {
     if (busy || dismissalBlocked() || exportSource.current !== modal) return;
@@ -138,75 +144,75 @@ export function Detail(props: PageEditorOperations & {
     if (!sheetOpen) finishExportDismissal('sheet');
   }, [editing, sheetOpen, finishExportDismissal]);
   return (
-    <View style={[detailStyles.flex, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
-      <View style={detailStyles.nav}>
+    <View style={[ui.flex, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
+      <View style={navStyles.bar}>
         {selectedPageUris ? (
           <>
             <View style={styles.navSide}>
-              <Pressable
+              <MotionButton
                 accessibilityRole="button"
                 accessibilityLabel="Cancel selecting"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
                 onPress={() => props.onPick(null)}
-                style={[detailStyles.navButton, disabled]}>
-                <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Cancel</Text>
-              </Pressable>
+                style={[ui.navButton, navDisabled]}>
+                <Text style={ui.navText} maxFontSizeMultiplier={1.5}>Cancel</Text>
+              </MotionButton>
             </View>
-            <Text style={styles.navCount} maxFontSizeMultiplier={1.5}>{selectedPageUris.length} selected</Text>
+            <Text style={ui.title} maxFontSizeMultiplier={1.5}>{selectedPageUris.length} selected</Text>
             <View style={[styles.navSide, styles.navSideEnd]}>
-              <Pressable
+              <MotionButton
                 accessibilityRole="button"
                 accessibilityLabel="Select all pages"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
                 onPress={() => props.onPick(scan.pages)}
-                style={[detailStyles.navButton, disabled]}>
-                <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>All</Text>
-              </Pressable>
+                style={[ui.navButton, navDisabled]}>
+                <Text style={ui.navText} maxFontSizeMultiplier={1.5}>All</Text>
+              </MotionButton>
             </View>
           </>
         ) : (
           <>
-            <Pressable
+            <MotionButton
               accessibilityRole="button"
               accessibilityLabel="Back to Scans"
               accessibilityState={{ disabled: busy }}
               disabled={busy}
               onPress={props.onBack}
-              style={[detailStyles.back, disabled]}>
+              style={[navStyles.back, navDisabled]}>
               <Chevron color={C.accent} left />
-              <Text style={styles.backText} maxFontSizeMultiplier={1.5}>Scans</Text>
-            </Pressable>
+              <Text style={ui.navText} maxFontSizeMultiplier={1.5}>Scans</Text>
+            </MotionButton>
             <View style={styles.navRight}>
-              <Pressable
+              <MotionButton
                 accessibilityRole="button"
                 accessibilityLabel="Select pages"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
                 onPress={() => props.onPick([])}
-                style={[detailStyles.navButton, disabled]}>
-                <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Select</Text>
-              </Pressable>
-              <Pressable
+                style={[ui.navButton, navDisabled]}>
+                <Text style={ui.navText} maxFontSizeMultiplier={1.5}>Select</Text>
+              </MotionButton>
+              <MotionButton
                 accessibilityRole="button"
                 accessibilityLabel="More"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
                 onPress={() => setMenuOpen(true)}
-                style={[detailStyles.navButton, disabled]}>
+                style={[ui.navButton, navDisabled]}>
                 <View style={styles.dots}>
                   {[0, 1, 2].map((i) => (
                     <View key={i} style={styles.dot} />
                   ))}
                 </View>
-              </Pressable>
+              </MotionButton>
             </View>
           </>
         )}
       </View>
       <FlatList
-        style={detailStyles.flex}
+        style={ui.flex}
         keyboardShouldPersistTaps="handled"
         data={scan.pages}
         numColumns={2}
@@ -232,31 +238,31 @@ export function Detail(props: PageEditorOperations & {
                   style={styles.nameInput}
                 />
                 <View style={[styles.navRight, styles.nameActions]}>
-                  <Pressable accessibilityRole="button" disabled={props.busy} onPress={() => props.onNameChange(null)} style={detailStyles.navButton}>
-                    <Text style={styles.backText}>Cancel</Text>
-                  </Pressable>
-                  <Pressable accessibilityRole="button" disabled={props.busy} onPress={props.onSaveName} style={detailStyles.navButton}>
-                    <Text style={styles.selectText}>Save</Text>
-                  </Pressable>
+                  <MotionButton accessibilityRole="button" disabled={props.busy} onPress={() => props.onNameChange(null)} style={ui.navButton}>
+                    <Text style={ui.navText}>Cancel</Text>
+                  </MotionButton>
+                  <MotionButton accessibilityRole="button" disabled={props.busy} onPress={props.onSaveName} style={ui.navButton}>
+                    <Text style={ui.navText}>Save</Text>
+                  </MotionButton>
                 </View>
               </>
             ) : (
               <View style={styles.titleRow}>
-                <Text style={styles.detailTitle} accessibilityRole="header" numberOfLines={2}>{scan.name}</Text>
+                <Text style={styles.detailTitle} accessibilityRole="header" numberOfLines={2}>{scanTitle(scan)}</Text>
                 {!selectedPageUris && (
-                  <Pressable
+                  <MotionButton
                     accessibilityRole="button"
                     accessibilityLabel="Add pages"
                     accessibilityState={{ disabled: busy }}
                     disabled={busy}
                     onPress={props.onAdd}
-                    style={[styles.addPages, disabled]}>
+                    style={[styles.addPages, navDisabled]}>
                     <View style={styles.plus}>
                       <View style={[styles.plusBar, styles.plusH]} />
                       <View style={[styles.plusBar, styles.plusV]} />
                     </View>
                     <Text style={styles.addText} maxFontSizeMultiplier={1.5}>Add pages</Text>
-                  </Pressable>
+                  </MotionButton>
                 )}
               </View>
             )}
@@ -266,7 +272,7 @@ export function Detail(props: PageEditorOperations & {
         renderItem={({ item: uri, index }) => {
           const on = !!selectedPageUris?.includes(uri);
           return (
-            <Pressable
+            <MotionButton
               accessibilityRole={selectedPageUris ? 'checkbox' : 'button'}
               accessibilityLabel={selectedPageUris ? `Page ${index + 1}` : `Edit page ${index + 1}`}
               accessibilityState={selectedPageUris ? { checked: on, disabled: busy } : { disabled: busy }}
@@ -277,25 +283,23 @@ export function Detail(props: PageEditorOperations & {
                 setCurrent(index);
                 setEditorIndex(index);
               }}
-              style={[styles.card, { width: cell }, disabled]}>
-              <View style={[styles.tile, on && styles.pageTilePicked]}>
-                <Image source={{ uri: props.shown(uri) }} style={styles.tilePage} resizeMode="contain" resizeMethod="resize" />
+              unstable_pressDelay={80}
+              style={[styles.card, { width: cell }]}>
+              <PageTile uri={props.shown(uri)} width={cell} selected={on}>
                 {selectedPageUris && <View style={[styles.pickMark, on && styles.pickMarkOn]}>{on && <Check />}</View>}
-              </View>
+              </PageTile>
               <Text style={styles.cardName} importantForAccessibility="no" accessible={false} maxFontSizeMultiplier={1.5}>
                 Page {index + 1}
               </Text>
-            </Pressable>
+            </MotionButton>
           );
         }}
       />
       <View style={styles.bottom}>
-        <View accessibilityLiveRegion="polite" collapsable={false}>
-          {!!props.message && <Toast message={props.message} />}
-        </View>
+        <Toast message={props.message} style={styles.toast} />
         <View style={styles.saveBar}>
           {selectedPageUris ? (
-            <Pressable
+            <MotionButton
               accessibilityRole="button"
               accessibilityLabel="Save or filter"
               accessibilityState={{ disabled: busy || !selectedPageUris.length }}
@@ -304,9 +308,9 @@ export function Detail(props: PageEditorOperations & {
                 setPanel('actions');
                 setSheetOpen(true);
               }}
-              style={[detailStyles.action, detailStyles.primary, (busy || !selectedPageUris.length) && detailStyles.disabled]}>
-              <Text style={detailStyles.primaryText} maxFontSizeMultiplier={1.5}>Save or filter</Text>
-            </Pressable>
+              style={[ui.action, ui.primary, (busy || !selectedPageUris.length) && ui.disabled]}>
+              <Text style={ui.actionText} maxFontSizeMultiplier={1.5}>Save or filter</Text>
+            </MotionButton>
           ) : (
             <ExportButtons busy={busy} onSave={props.onSave} />
           )}
@@ -320,7 +324,6 @@ export function Detail(props: PageEditorOperations & {
         automaticEditor={automaticEditor}
         busy={busy}
         previewKey={previewKey}
-        turned={turned}
         stripProps={stripProps}
         livePreview={livePreview}
         onChangePage={setCurrent}
@@ -375,19 +378,19 @@ export function Detail(props: PageEditorOperations & {
           style={StyleSheet.absoluteFill}
         />
         <View style={[styles.menu, { top: insets.top + 8 + 44 }]}>
-          <Pressable accessibilityRole="button" onPress={() => {
+          <MotionButton accessibilityRole="button" onPress={() => {
             setMenuOpen(false);
             props.onNameChange(scan.name);
           }} style={styles.menuItem}>
             <Text style={[styles.menuText, styles.manageMenuText]} maxFontSizeMultiplier={1.5}>Rename</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Manage pages" onPress={() => {
+          </MotionButton>
+          <MotionButton accessibilityRole="button" accessibilityLabel="Manage pages" onPress={() => {
             setMenuOpen(false);
             props.onManage();
           }} style={styles.menuItem}>
             <Text style={[styles.menuText, styles.manageMenuText]} maxFontSizeMultiplier={1.5}>Manage pages</Text>
-          </Pressable>
-          <Pressable
+          </MotionButton>
+          <MotionButton
             accessibilityRole="button"
             accessibilityLabel="Delete scan"
             onPress={() => {
@@ -396,7 +399,7 @@ export function Detail(props: PageEditorOperations & {
             }}
             style={styles.menuItem}>
             <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete scan</Text>
-          </Pressable>
+          </MotionButton>
         </View>
       </Modal>
       {!editing && !sheetOpen && <ProgressOverlay status={props.progressStatus} />}
@@ -407,29 +410,15 @@ export function Detail(props: PageEditorOperations & {
 const styles = StyleSheet.create({
   subtitle: { marginTop: 4, fontSize: 14, lineHeight: 20, color: C.muted },
   card: { gap: 10 },
-  tile: {
-    aspectRatio: 0.83,
-    maxHeight: 300,
-    borderRadius: 14,
-    backgroundColor: C.tile,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  tilePage: { width: '78%', height: '86%', boxShadow: '0 3px 8px rgba(21,23,28,0.12)' },
   cardName: { fontSize: 16, lineHeight: 21, fontWeight: '600', color: C.text },
-  backText: { fontSize: 17, fontWeight: '500', color: C.accent },
-  navCount: { flexShrink: 0, textAlign: 'center', fontSize: 17, fontWeight: '600', color: C.text },
   // Equal sides keep the count centred whatever the buttons' widths.
   navSide: { flex: 1, flexDirection: 'row' },
   navSideEnd: { justifyContent: 'flex-end' },
   navRight: { flexDirection: 'row', alignItems: 'center' },
-  selectText: { fontSize: 16, fontWeight: '500', color: C.accent },
   detailHeader: { paddingTop: 12, paddingBottom: 20 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   detailTitle: { flex: 1, fontSize: 24, lineHeight: 30, fontWeight: '700', letterSpacing: -0.24, color: C.text },
-  nameInput: { minHeight: 44, borderWidth: 1, borderColor: C.accent, borderRadius: 8, paddingHorizontal: 12, color: C.text, fontSize: 18 },
+  nameInput: { minHeight: 44, borderWidth: 1, borderColor: C.accent, borderRadius: RADIUS.button, paddingHorizontal: 12, color: C.text, fontSize: 18 },
   nameActions: { justifyContent: 'flex-end' },
   gridContent: { paddingHorizontal: 20 },
   gridRow: { gap: 16, marginBottom: 24 },
@@ -454,6 +443,7 @@ const styles = StyleSheet.create({
   plusV: { width: 2, height: 14 },
   addText: { fontSize: 16, fontWeight: '500', color: C.accent, textAlign: 'center' },
   bottom: { alignItems: 'center' },
+  toast: { bottom: '100%', marginBottom: 4 },
   saveBar: {
     width: '100%',
     flexDirection: 'row',
@@ -461,14 +451,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 12,
   },
-  pageTilePicked: { borderColor: C.accent },
   dots: { flexDirection: 'row', gap: 3 },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: C.accent },
   menu: {
     position: 'absolute',
     right: 12,
     minWidth: 160,
-    borderRadius: 14,
+    borderRadius: RADIUS.tile,
     backgroundColor: '#fff',
     boxShadow: '0 4px 16px rgba(21,23,28,0.18)',
     overflow: 'hidden',

@@ -1,12 +1,12 @@
-import { I18nManager, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
-import { MotionButton } from './scannerMotion';
-import { C } from './scannerUi';
+import { Animated, I18nManager, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { MotionButton, usePresence } from './scannerMotion';
+import { C, D, ui } from './scannerUi';
 
 export const NAV_HEIGHT = 44;
 export type ExportKind = 'pdf' | 'jpeg';
 
 export function ExportButtons({ busy, onSave, dark }: { dark?: boolean; busy: boolean; onSave: (kind: ExportKind) => void }) {
-  const disabled = busy && detailStyles.disabled;
+  const disabled = busy && ui.disabled;
   return (
     <>
       <MotionButton
@@ -16,8 +16,8 @@ export function ExportButtons({ busy, onSave, dark }: { dark?: boolean; busy: bo
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('jpeg')}
-        style={[detailStyles.action, dark ? detailStyles.darkJpeg : detailStyles.secondary, disabled]}>
-        <Text style={dark ? detailStyles.darkButtonText : detailStyles.secondaryText} maxFontSizeMultiplier={1.5}>Save JPEG</Text>
+        style={[ui.action, dark ? ui.secondaryDark : ui.secondary, disabled]}>
+        <Text style={dark ? ui.actionText : ui.secondaryText} maxFontSizeMultiplier={1.5}>Save JPEG</Text>
       </MotionButton>
       <MotionButton
         accessibilityRole="button"
@@ -26,8 +26,8 @@ export function ExportButtons({ busy, onSave, dark }: { dark?: boolean; busy: bo
         accessibilityState={{ disabled: busy }}
         disabled={busy}
         onPress={() => onSave('pdf')}
-        style={[detailStyles.action, dark ? detailStyles.darkPdf : detailStyles.primary, disabled]}>
-        <Text style={dark ? detailStyles.darkButtonText : detailStyles.primaryText} maxFontSizeMultiplier={1.5}>Save PDF</Text>
+        style={[ui.action, dark ? ui.primaryDark : ui.primary, disabled]}>
+        <Text style={ui.actionText} maxFontSizeMultiplier={1.5}>Save PDF</Text>
       </MotionButton>
     </>
   );
@@ -67,19 +67,23 @@ export function Check() {
   );
 }
 
-export function Toast({ message, style }: { message: string; style?: StyleProp<ViewStyle> }) {
+/** Floats over its positioned parent, so a message never moves the page behind it. */
+export function Toast({ message, dark, style }: { message: string; dark?: boolean; style: StyleProp<ViewStyle> }) {
+  const { held, progress } = usePresence(message || null, 160);
   return (
-    <View style={[detailStyles.toast, style]}>
-      <Check />
-      <Text style={detailStyles.toastText}>{message}</Text>
+    <View style={[styles.toastSlot, style]} pointerEvents="none" accessibilityLiveRegion="polite" collapsable={false}>
+      {!!held && (
+        <Animated.View style={[styles.toast, dark && styles.toastDark, { opacity: progress }]}>
+          <Check />
+          <Text style={styles.toastText}>{held}</Text>
+        </Animated.View>
+      )}
     </View>
   );
 }
 
-export const detailStyles = StyleSheet.create({
-  flex: { flex: 1 },
-  disabled: { opacity: 0.4 },
-  nav: {
+export const navStyles = StyleSheet.create({
+  bar: {
     minHeight: NAV_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
@@ -88,12 +92,10 @@ export const detailStyles = StyleSheet.create({
     paddingRight: 12,
   },
   back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8 },
-  darkJpeg: { borderRadius: 16, backgroundColor: '#30343D' },
-  darkPdf: { borderRadius: 16, backgroundColor: '#3568F5' },
-  darkButtonText: { color: '#fff', fontSize: 16, fontWeight: '600', textAlign: 'center' },
-  editorToastSlot: { position: 'absolute', top: 8, left: 20, right: 20, alignItems: 'center' },
-  editorToast: { backgroundColor: '#2E323A', marginBottom: 0 },
-  navButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+});
+
+const styles = StyleSheet.create({
+  toastSlot: { position: 'absolute', left: 20, right: 20, alignItems: 'center' },
   toast: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -102,12 +104,7 @@ export const detailStyles = StyleSheet.create({
     paddingHorizontal: 16,
     borderRadius: 999,
     backgroundColor: C.text,
-    marginBottom: 16,
   },
+  toastDark: { backgroundColor: D.control },
   toastText: { fontSize: 15, lineHeight: 20, fontWeight: '500', color: '#fff' },
-  action: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  primary: { backgroundColor: C.accent },
-  secondary: { backgroundColor: C.accentSoft },
-  primaryText: { fontSize: 17, fontWeight: '600', color: '#fff', textAlign: 'center' },
-  secondaryText: { fontSize: 17, fontWeight: '600', color: C.accent, textAlign: 'center' },
 });

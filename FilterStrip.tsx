@@ -1,9 +1,11 @@
 import Slider from '@react-native-community/slider';
 import { Canvas, Image as SkiaImage, Path, type SkImage } from '@shopify/react-native-skia';
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import type { Filter } from './clean';
 import { selectFeedback } from './scannerFeedback';
+import { MotionButton } from './scannerMotion';
+import { D, RADIUS } from './scannerUi';
 
 export const THUMB_W = 66;
 const THUMB_H = 88;
@@ -28,16 +30,15 @@ const editorIcons = {
   strength: 'M2 5H5 M8 5H16 M2 13H10 M13 13H16 M5 5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0 M10 13a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0 -3 0',
 };
 
-export function EditorIcon({ name }: { name: keyof typeof editorIcons }) {
+export function EditorIcon({ name, color = D.text }: { name: keyof typeof editorIcons; color?: string }) {
   return (
     <Canvas style={{ width: 18, height: 18 }} pointerEvents="none">
-      <Path path={editorIcons[name]} color="#DFE3EB" style="stroke" strokeWidth={1.4} strokeJoin="round" strokeCap="round" />
+      <Path path={editorIcons[name]} color={color} style="stroke" strokeWidth={1.4} strokeJoin="round" strokeCap="round" />
     </Canvas>
   );
 }
 
-export function FilterStrip(props: {
-  editor?: { count: number; apply: (filter: Filter) => void };
+export type FilterControls = {
   thumbs: Record<Filter['kind'], SkImage> | null;
   recorded: Filter | null;
   busy: boolean;
@@ -46,14 +47,14 @@ export function FilterStrip(props: {
   onPreview: (filter: Filter | null) => void;
   onFilter: (filter: Filter, kindChanged?: boolean) => void;
   onUseForNewScans: (filter: Filter) => void;
-}) {
-  const { recorded, thumbs, editor } = props;
-  const thumbWidth = editor ? 68 : THUMB_W;
-  const thumbHeight = editor ? 52 : THUMB_H;
+};
+
+export const hasStrength = (filter: Filter | null): filter is Filter => !!filter && filter.kind !== 'original';
+
+export function StrengthSlider(props: Pick<FilterControls, 'recorded' | 'busy' | 'finishing' | 'onPreview' | 'onFilter'>) {
+  const { recorded } = props;
   const busy = props.busy || props.finishing;
-  const disabled = busy && styles.disabled;
-  const [sliderResetCount, setSliderResetCount] = useState(0);
-  const [strengthOpen, setStrengthOpen] = useState(false);
+  const [resetCount, setResetCount] = useState(0);
   const touching = useRef(false);
   const atNormal = useRef(false);
   const snapWithFeedback = (v: number) => {
@@ -70,28 +71,28 @@ export function FilterStrip(props: {
   const release = (strength: number) => {
     if (!recorded) return;
     // Keep the preview while its save catches up. Otherwise clear it when the release applies nothing.
-    if (props.finishing) setSliderResetCount(sliderResetCount + 1);
+    if (props.finishing) setResetCount(resetCount + 1);
     else if (props.busy || strength === recorded.strength) {
-      setSliderResetCount(sliderResetCount + 1);
+      setResetCount(resetCount + 1);
       props.onPreview(null);
     } else props.onFilter({ kind: recorded.kind, strength });
   };
-  const adjustable = recorded && recorded.kind !== 'original';
-  const slider = adjustable && (
-    <View style={[styles.strengths, editor ? styles.editorSlider : styles.sheetSlider, disabled]}>
+  if (!hasStrength(recorded)) return null;
+  return (
+    <View style={styles.strengths}>
       <Text style={styles.strengthText} maxFontSizeMultiplier={1.5}>Light</Text>
       <View style={styles.strengthTrack}>
         <View style={styles.strengthMark} />
         <Slider
           // Remount to reset the thumb when the value stays the same or the wrapper drops zero.
-          key={`${recorded.kind}:${recorded.strength}:${sliderResetCount}`}
+          key={`${recorded.kind}:${recorded.strength}:${resetCount}`}
           style={styles.strengthSlider}
           minimumValue={0}
           maximumValue={2}
           value={recorded.strength}
           disabled={busy}
           minimumTrackTintColor="#fff"
-          maximumTrackTintColor="#5A5F69"
+          maximumTrackTintColor={D.track}
           thumbTintColor="#fff"
           accessibilityLabel="Clean-up strength"
           accessibilityValue={{ text: strengthAccessibilityText(recorded.strength) }}
@@ -115,116 +116,57 @@ export function FilterStrip(props: {
       <Text style={styles.strengthText} maxFontSizeMultiplier={1.5}>Strong</Text>
     </View>
   );
+}
+
+export function FilterStrip(props: Pick<FilterControls, 'thumbs' | 'recorded' | 'busy' | 'finishing' | 'onFilter'> & { compact?: boolean }) {
+  const { recorded, thumbs } = props;
+  const thumbHeight = props.compact ? 52 : THUMB_H;
+  const busy = props.busy || props.finishing;
   return (
-    <View style={editor ? styles.editorStrip : styles.strip}>
-      {!editor && slider}
-      <View style={editor ? styles.editorThumbs : styles.thumbs} accessibilityRole="radiogroup" accessibilityLabel="Filter">
-        {FILTER_KINDS.map(({ kind, label }) => {
-          const checked = recorded?.kind === kind;
-          return (
-            <Pressable
-              key={kind}
-              accessibilityRole="radio"
-              accessibilityLabel={label}
-              accessibilityState={{ checked, disabled: busy }}
-              disabled={busy}
-              onPress={() => {
-                if (checked) return;
-                setStrengthOpen(false);
-                props.onFilter({ kind, strength: 1 }, true);
-              }}
-              style={[styles.thumb, editor && styles.editorThumb, disabled]}>
-              <View style={[styles.thumbBox, checked && (editor ? styles.blueRing : styles.thumbBoxOn)]}>
-                <View style={editor && styles.roundedThumb}>
-                  <Canvas style={{ width: thumbWidth, height: thumbHeight }}>
-                    {thumbs && <SkiaImage image={thumbs[kind]} x={0} y={0} width={thumbWidth} height={thumbHeight} fit="cover" />}
-                  </Canvas>
-                </View>
+    <View style={styles.thumbs} accessibilityRole="radiogroup" accessibilityLabel="Filter">
+      {FILTER_KINDS.map(({ kind, label }) => {
+        const checked = recorded?.kind === kind;
+        return (
+          <MotionButton
+            key={kind}
+            accessibilityRole="radio"
+            accessibilityLabel={label}
+            accessibilityState={{ checked, disabled: busy }}
+            disabled={busy}
+            onPress={() => { if (!checked) props.onFilter({ kind, strength: 1 }, true); }}
+            style={styles.thumb}>
+            <View style={[styles.thumbBox, checked && styles.thumbBoxOn]}>
+              <View style={styles.roundedThumb}>
+                <Canvas style={{ width: THUMB_W, height: thumbHeight }}>
+                  {thumbs && <SkiaImage image={thumbs[kind]} x={0} y={0} width={THUMB_W} height={thumbHeight} fit="cover" />}
+                </Canvas>
               </View>
-              <Text
-                style={[styles.thumbLabel, checked && (editor ? styles.blueLabel : styles.thumbLabelOn)]}
-                maxFontSizeMultiplier={1.5}
-                numberOfLines={1}
-                adjustsFontSizeToFit>
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {editor ? (
-        <View style={styles.filterTools}>
-          {strengthOpen && slider ? (
-            <>
-              {slider}
-              <Pressable accessibilityLabel="Close strength" onPress={() => setStrengthOpen(false)} style={styles.navButton}>
-                <Text style={styles.editorAction}>✕</Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              {recorded && editor.count > 1 && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Use this page's filter on all ${editor.count} pages`}
-                  disabled={busy}
-                  onPress={() => editor.apply(recorded)}
-                  style={[styles.toolButton, { marginRight: 'auto' }, disabled]}>
-                  <EditorIcon name="apply" />
-                  <Text style={styles.toolLabel} maxFontSizeMultiplier={1.3}>Apply to all {editor.count}</Text>
-                </Pressable>
-              )}
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy || !adjustable}
-                onPress={() => setStrengthOpen(true)}
-                style={[styles.toolButton, (busy || !adjustable) && styles.disabled]}>
-                <EditorIcon name="strength" />
-                <Text style={styles.toolLabel} maxFontSizeMultiplier={1.3}>Strength</Text>
-              </Pressable>
-            </>
-          )}
-        </View>
-      ) : recorded && (
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          onPress={() => props.onUseForNewScans(recorded)}
-          style={[styles.useForNewScans, disabled]}>
-          <Text style={styles.filterActionText} maxFontSizeMultiplier={1.5}>Use for new scans</Text>
-        </Pressable>
-      )}
+            </View>
+            <Text
+              style={[styles.thumbLabel, checked && styles.thumbLabelOn]}
+              maxFontSizeMultiplier={1.5}
+              numberOfLines={1}
+              adjustsFontSizeToFit>
+              {label}
+            </Text>
+          </MotionButton>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  disabled: { opacity: 0.4 },
-  editorAction: { fontSize: 16, fontWeight: '500', color: '#fff' },
-  strip: { paddingTop: 12, gap: 12 },
-  toolButton: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingHorizontal: 8 },
-  toolLabel: { color: '#DFE3EB', fontSize: 14, fontWeight: '600' },
-  filterTools: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', height: 44, paddingHorizontal: 20 },
-  editorSlider: { flex: 1 },
-  sheetSlider: { width: '92%', maxWidth: 330 },
-  strengths: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 10, backgroundColor: '#22252B', borderRadius: 12, height: 44, paddingHorizontal: 14 },
-  strengthText: { fontSize: 15, color: '#C9CDD4' },
+  strengths: { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', width: '92%', maxWidth: 420, gap: 10, backgroundColor: D.control, borderRadius: RADIUS.button, height: 48, paddingHorizontal: 14 },
+  strengthText: { fontSize: 15, color: D.text },
   strengthTrack: { flex: 1, height: 40, justifyContent: 'center' },
-  strengthMark: { position: 'absolute', alignSelf: 'center', top: 8, width: 2, height: 24, borderRadius: 1, backgroundColor: '#5A5F69' },
+  strengthMark: { position: 'absolute', alignSelf: 'center', top: 8, width: 2, height: 24, borderRadius: 1, backgroundColor: D.track },
   strengthSlider: { width: '100%', height: 40 },
   thumbs: { flexDirection: 'row', justifyContent: 'center', gap: 18 },
-  thumb: { width: 84, alignItems: 'center', gap: 6 },
-  thumbBox: { padding: 3, borderRadius: 10, borderWidth: 2, borderColor: 'transparent' },
-  thumbBoxOn: { borderColor: '#fff' },
-  editorStrip: { paddingTop: 11, gap: 5 },
-  editorThumbs: { flexDirection: 'row', paddingHorizontal: 20 },
-  editorThumb: { flex: 1, gap: 4 },
-  roundedThumb: { borderRadius: 6, overflow: 'hidden' },
-  blueRing: { borderColor: '#79ACFF' },
-  blueLabel: { color: '#8BB9FF', fontWeight: '700' },
-  thumbLabel: { fontSize: 13, color: '#A9AFBA' },
-  thumbLabelOn: { fontWeight: '700', color: '#fff' },
-  useForNewScans: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 },
-  filterActionText: { fontSize: 15, color: '#C9CDD4' },
-  navButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  thumb: { width: 84, alignItems: 'center', gap: 4 },
+  thumbBox: { padding: 3, borderRadius: RADIUS.thumb + 5, borderWidth: 2, borderColor: 'transparent' },
+  thumbBoxOn: { borderColor: D.selected },
+  roundedThumb: { borderRadius: RADIUS.thumb, overflow: 'hidden' },
+  thumbLabel: { fontSize: 13, color: D.muted },
+  thumbLabelOn: { fontWeight: '700', color: D.selected },
 });

@@ -48,5 +48,5 @@ const styles = StyleSheet.create({
   savingOverlay: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
   savingCard: { alignItems: 'center', gap: 12, padding: 20, borderRadius: 16, backgroundColor: '#fff' },
   savingText: { color: C.text, fontSize: 16, fontWeight: '600', textAlign: 'center' },
-  backdrop: { backgroundColor: 'rgba(21,23,28,.42)' },
+  backdrop: { backgroundColor: C.backdrop },
 });
