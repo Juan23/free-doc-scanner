@@ -19,7 +19,7 @@ export const D = {
   control: '#30343D',
   text: '#DFE3EB',
   muted: '#A9AFBA',
-  track: '#5A5F69',
+  track: '#8A909C',
   accent: '#3568F5',
   selected: '#8BB9FF',
 };

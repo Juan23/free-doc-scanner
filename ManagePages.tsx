@@ -189,7 +189,7 @@ function PageRow(props: {
         onResponderMove={props.onMove}
         onResponderRelease={props.onDrop}
         onResponderTerminate={props.onDrop}
-        style={ui.navButton}>
+        style={[ui.navButton, styles.handle]}>
         {props.count > 1 && [0, 1, 2].map(line => <View key={line} style={styles.grip} />)}
       </View>
     </Animated.View>
@@ -214,5 +214,6 @@ const styles = StyleSheet.create({
   thumb: { ...THUMB, alignItems: 'center', justifyContent: 'center' },
   number: { flex: 1, paddingHorizontal: 12, color: C.text, fontSize: 16 },
   delete: { fontSize: 16, fontWeight: '500', color: C.danger },
+  handle: { alignSelf: 'stretch' },
   grip: { width: 20, height: 2, borderRadius: 1, marginVertical: 2, backgroundColor: C.muted },
 });
