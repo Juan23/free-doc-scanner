@@ -20,10 +20,9 @@ const DOUBLE_TAP_MS = 375;
 const HOLD_MS = 500;
 const DETAIL_PIXELS = 2048;
 const ZOOM_MS = 220;
-// Speeds are in points per millisecond.
 const FLING_DECAY = 0.996;
-const FLING_MAX = 4;
-const FLING_STOP = 0.02;
+const FLING_MAX_SPEED = 4;
+const FLING_STOP_SPEED = 0.02;
 // A finger that rests this long before lifting stops the page where it is.
 const FLING_REST_MS = 60;
 
@@ -91,6 +90,7 @@ export function InspectionPage(props: {
   const lastTap = useRef<(Point & { time: number }) | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const motion = useRef<number | undefined>(undefined);
+  const zoomingOut = useRef(false);
   const stopMotion = () => {
     if (motion.current !== undefined) cancelAnimationFrame(motion.current);
     motion.current = undefined;
@@ -121,6 +121,7 @@ export function InspectionPage(props: {
   };
   const glideTo = (target: Position) => {
     const from = current();
+    zoomingOut.current = target === FIT;
     animate(elapsed => {
       const left = Math.max(0, 1 - elapsed / ZOOM_MS);
       const progress = 1 - left ** 3;
@@ -138,13 +139,16 @@ export function InspectionPage(props: {
         x: at.x + velocity.x * speed * sinceLast / page.width,
         y: at.y + velocity.y * speed * sinceLast / page.height,
       }, page, box));
-      return Math.hypot(velocity.x, velocity.y) * speed > FLING_STOP;
+      return Math.hypot(velocity.x, velocity.y) * speed > FLING_STOP_SPEED;
     });
   };
   const begin = (event: GestureResponderEvent) => {
     const touches = pageTouches(event);
     if (!touches.length) return;
     stopMotion();
+    // The pager is already unlocked, so a swipe must not carry a half-zoomed page away.
+    if (zoomingOut.current) positionAt(FIT);
+    zoomingOut.current = false;
     const contact = grip(touches);
     clearTimeout(hold.current);
     const tap = touches.length === 1;
@@ -165,7 +169,7 @@ export function InspectionPage(props: {
     const previous = pan.pan;
     const since = previous ? time - previous.time : 0;
     if (previous && since <= 0) return;
-    const speed = (to: number, from: number) => Math.min(FLING_MAX, Math.max(-FLING_MAX, (to - from) / since));
+    const speed = (to: number, from: number) => Math.min(FLING_MAX_SPEED, Math.max(-FLING_MAX_SPEED, (to - from) / since));
     pan.pan = {
       contact: { x: contact.x, y: contact.y },
       time,

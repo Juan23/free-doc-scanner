@@ -12,7 +12,7 @@ const SHOT_SUFFIX = '-shot.jpg';
 const folder = () => new Directory(Paths.document, 'capture-draft');
 
 function pruneDraft(draft: Draft) {
-  // Every file of an accepted page starts with its shot's name: the crop, its original and its filter record.
+  // An accepted page's crop, original and filter record share its shot's name without the suffix.
   const retained = draft.pages.map(({ shot }) => shot.slice(0, -SHOT_SUFFIX.length));
   try {
     for (const file of folder().list()) {
@@ -173,11 +173,12 @@ export function pageFailure(action: 'prepare' | 'save' | 'filter', numbers: numb
 }
 
 async function publishDraftPage(output: string, dest: string): Promise<void> {
+  // A discarded save can leave its original under this page number.
+  const leftover = new File(originalOf(dest));
+  if (leftover.exists) leftover.delete();
   // The original goes first: a retry would otherwise keep the filtered page as the untouched one.
   const original = originalOf(output);
-  if (original !== output && new File(original).exists && !new File(originalOf(dest)).exists) {
-    await copyNewPage(original, originalOf(dest));
-  }
+  if (original !== output && new File(original).exists) await copyNewPage(original, originalOf(dest));
   await copyNewPage(output, dest);
   const record = filterRecordOf(output);
   if (record !== output && new File(record).exists) {

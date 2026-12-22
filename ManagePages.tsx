@@ -176,7 +176,11 @@ function PageRow(props: {
         onAccessibilityAction={event => { if (!busy) props.onStep(event.nativeEvent.actionName === 'increment' ? 1 : -1); }}
         onStartShouldSetResponder={() => !busy && props.count > 1}
         onResponderTerminationRequest={() => false}
-        onResponderGrant={event => props.onBegin(y, event)}
+        // Returning true stops Android's scroll view from taking the drag.
+        onResponderGrant={event => {
+          props.onBegin(y, event);
+          return true;
+        }}
         onResponderMove={props.onMove}
         onResponderRelease={props.onDrop}
         onResponderTerminate={props.onDrop}

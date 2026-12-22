@@ -1,4 +1,4 @@
-import { acceptPage, newDraft, readDraft, draftQueue, finishDraft } from './draft';
+import { acceptPage, discardDraft, newDraft, readDraft, draftQueue, finishDraft } from './draft';
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter } from './clean';
 import { editScanPage, keepOriginal, listScans } from './scans';
@@ -358,4 +358,40 @@ it('publishes pages filtered during capture without filtering them again on Fini
   expect(filteredDuring).toEqual(['capture', 'capture']);
   expect(scan.pages.map(page => mockFs.nodes.get(page))).toEqual(['clean-crop-first', 'clean-crop-second']);
   expect(scan.pages.map(page => mockFs.nodes.get(page.replace('/p', '/o')))).toEqual(['crop-first', 'crop-second']);
+});
+
+describe('publishing a page filtered during capture', () => {
+  const scanDir = 'file:///doc/scans/100';
+  const addPage = async (name: string) => {
+    const draft = newDraft(listScans()[0]);
+    mockFs.nodes.set('camera', name);
+    const page = await acceptPage(draft, 'camera', corners);
+    await draftQueue(draft, () => {}).start();
+    mockFs.nodes.set(page.output, `clean-${name}`);
+    return draft;
+  };
+  beforeEach(() => {
+    mockFs.nodes.set('file:///doc/scans', DIR);
+    mockFs.nodes.set(scanDir, DIR);
+    mockFs.nodes.set(`${scanDir}/p1.jpg`, 'existing');
+  });
+
+  it('keeps the untouched photo when saving the page is interrupted and retried', async () => {
+    const draft = await addPage('new');
+    mockFs.failRenameTo = 'p2.jpg';
+    await expect(finishDraft(draft, () => {})).rejects.toThrow('page 2');
+    await finishDraft(readDraft()!, () => {});
+    expect(mockFs.nodes.get(`${scanDir}/p2.jpg`)).toBe('clean-new');
+    expect(mockFs.nodes.get(`${scanDir}/o2.jpg`)).toBe('crop-new');
+  });
+
+  it('replaces the photo left by a discarded save that used the same page number', async () => {
+    const draft = await addPage('old');
+    mockFs.failRenameTo = 'p2.jpg';
+    await expect(finishDraft(draft, () => {})).rejects.toThrow('page 2');
+    discardDraft();
+    await finishDraft(await addPage('new'), () => {});
+    expect(mockFs.nodes.get(`${scanDir}/p2.jpg`)).toBe('clean-new');
+    expect(mockFs.nodes.get(`${scanDir}/o2.jpg`)).toBe('crop-new');
+  });
 });

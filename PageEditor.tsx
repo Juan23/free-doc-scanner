@@ -296,7 +296,7 @@ function Tool({ icon, title, label, on, unavailable, disabled, onPress }: {
       onPress={onPress}
       style={[styles.tool, unavailable && ui.disabled]}>
       <EditorIcon name={icon} color={color} />
-      <Text style={[styles.toolLabel, { color }]} maxFontSizeMultiplier={1.2} numberOfLines={1}>{title}</Text>
+      <Text style={[styles.toolLabel, { color }]} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit>{title}</Text>
     </MotionButton>
   );
 }
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
   segmentOn: { backgroundColor: '#fff', borderRadius: 9 },
   segmentLabel: { fontSize: 15, fontWeight: '600', color: D.muted },
   segmentLabelOn: { color: C.text },
-  tool: { minHeight: 44, minWidth: 52, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', gap: 4 },
+  tool: { flexShrink: 1, minHeight: 44, minWidth: 52, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', gap: 4 },
   toolLabel: { fontSize: 12, fontWeight: '600' },
   editorPanel: { backgroundColor: D.panel, paddingTop: 12 },
   editorDone: { flexDirection: 'row', gap: 12, marginTop: 12, paddingHorizontal: 20 },

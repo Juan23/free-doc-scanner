@@ -496,3 +496,26 @@ it('lets a flicked page glide on, and holds it where a resting finger lifts', as
   expect(await pan(1500)).toBe(0);
   expect(await pan(1040)).toBeGreaterThan(20);
 });
+
+it('finishes zooming out when a swipe starts before the animation ends', async () => {
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  const pager = find(node => node.type === 'FlatList' && node.props.pagingEnabled);
+  await act(async () => pager.props.onLayout({ nativeEvent: { layout: { height: 600 } } }));
+  const page = () => label('Page 1 of 1');
+  const touch = (event: string, timestamp: number, touches: object[]) => act(async () => { page().props[event]({ nativeEvent: { timestamp, touches } }); });
+  const finger = { identifier: 0, locationX: 200, locationY: 300 };
+  const doubleTap = async (from: number) => {
+    for (const at of [from, from + 100]) {
+      await touch('onTouchStart', at, [finger]);
+      await touch('onTouchEnd', at + 40, []);
+    }
+  };
+  const scale = () => page().queryAll(node => !!node.props.style?.transform)[0].props.style.transform[2].scale;
+  await doubleTap(0);
+  await zoomSettles();
+  expect(scale()).toBe(2);
+  await doubleTap(1000);
+  await touch('onTouchStart', 1200, [finger]);
+  expect(scale()).toBe(1);
+});
