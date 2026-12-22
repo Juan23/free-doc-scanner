@@ -9,6 +9,16 @@ export function scanName(date: Date = new Date()): string {
   return `Scan ${day} ${pad(date.getHours())}.${pad(date.getMinutes())}`;
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The name shown on screen: a short date until the user names the scan. Files keep `scan.name`. */
+export function scanTitle(scan: Scan, now: Date = new Date()): string {
+  const date = new Date(Number(scan.id));
+  if (scan.name !== scanName(date)) return scan.name;
+  const year = date.getFullYear() === now.getFullYear() ? '' : ` ${date.getFullYear()}`;
+  return `${date.getDate()} ${MONTHS[date.getMonth()]}${year}, ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 /** A scan kept in the app's storage. `pages` are file:// URIs of the page JPEGs, in order. */
 export type Scan = { id: string; name: string; pages: string[] };
 
@@ -53,6 +63,9 @@ export function decodePage(bytes: Uint8Array): SkImage {
 export function originalOf(uri: string): string {
   return uri.replace(/p(\d+\.jpg)$/, 'o$1');
 }
+
+/** Where the filter last given to the page at `uri` is recorded. */
+export const filterRecordOf = (uri: string) => uri.replace(/p(\d+)\.jpg$/, 'f$1.json');
 
 export const rotationMarker = (uri: string) => new File(`${uri}.rotate`);
 
@@ -232,7 +245,7 @@ const makeScan = (dir: Directory, pages: { name: string }[]): Scan => ({
 
 export const toScan = (dir: Directory): Scan => makeScan(dir, scanContents(dir).pages);
 
-export type PageEdit = 'earlier' | 'later' | 'delete';
+export type PageEdit = 'delete' | { moveTo: number };
 
 /** Changes the visible order while keeping each surviving page at its existing URI. */
 export function editScanPage(id: string, uri: string, edit: PageEdit): Scan {
@@ -246,9 +259,9 @@ export function editScanPage(id: string, uri: string, edit: PageEdit): Scan {
     removed.add(pages[index].n);
     pages.splice(index, 1);
   } else {
-    const next = index + (edit === 'earlier' ? -1 : 1);
-    if (next < 0 || next >= pages.length) return makeScan(dir, pages);
-    [pages[index], pages[next]] = [pages[next], pages[index]];
+    const target = Math.min(pages.length - 1, Math.max(0, edit.moveTo));
+    if (target === index) return makeScan(dir, pages);
+    pages.splice(target, 0, ...pages.splice(index, 1));
   }
   const part = new File(dir, 'pages.part');
   const layout: PageLayout = { order: pages.map(page => page.n), removed: [...removed] };

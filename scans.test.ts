@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import type { SkImage } from '@shopify/react-native-skia';
-import { copyNewPage, copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScanBatches, listScans, renameScan, replacePage, nextPageNumber, scanName } from './scans';
+import { copyNewPage, copyPage, deleteScan, editScanPage, heldPhoto, keepOriginal, listScanBatches, listScans, renameScan, replacePage, nextPageNumber, scanName, scanTitle } from './scans';
 
 // In-memory file system: uri -> directory marker or file text. Moves finish on a later tick.
 const mockFs = { nodes: new Map<string, string>(), failMoveAt: 0, moves: 0, failDelete: false, failRename: false, interruptMoveCopy: false, reads: 0, listings: [] as string[], nameReads: 0, unreadable: '' };
@@ -192,7 +192,7 @@ it('listScans orders pages numerically and skips empty or non-numeric folders', 
 it('keeps the edited order and page identities on reload, even when deleted files survive', () => {
   putScan('5', ['p1.jpg', 'o1.jpg', 'f1.json', 'p2.jpg', 'p3.jpg', 'o3.jpg', 'f3.json']);
   const [first, second, third] = listScans()[0].pages;
-  editScanPage('5', third, 'earlier');
+  editScanPage('5', third, { moveTo: 1 });
   expect(listScans()[0].pages).toEqual([first, third, second]);
   mockFs.failDelete = true;
   expect(editScanPage('5', first, 'delete').pages).toEqual([third, second]);
@@ -207,7 +207,7 @@ it('keeps the edited order and page identities on reload, even when deleted file
 it('keeps the previous order and source files when publishing a deletion fails', () => {
   putScan('5', ['p1.jpg', 'p2.jpg', 'o2.jpg', 'f2.json']);
   const [first, second] = listScans()[0].pages;
-  editScanPage('5', second, 'earlier');
+  editScanPage('5', second, { moveTo: 0 });
   mockFs.failRename = true;
   expect(() => editScanPage('5', second, 'delete')).toThrow('rename failed');
   expect(listScans()[0].pages).toEqual([second, first]);
@@ -236,7 +236,7 @@ it('retries an interrupted rotation recovery without publishing a partial page',
 
   expect(listScans()[0].pages).toEqual(available);
   expect(nextPageNumber('5')).toBe(4);
-  expect(() => editScanPage('5', available[0], 'later')).toThrow('could not recover rotation');
+  expect(() => editScanPage('5', available[0], { moveTo: 1 })).toThrow('could not recover rotation');
   // A stopped copy-based rename may leave part of the destination beside the complete source.
   put(page, 'partial copy');
   mockFs.failRename = false;
@@ -437,4 +437,22 @@ it('listScans ignores a page filter record', () => {
 
 it('formats the scan name in local time', () => {
   expect(scanName(new Date(2026, 10, 3, 9, 5))).toBe('Scan 2026-11-03 09.05');
+});
+
+it('moves a page several places at once and keeps that order on reload', () => {
+  for (const n of [1, 2, 3, 4]) mockFs.nodes.set(`file:///doc/scans/5/p${n}.jpg`, `page-${n}`);
+  mockFs.nodes.set('file:///doc/scans', DIR);
+  mockFs.nodes.set('file:///doc/scans/5', DIR);
+  const [first, second, third, fourth] = listScans()[0].pages;
+  expect(editScanPage('5', first, { moveTo: 2 }).pages).toEqual([second, third, first, fourth]);
+  editScanPage('5', fourth, { moveTo: 0 });
+  expect(listScans()[0].pages).toEqual([fourth, second, third, first]);
+});
+
+it('shows an unnamed scan by its date and keeps a name the user chose', () => {
+  const now = new Date(2026, 11, 22, 18, 0);
+  const at = (date: Date, name = scanName(date)) => scanTitle({ id: String(date.getTime()), name, pages: [] }, now);
+  expect(at(new Date(2026, 11, 2, 9, 5))).toBe('2 Dec, 09:05');
+  expect(at(new Date(2025, 0, 31, 23, 40))).toBe('31 Jan 2025, 23:40');
+  expect(at(new Date(2026, 11, 2, 9, 5), 'Tax receipts')).toBe('Tax receipts');
 });

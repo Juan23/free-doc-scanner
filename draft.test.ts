@@ -274,7 +274,7 @@ it('resumes Add pages in capture order after a reorder, deletion and partial pub
     mockFs.nodes.set(`${root}/100/o${n}.jpg`, `untouched-${n}`);
   }
   const [first, second, third] = listScans()[0].pages;
-  editScanPage('100', second, 'earlier');
+  editScanPage('100', second, { moveTo: 0 });
   editScanPage('100', third, 'delete');
   expect(listScans()[0].pages).toEqual([second, first]);
   const draft = newDraft(listScans()[0]);
@@ -330,4 +330,32 @@ it('finishes without walking or repairing unrelated scans in history', async () 
   const scan = await finishDraft(draft, () => {});
   expect(scan.pages).toHaveLength(1);
   expect(mockFs.nodes.get(older + '/p1.jpg.tmp')).toBe('other write');
+});
+
+it('publishes pages filtered during capture without filtering them again on Finish scan', async () => {
+  const filteredDuring: string[] = [];
+  let stage = 'capture';
+  jest.mocked(cleanPages).mockImplementation(async ([page], filter) => {
+    const record = page.replace(/p(\d+)\.jpg$/, 'f$1.json');
+    if (record === page) return 1;
+    if (mockFs.nodes.has(record)) return 0;
+    await keepOriginal(page);
+    filteredDuring.push(stage);
+    mockFs.nodes.set(page, `clean-${mockFs.nodes.get(page)}`);
+    mockFs.nodes.set(record, JSON.stringify(filter));
+    return 0;
+  });
+  const draft = newDraft();
+  const queue = draftQueue(draft, () => {});
+  for (const name of ['first', 'second']) {
+    mockFs.nodes.set('camera', name);
+    const page = await acceptPage(draft, 'camera', corners);
+    queue.enqueue(page, { crop: async (_corners, path) => { mockFs.nodes.set(path, `crop-${name}`); }, dispose() {} });
+    await queue.start();
+  }
+  stage = 'finish';
+  const scan = await finishDraft(readDraft()!, () => {});
+  expect(filteredDuring).toEqual(['capture', 'capture']);
+  expect(scan.pages.map(page => mockFs.nodes.get(page))).toEqual(['clean-crop-first', 'clean-crop-second']);
+  expect(scan.pages.map(page => mockFs.nodes.get(page.replace('/p', '/o')))).toEqual(['crop-first', 'crop-second']);
 });

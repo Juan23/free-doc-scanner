@@ -1,19 +1,22 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import { cropPage, type Quad } from './crop';
 import { cleanPages, defaultFilter, type Filter } from './clean';
-import { copyNewPage, nextPageNumber, nextScanId, scanFolder, toScan, type Scan } from './scans';
+import { copyNewPage, filterRecordOf, nextPageNumber, nextScanId, originalOf, scanFolder, toScan, type Scan } from './scans';
 
 export type DraftPage = { shot: string; corners: Quad; output: string };
 export type Draft = { revision: number; scanId: string; first: number; firstPosition?: number; added: boolean; pages: DraftPage[]; filter: Filter; finalizing?: boolean };
 type ReviewedPhoto = { crop: (corners: Quad, dest: string) => Promise<void>; dispose: () => void };
 
+const SHOT_SUFFIX = '-shot.jpg';
+
 const folder = () => new Directory(Paths.document, 'capture-draft');
 
 function pruneDraft(draft: Draft) {
-  const retained = new Set(draft.pages.flatMap(({ shot, output }) => [shot, output, `${output}.part`]));
+  // Every file of an accepted page starts with its shot's name: the crop, its original and its filter record.
+  const retained = draft.pages.map(({ shot }) => shot.slice(0, -SHOT_SUFFIX.length));
   try {
     for (const file of folder().list()) {
-      if (file.name !== `${draft.revision}.json` && !retained.has(file.uri)) {
+      if (file.name !== `${draft.revision}.json` && !retained.some(page => file.uri.startsWith(page))) {
         try { file.delete(); } catch {}
       }
     }
@@ -83,8 +86,8 @@ export async function acceptPage(draft: Draft, uri: string, corners: Quad, repla
   const name = `${draft.revision + 1}-${Date.now()}`;
   const dir = folder();
   dir.create({ idempotent: true, intermediates: true });
-  const shot = new File(dir, `${name}-shot.jpg`);
-  const page = { shot: shot.uri, corners, output: new File(dir, `${name}-crop.jpg`).uri };
+  const shot = new File(dir, `${name}${SHOT_SUFFIX}`);
+  const page = { shot: shot.uri, corners, output: new File(dir, `${name}-p1.jpg`).uri };
   const pages = [...draft.pages];
   if (replace === undefined) pages.push(page); else pages[replace] = page;
   const next = { ...draft, pages };
@@ -121,6 +124,8 @@ export function draftQueue(draft: Draft, changed: () => void) {
           if (photo) await photo.crop(page.corners, part);
           else await cropPage(page.shot, page.corners, part);
           new File(part).rename(new File(page.output).name);
+          // Finish scan filters any page this misses.
+          if (!paused) await cleanPages([page.output], draft.filter).catch(() => {});
         } catch {
           failed.add(page);
         } finally {
@@ -167,6 +172,19 @@ export function pageFailure(action: 'prepare' | 'save' | 'filter', numbers: numb
   return `Could not ${action} ${pages} ${numbers.join(', ')}.`;
 }
 
+async function publishDraftPage(output: string, dest: string): Promise<void> {
+  // The original goes first: a retry would otherwise keep the filtered page as the untouched one.
+  const original = originalOf(output);
+  if (original !== output && new File(original).exists && !new File(originalOf(dest)).exists) {
+    await copyNewPage(original, originalOf(dest));
+  }
+  await copyNewPage(output, dest);
+  const record = filterRecordOf(output);
+  if (record !== output && new File(record).exists) {
+    await new File(record).copy(new File(filterRecordOf(dest)), { overwrite: true });
+  }
+}
+
 /** Stable destination numbers and retained sources make every interrupted copy/filter retryable. */
 export async function finishDraft(draft: Draft, progress: (n: number, total: number) => void): Promise<Scan> {
   const dir = scanFolder(draft.scanId);
@@ -184,7 +202,7 @@ export async function finishDraft(draft: Draft, progress: (n: number, total: num
     const position = draftPagePosition(draft, i);
     const dest = new File(dir, `p${draft.first + i}.jpg`);
     try {
-      if (!dest.exists) await copyNewPage(page.output, dest.uri);
+      if (!dest.exists) await publishDraftPage(page.output, dest.uri);
     } catch {
       failedCopies.push(position);
       continue;

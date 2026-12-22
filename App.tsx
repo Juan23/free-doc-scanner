@@ -9,10 +9,8 @@ import {
   AppState,
   BackHandler,
   FlatList,
-  Image,
   Linking,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -21,16 +19,18 @@ import {
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { cleanPages, setDefaultFilter, type Filter } from './clean';
 import { clearScannerCache, pagesToSave, saveJpegs, savePdf } from './save';
-import { deleteScan, editScanPage, listScanBatches, listScans, readHistoryScan, renameScan, scanExists, type PageEdit, type Scan } from './scans';
+import { deleteScan, editScanPage, listScanBatches, listScans, readHistoryScan, renameScan, scanExists, scanTitle, type PageEdit, type Scan } from './scans';
 import { rotatePage, type RotationSession } from './upright';
 import { discardDraft, newDraft, pageFailure, readDraft, type Draft } from './draft';
-import { MotionButton } from './scannerMotion';
+import { CameraLayer, MotionButton, ScreenLayer } from './scannerMotion';
 import { Capture } from './Capture';
 import { Detail } from './Detail';
+import { ManagePages } from './ManagePages';
+import { PageTile } from './PageImage';
 import type { ExportKind } from './DetailControls';
 import { useDelayedProgress } from './ScanProgress';
 import { errorText, impactFeedback, notify, selectFeedback } from './scannerFeedback';
-import { bottomPad, C, jpegDestination, pagesLabel } from './scannerUi';
+import { bottomPad, C, jpegDestination, pagesLabel, RADIUS, ui } from './scannerUi';
 
 const exportSound = requireOptionalNativeModule<{ play(): Promise<void> }>('ExportSound');
 const PILL_H = 52;
@@ -393,22 +393,32 @@ function Root() {
     return true;
   }
 
-  function changePage(uri: string, edit: PageEdit) {
-    if (!open || inFlight.current) return;
+  /** Resolves true once a move is saved. A delete asks first, so it resolves false. */
+  async function changePage(uri: string, edit: PageEdit) {
+    if (!open || inFlight.current) return false;
     const scan = open;
+    let saved = false;
     const apply = () => guarded(async () => {
       if (resolvePageDraft(scan)) return;
       const updated = editScanPage(scan.id, uri, edit);
       setOpen(updated);
       setScans(previous => previous.map(item => item.id === scan.id ? updated : item));
       if (edit === 'delete') setSelectedPageUris(previous => previous?.filter(page => page !== uri) ?? null);
+      saved = true;
     }, edit === 'delete' ? 'Could not delete page' : 'Could not move page');
-    if (edit !== 'delete') { void apply(); return; }
-    if (scan.pages.length === 1) { confirmDelete(true); return; }
+    if (edit !== 'delete') {
+      await apply();
+      return saved;
+    }
+    if (scan.pages.length === 1) {
+      confirmDelete(true);
+      return false;
+    }
     Alert.alert(`Delete page ${scan.pages.indexOf(uri) + 1}?`, 'Files you already saved stay.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: apply },
     ]);
+    return false;
   }
 
   function confirmDelete(lastPage = false) {
@@ -441,47 +451,13 @@ function Root() {
     ]);
   }
 
+  const covered = !!open || !!capture;
   return (
     <View style={styles.screen}>
-      {capture ? (
-        <Capture
-          draft={capture.draft}
-          finishOnOpen={capture.finishOnOpen}
-          onPrepareFailed={message => {
-            setCapture(null);
-            offerDraft(capture.draft, message);
-          }}
-          onEnd={endCapture}
-        />
-      ) : open && managing ? (
-        <ManagePages scan={open} busy={busy} shown={shown} onEdit={changePage} onDone={() => setManaging(false)} />
-      ) : open ? (
-        <Detail
-          scan={open}
-          initiallyEditFirstPage={initiallyEditFirstPage}
-          busy={busy}
-          isBusy={() => inFlight.current}
-          progressStatus={progress.status}
-          message={message}
-          selectedPageUris={selectedPageUris}
-          onPick={setSelectedPageUris}
-          shown={shown}
-          edits={edits}
-          turns={turns}
-          onBack={() => setOpen(null)}
-          onDelete={() => confirmDelete()}
-          onManage={() => { setInitiallyEditFirstPage(false); setManaging(true); }}
-          nameDraft={nameDraft}
-          onNameChange={setNameDraft}
-          onSaveName={saveName}
-          onAdd={addToOpen}
-          onRotate={rotate}
-          onFilterPage={(page, filter, kindChanged) => filterPages([page], filter, false, kindChanged)}
-          onFilterPages={(pages, filter, kindChanged) => filterPages(pages, filter, true, kindChanged)}
-          onUseForNewScans={useForNewScans}
-          onSave={save}
-        />
-      ) : (
+      <View
+        style={ui.flex}
+        accessibilityElementsHidden={covered}
+        importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'}>
         <Home
           scans={scans}
           loading={!historyLoaded}
@@ -491,7 +467,53 @@ function Root() {
           onScan={scanNew}
           onOpen={(s) => { setExportSoundEnabled(false); setMessage(''); setSelectedPageUris(null); setInitiallyEditFirstPage(false); setOpen(s); }}
         />
-      )}
+      </View>
+      <ScreenLayer covered={managing || !!capture}>
+        {open && (
+          <Detail
+            key={open.id}
+            scan={open}
+            initiallyEditFirstPage={initiallyEditFirstPage}
+            busy={busy}
+            isBusy={() => inFlight.current}
+            progressStatus={progress.status}
+            message={message}
+            selectedPageUris={selectedPageUris}
+            onPick={setSelectedPageUris}
+            shown={shown}
+            edits={edits}
+            turns={turns}
+            onBack={() => setOpen(null)}
+            onDelete={() => confirmDelete()}
+            onManage={() => setManaging(true)}
+            nameDraft={nameDraft}
+            onNameChange={setNameDraft}
+            onSaveName={saveName}
+            onAdd={addToOpen}
+            onRotate={rotate}
+            onFilterPage={(page, filter, kindChanged) => filterPages([page], filter, false, kindChanged)}
+            onFilterPages={(pages, filter, kindChanged) => filterPages(pages, filter, true, kindChanged)}
+            onUseForNewScans={useForNewScans}
+            onSave={save}
+          />
+        )}
+      </ScreenLayer>
+      <ScreenLayer>
+        {open && managing ? <ManagePages scan={open} busy={busy} shown={shown} onEdit={changePage} onDone={() => setManaging(false)} /> : null}
+      </ScreenLayer>
+      <CameraLayer>
+        {capture && (
+          <Capture
+            draft={capture.draft}
+            finishOnOpen={capture.finishOnOpen}
+            onPrepareFailed={message => {
+              setCapture(null);
+              offerDraft(capture.draft, message);
+            }}
+            onEnd={endCapture}
+          />
+        )}
+      </CameraLayer>
       {cameraRecovery && (
         <View style={[StyleSheet.absoluteFill, styles.backdrop, styles.savingOverlay]}>
           <View style={styles.savingCard}>
@@ -500,64 +522,19 @@ function Root() {
               {cameraRecovery.canAskAgain ? 'Allow camera access to scan.' : 'Allow camera access in Settings to scan.'}
             </Text>
             <View style={styles.permissionActions}>
-              <Pressable disabled={busy} style={[styles.action, styles.secondary, busy && styles.disabled]} onPress={cancelCameraRecovery}>
-                <Text style={styles.secondaryText}>Cancel</Text>
-              </Pressable>
-              <Pressable disabled={busy} style={[styles.action, styles.primary, busy && styles.disabled]} onPress={cameraRecovery.canAskAgain
+              <MotionButton disabled={busy} style={[ui.action, ui.secondary]} onPress={cancelCameraRecovery}>
+                <Text style={ui.secondaryText}>Cancel</Text>
+              </MotionButton>
+              <MotionButton disabled={busy} style={[ui.action, ui.primary]} onPress={cameraRecovery.canAskAgain
                 ? () => scanPages(cameraRecovery.scan, cameraRecovery.resumed)
                 : openCameraSettings}>
-                <Text style={styles.primaryText}>{cameraRecovery.canAskAgain ? 'Retry' : 'Open Settings'}</Text>
-              </Pressable>
+                <Text style={ui.actionText}>{cameraRecovery.canAskAgain ? 'Retry' : 'Open Settings'}</Text>
+              </MotionButton>
             </View>
           </View>
         </View>
       )}
       <StatusBar style={capture ? 'light' : 'dark'} />
-    </View>
-  );
-}
-
-function ManagePages({ scan, busy, shown, onEdit, onDone }: {
-  scan: Scan;
-  busy: boolean;
-  shown: (uri: string) => string;
-  onEdit: (uri: string, edit: PageEdit) => void;
-  onDone: () => void;
-}) {
-  const insets = useSafeAreaInsets();
-  return (
-    <View style={[styles.flex, { paddingTop: insets.top + 8, paddingBottom: bottomPad(insets.bottom) }]}>
-      <View style={styles.manageNav}>
-        <Text style={styles.navCount} maxFontSizeMultiplier={1.5}>Manage pages</Text>
-        <Pressable accessibilityRole="button" disabled={busy} onPress={onDone} style={styles.navButton}>
-          <Text style={styles.selectText} maxFontSizeMultiplier={1.5}>Done</Text>
-        </Pressable>
-      </View>
-      <FlatList
-        data={scan.pages}
-        keyExtractor={uri => uri}
-        contentContainerStyle={styles.gridContent}
-        renderItem={({ item: uri, index }) => (
-          <View style={styles.manageRow}>
-            <Image source={{ uri: shown(uri) }} style={styles.manageThumb} resizeMode="contain" resizeMethod="resize" />
-            <Text style={styles.manageNumber} maxFontSizeMultiplier={1.5}>Page {index + 1}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Move page ${index + 1} earlier`}
-              disabled={busy || index === 0} onPress={() => onEdit(uri, 'earlier')}
-              style={[styles.navButton, (busy || index === 0) && styles.disabled]}>
-              <Text style={styles.moveArrow} maxFontSizeMultiplier={1.5}>↑</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Move page ${index + 1} later`}
-              disabled={busy || index === scan.pages.length - 1} onPress={() => onEdit(uri, 'later')}
-              style={[styles.navButton, (busy || index === scan.pages.length - 1) && styles.disabled]}>
-              <Text style={styles.moveArrow} maxFontSizeMultiplier={1.5}>↓</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Delete page ${index + 1}`}
-              disabled={busy} onPress={() => onEdit(uri, 'delete')} style={[styles.navButton, busy && styles.disabled]}>
-              <Text style={styles.menuText} maxFontSizeMultiplier={1.5}>Delete</Text>
-            </Pressable>
-          </View>
-        )}
-      />
     </View>
   );
 }
@@ -603,35 +580,34 @@ function Home(props: {
   } else {
     body = (
       <FlatList
-        style={styles.flex}
+        style={ui.flex}
         contentContainerStyle={[styles.gridList, { paddingBottom: pillRoom + 24 }]}
         data={props.scans}
         numColumns={2}
         columnWrapperStyle={styles.gridRow}
         keyExtractor={(s) => s.id}
         renderItem={({ item }) => (
-          <Pressable
+          <MotionButton
             accessibilityRole="button"
-            accessibilityLabel={`${item.name}, ${pagesLabel(item.pages.length)}`}
+            accessibilityLabel={`${scanTitle(item)}, ${pagesLabel(item.pages.length)}`}
             accessibilityState={{ disabled: props.busy }}
             disabled={props.busy}
             onPress={() => props.onOpen(item)}
-            style={[styles.card, { width: card }, props.busy && styles.disabled]}>
-            <View style={styles.tile}>
-              <Image source={{ uri: props.shown(item.pages[0]) }} style={styles.tilePage} resizeMode="contain" resizeMethod="resize" />
-            </View>
+            unstable_pressDelay={80}
+            style={[styles.card, { width: card }]}>
+            <PageTile uri={props.shown(item.pages[0])} width={card} />
             <View>
-              <Text style={styles.cardName} numberOfLines={2}>{item.name}</Text>
+              <Text style={styles.cardName} numberOfLines={2}>{scanTitle(item)}</Text>
               <Text style={styles.cardSub}>{pagesLabel(item.pages.length)}</Text>
             </View>
-          </Pressable>
+          </MotionButton>
         )}
       />
     );
   }
   const grid = props.scans.length > 0;
   return (
-    <View style={[styles.flex, { paddingTop: insets.top + 16 }]}>
+    <View style={[ui.flex, { paddingTop: insets.top + 16 }]}>
       {header}
       {props.pendingRotation && (
         <View style={styles.homeHeader}>
@@ -647,7 +623,7 @@ function Home(props: {
           accessibilityState={{ disabled: scanDisabled }}
           disabled={scanDisabled}
           onPress={props.onScan}
-          style={[styles.pill, scanDisabled && styles.disabled]}>
+          style={[styles.pill, waitingForCards && ui.disabled]}>
           <ScanIcon />
           <Text style={styles.scanButtonText} maxFontSizeMultiplier={1.5}>Scan</Text>
         </MotionButton>
@@ -716,12 +692,10 @@ function LockIcon() {
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: '#fff' },
   savingOverlay: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
-  savingCard: { alignItems: 'center', gap: 12, padding: 20, borderRadius: 16, backgroundColor: '#fff' },
+  savingCard: { alignItems: 'center', gap: 12, padding: 20, borderRadius: RADIUS.button, backgroundColor: '#fff' },
   permissionActions: { flexDirection: 'row', alignSelf: 'stretch', gap: 8 },
-  disabled: { opacity: 0.4 },
   homeHeader: { paddingHorizontal: 20, paddingBottom: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12 },
   homeTitle: { fontSize: 34, lineHeight: 41, fontWeight: '700', letterSpacing: -0.5, color: C.text },
   privacy: { marginTop: 2, flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -739,24 +713,13 @@ const styles = StyleSheet.create({
   lockBody: { width: 10, height: 7, marginTop: -1, borderRadius: 2, backgroundColor: C.muted },
   gridList: { paddingHorizontal: 20, paddingTop: 8 },
   card: { gap: 10 },
-  tile: {
-    aspectRatio: 0.83,
-    maxHeight: 300,
-    borderRadius: 14,
-    backgroundColor: C.tile,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  tilePage: { width: '78%', height: '86%', boxShadow: '0 3px 8px rgba(21,23,28,0.12)' },
   cardName: { fontSize: 16, lineHeight: 21, fontWeight: '600', color: C.text },
   cardSub: { marginTop: 2, fontSize: 13, lineHeight: 18, color: C.muted },
   pillWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
   pill: {
     minHeight: PILL_H,
     paddingHorizontal: 48,
-    borderRadius: 15,
+    borderRadius: RADIUS.button,
     backgroundColor: C.accent,
     flexDirection: 'row',
     alignItems: 'center',
@@ -796,21 +759,6 @@ const styles = StyleSheet.create({
     gap: 9,
   },
   artLine: { height: 4, borderRadius: 2, backgroundColor: '#D5D9DF' },
-  navCount: { flexShrink: 0, textAlign: 'center', fontSize: 17, fontWeight: '600', color: C.text },
-  navButton: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  selectText: { fontSize: 16, fontWeight: '500', color: C.accent },
-  gridContent: { paddingHorizontal: 20 },
   gridRow: { gap: 16, marginBottom: 24 },
-  menuText: { fontSize: 16, fontWeight: '500', color: C.danger },
-  manageNav: { paddingHorizontal: 20, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  manageRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.hairline },
-  manageThumb: { width: 44, height: 58, borderRadius: 5, backgroundColor: C.tile },
-  manageNumber: { flex: 1, paddingHorizontal: 8, color: C.text, fontSize: 16 },
-  moveArrow: { color: C.accent, fontSize: 22 },
-  action: { flex: 1, minHeight: 52, paddingVertical: 8, paddingHorizontal: 4, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  primary: { backgroundColor: C.accent },
-  secondary: { backgroundColor: C.accentSoft },
-  primaryText: { fontSize: 17, fontWeight: '600', color: '#fff', textAlign: 'center' },
-  secondaryText: { fontSize: 17, fontWeight: '600', color: C.accent, textAlign: 'center' },
-  backdrop: { backgroundColor: 'rgba(21,23,28,.42)' },
+  backdrop: { backgroundColor: C.backdrop },
 });

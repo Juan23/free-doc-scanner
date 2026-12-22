@@ -4,9 +4,12 @@ import App from './App';
 import { finishDraft } from './draft';
 import { heldPhoto, listScans } from './scans';
 import { saveJpegs, savePdf } from './save';
-import { cleanPages, setDefaultFilter, sharedFilter, strengthPreview, type Filter } from './clean';
+import { cleanPages, filterPreviews, setDefaultFilter, sharedFilter, strengthPreview, type Filter } from './clean';
 import { rotatePage } from './upright';
 import { Alert, Animated, Platform } from 'react-native';
+
+// Longer than the zoom animation.
+const zoomSettles = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
 
 it('disables Before when an older page has no original', async () => {
   jest.mocked(heldPhoto).mockImplementation(p => p);
@@ -259,6 +262,7 @@ it('shows a detail-sized strength preview in the same position as the original a
     await act(async () => page().props.onTouchEnd({ nativeEvent: { timestamp: timestamp + pressDurationMs, touches: [] } }));
   }
   const transform = () => page().queryAll(node => !!node.props.style?.transform)[0].props.style.transform;
+  await zoomSettles();
   const inspected = transform();
   await pressText('Strength');
   expect(inspected).toEqual([{ translateX: 40 }, { translateY: 0 }, { scale: 2 }]);
@@ -443,4 +447,52 @@ it('warms the strength preview only for the page where a swipe settles', async (
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('keeps both pages and the filter pictures drawn while a swipe changes the current page', async () => {
+  const picture = { dispose() {} } as unknown as NonNullable<Awaited<ReturnType<typeof filterPreviews>>>['clean'];
+  jest.mocked(filterPreviews)
+    .mockResolvedValueOnce({ original: picture, clean: picture, gray: picture })
+    .mockReturnValue(new Promise(() => {}));
+  jest.mocked(finishDraft).mockResolvedValue({ ...scan, pages: ['p1.jpg', 'p2.jpg'] });
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  await press(label('Edit page 1'));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+  const pager = find(node => node.type === 'FlatList' && node.props.pagingEnabled);
+  const images = () => pager.queryAll(node => node.type === 'Image');
+  const pictures = () => label('Clean').queryAll(node => node.type === 'SkiaImage');
+  const before = images();
+  expect(before.map(image => image.props.source.uri)).toEqual(['p1.jpg', 'p2.jpg']);
+  expect(pictures()).toHaveLength(1);
+  await act(async () => pager.props.onScroll({ nativeEvent: { contentOffset: { x: 400 } } }));
+  expect(hasText('2')).toBe(true);
+  images().forEach((image, index) => expect(image).toBe(before[index]));
+  expect(pictures()).toHaveLength(1);
+});
+
+it('lets a flicked page glide on, and holds it where a resting finger lifts', async () => {
+  await acceptFirstPage();
+  await pressText('Finish scan');
+  const pager = find(node => node.type === 'FlatList' && node.props.pagingEnabled);
+  await act(async () => pager.props.onLayout({ nativeEvent: { layout: { height: 600 } } }));
+  const page = () => label('Page 1 of 1');
+  const send = (event: string, timestamp: number, xs: number[]) => act(async () => {
+    page().props[event]({ nativeEvent: { timestamp, touches: xs.map((locationX, identifier) => ({ identifier, locationX, locationY: 300 })) } });
+  });
+  const left = () => page().queryAll(node => !!node.props.style?.transform)[0].props.style.transform[0].translateX;
+  await send('onTouchStart', 0, [100, 300]);
+  await send('onTouchMove', 20, [0, 400]);
+  await send('onTouchEnd', 40, []);
+  const pan = async (liftAt: number) => {
+    await send('onTouchStart', 1000, [200]);
+    await send('onTouchMove', 1016, [215]);
+    await send('onTouchMove', 1032, [230]);
+    await send('onTouchEnd', liftAt, []);
+    const lifted = left();
+    await zoomSettles();
+    return left() - lifted;
+  };
+  expect(await pan(1500)).toBe(0);
+  expect(await pan(1040)).toBeGreaterThan(20);
 });

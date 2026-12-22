@@ -4,7 +4,7 @@ import { createRoot, type Root, type TestInstance } from 'test-renderer';
 import App from './App';
 import { acceptPage, draftQueue, finishDraft, newDraft, readDraft, type Draft } from './draft';
 import { heldPhoto, listScanBatches, listScans, scanExists } from './scans';
-import { cleanPages, sharedFilter, strengthPreview } from './clean';
+import { cleanPages, filterPreviews, sharedFilter, strengthPreview } from './clean';
 import { Animated, Linking, type AppStateStatus } from 'react-native';
 
 const mockDisposePhoto = jest.fn();
@@ -18,11 +18,11 @@ jest.mock('react-native', () => ({
     useImperativeHandle(ref, () => ({ measure: (callback: (...box: number[]) => void) => callback(0, 0, 400, 500, 20, 60) }));
     return createElement('View', props);
   },
-  Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner',
+  Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner', ScrollView: 'ScrollView',
   Animated: {
     View: 'AnimatedView',
     createAnimatedComponent: (component: unknown) => component,
-    timing: jest.fn(() => ({ start() {}, stop() {} })),
+    timing: jest.fn(),
   },
   useAnimatedValue: () => {
     const { useState } = jest.requireActual<typeof React>('react');
@@ -83,10 +83,10 @@ jest.mock('./crop', () => ({
   isConvex: jest.requireActual<typeof import('./crop')>('./crop').isConvex,
 }));
 jest.mock('./clean', () => ({
-  cleanPages: jest.fn(), setDefaultFilter: jest.fn(), filterPreviews: async () => null,
+  cleanPages: jest.fn(), setDefaultFilter: jest.fn(), filterPreviews: jest.fn(),
   sharedFilter: jest.fn(), strengthPreview: jest.fn(),
 }));
-jest.mock('./scans', () => ({ deleteScan: jest.fn(), listScans: jest.fn(), listScanBatches: jest.fn(), scanExists: jest.fn(), readHistoryScan: jest.fn(), heldPhoto: jest.fn(), renameScan: jest.fn(), MAX_SCAN_NAME_LENGTH: 56, editScanPage: jest.fn() }));
+jest.mock('./scans', () => ({ deleteScan: jest.fn(), listScans: jest.fn(), listScanBatches: jest.fn(), scanExists: jest.fn(), readHistoryScan: jest.fn(), heldPhoto: jest.fn(), scanTitle: (item: { name: string }) => item.name, renameScan: jest.fn(), MAX_SCAN_NAME_LENGTH: 56, editScanPage: jest.fn() }));
 jest.mock('./upright', () => ({ rotatePage: jest.fn() }));
 jest.mock('./save', () => ({
   pagesToSave: jest.requireActual<typeof import('./save')>('./save').pagesToSave,
@@ -115,7 +115,7 @@ beforeEach(() => {
   jest.mocked(listScans).mockReturnValue([]);
   jest.mocked(scanExists).mockReturnValue(true);
   jest.mocked(listScanBatches).mockImplementation(function* () { return listScans(); });
-  jest.mocked(Animated.timing).mockImplementation(() => ({ start() {}, stop() {}, reset() {} }));
+  jest.mocked(Animated.timing).mockImplementation(() => ({ start: done => done?.({ finished: true }), stop() {}, reset() {} }));
   mockExportSound.mockResolvedValue(undefined);
   mockImpact.mockResolvedValue(undefined);
   mockNotification.mockResolvedValue(undefined);
@@ -125,6 +125,7 @@ beforeEach(() => {
   mockTakePicture.mockResolvedValue({ uri: 'camera' });
   jest.mocked(readDraft).mockReturnValue(null);
   jest.mocked(sharedFilter).mockReturnValue(null);
+  jest.mocked(filterPreviews).mockResolvedValue(null);
   jest.mocked(cleanPages).mockImplementation(async (pages, _filter, _progress, result) => {
     for (const uri of pages) result?.({ uri, status: 'changed', written: true });
     return 0;

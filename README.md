@@ -9,11 +9,11 @@ A lightweight, free document scanner for iOS and Android. Scan a document and sa
 - Camera access is requested when you scan. If access is denied, choose **Retry** or **Open Settings**. On the resume prompt, tap **Finish scan** to save accepted pages without camera access. Tap **Resume** to take or retake photos. The draft keeps its original scan.
 - Sound starts off. Tap the speaker icon in the camera to hear the shutter and a short confirmation after each successful export. Opening a scan from history starts silent.
 - A new one-page scan opens with **Save JPEG** and **Save PDF**. Tap **Pages** to return to the grid. In a multi-page scan, **Done** closes the editor.
-- Open **More** and tap **Rename** to change the name used in history and exports. Save an empty name to restore the date and time.
-- Open **More** and choose **Manage pages** to move or delete a page. Exports follow the saved order. Deleting the last page asks you to delete the scan.
+- Open **More** and tap **Rename** to change the name used in history and exports. An unnamed scan shows its date and time. Save an empty name to restore them.
+- Open **More** and choose **Manage pages** to drag a page to a new place or delete it. Exports follow the saved order. Deleting the last page asks you to delete the scan.
 - Use **Select** and **Save or filter** to filter just the picked pages or export them.
 - New scans start with Clean at Normal strength. Clean brightens shaded paper, darkens text and preserves the colour of pictures. Grayscale cleans to grey, and Original keeps the photos.
-- For Clean and Grayscale, tap **Strength** to open the Light-to-Strong slider. The preview updates as you drag, and the slider snaps to Normal near the middle. Original has no strength setting.
+- For Clean and Grayscale, tap **Strength** to show or hide the Light-to-Strong slider. The preview updates as you drag, and the slider snaps to Normal near the middle. Original has no strength setting.
 - Page edits affect the current scan. **Apply to all** applies the current page's filter and strength to the whole scan. Each edit starts from the untouched photo.
 - Open the page editor’s **…** menu and tap **Use for new scans** to save the current filter and strength as the default. The choice survives closing the app. A resumed capture keeps the settings it started with.
 - Upright pages: a page of text scanned sideways or upside down is turned upright when the app can tell which way is up, whatever the filter, and Rotate in the page editor turns it by hand.

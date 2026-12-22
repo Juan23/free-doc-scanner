@@ -6,6 +6,10 @@ import { deleteScan, editScanPage, listScanBatches, listScans, readHistoryScan, 
 import { saveJpegs, savePdf } from './save';
 import { Alert } from 'react-native';
 
+const stepPage = (name: string, actionName: 'increment' | 'decrement') => act(async () => {
+  label(name).props.onAccessibilityAction({ nativeEvent: { actionName } });
+});
+
 it('cancels an inline name edit and uses the saved name in detail, history and exports', async () => {
   jest.mocked(listScans).mockReturnValue([scan]);
   jest.mocked(renameScan).mockResolvedValue('Tax receipts');
@@ -105,8 +109,8 @@ it('moves a saved page and asks before deleting the page at its new position', a
   await press(label('More'));
   expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Manage pages')).toHaveLength(1);
   await press(label('Manage pages'));
-  await press(label('Move page 2 earlier'));
-  expect(editScanPage).toHaveBeenCalledWith(scan.id, 'p2.jpg', 'earlier');
+  await stepPage('Move page 2', 'decrement');
+  expect(editScanPage).toHaveBeenCalledWith(scan.id, 'p2.jpg', { moveTo: 0 });
   await press(label('Delete page 2'));
   expect(editScanPage).toHaveBeenCalledTimes(1);
   expect(Alert.alert).toHaveBeenLastCalledWith('Delete page 2?', expect.any(String), expect.any(Array));
@@ -194,7 +198,72 @@ it('offers draft recovery before changing the order of a partially published sca
   await press(label('More'));
   await press(label('Manage pages'));
   jest.mocked(readDraft).mockReturnValue({ ...draft, finalizing: true, added: true, first: 2 });
-  await press(label('Move page 2 earlier'));
+  await stepPage('Move page 2', 'decrement');
   expect(editScanPage).not.toHaveBeenCalled();
   expect(jest.mocked(Alert.alert).mock.lastCall?.[0]).toBe('Resume scan?');
+});
+
+it('drags a page to a new position and puts it back when the move cannot be saved', async () => {
+  const pages = ['p1.jpg', 'p2.jpg', 'p3.jpg'];
+  jest.mocked(listScans).mockReturnValue([{ ...scan, pages }]);
+  jest.mocked(editScanPage)
+    .mockReturnValueOnce({ ...scan, pages: ['p2.jpg', 'p3.jpg', 'p1.jpg'] })
+    .mockImplementationOnce(() => { throw new Error('disk full'); })
+    .mockReturnValueOnce({ ...scan, pages: ['p3.jpg', 'p1.jpg'] });
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 3 pages'));
+  await press(label('More'));
+  await press(label('Manage pages'));
+  const dragFirst = async (distance: number) => {
+    const handle = label('Move page 1').props;
+    const at = (pageY: number) => ({ nativeEvent: { pageY } });
+    await act(async () => handle.onResponderGrant(at(100)));
+    await act(async () => label('Move page 1').props.onResponderMove(at(100 + distance)));
+    const lifted = root.container.queryAll(node => node.props.accessibilityRole === 'adjustable' && node.props.accessibilityLabel === 'Move page 3')[0];
+    await act(async () => lifted.props.onResponderRelease());
+  };
+  await dragFirst(160);
+  expect(editScanPage).toHaveBeenLastCalledWith(scan.id, 'p1.jpg', { moveTo: 2 });
+  await dragFirst(500);
+  expect(editScanPage).toHaveBeenLastCalledWith(scan.id, 'p2.jpg', { moveTo: 2 });
+  expect(Alert.alert).toHaveBeenLastCalledWith('Could not move page', 'disk full');
+  await press(label('Delete page 1'));
+  expect(Alert.alert).toHaveBeenLastCalledWith('Delete page 1?', expect.any(String), expect.any(Array));
+  await act(async () => { jest.mocked(Alert.alert).mock.lastCall![2]!.find(button => button.text === 'Delete')?.onPress?.(); });
+  expect(editScanPage).toHaveBeenLastCalledWith(scan.id, 'p2.jpg', 'delete');
+});
+
+it('keeps the history list in place while a scan is open', async () => {
+  jest.mocked(listScans).mockReturnValue([scan]);
+  await act(async () => root.render(<App />));
+  const history = () => root.container.queryAll(node => node.type === 'FlatList' && node.props.data[0] === scan)[0];
+  const before = history();
+  await press(label('Scan, 1 page'));
+  await press(label('Back to Scans'));
+  expect(history()).toBe(before);
+  expect(root.container.queryAll(node => node.props.accessibilityLabel === 'Back to Scans')).toHaveLength(0);
+});
+
+it('closes the selection sheet on a long downward drag and keeps it on a short one', async () => {
+  jest.mocked(listScans).mockReturnValue([scan]);
+  await act(async () => root.render(<App />));
+  await press(label('Scan, 1 page'));
+  await pressText('Select');
+  await pressText('All');
+  await press(label('Save or filter'));
+  const open = () => root.container.queryAll(node => node.type === 'Modal' && node.props.visible).length > 0;
+  const dragBy = async (distance: number) => {
+    const handle = root.container.queryAll(node => node.props.testID === 'sheet-handle')[0].props;
+    const at = (pageY: number, timestamp: number) => ({ nativeEvent: { pageY, timestamp } });
+    await act(async () => {
+      handle.onResponderGrant(at(500, 0));
+      handle.onResponderMove(at(500 + distance, 900));
+      handle.onResponderRelease(at(500 + distance, 1000));
+    });
+  };
+  await dragBy(40);
+  expect(open()).toBe(true);
+  await dragBy(120);
+  expect(open()).toBe(false);
+  expect(label('Page 1').props.accessibilityState.checked).toBe(true);
 });

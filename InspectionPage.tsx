@@ -2,6 +2,7 @@ import type { SkImage } from '@shopify/react-native-skia';
 import { Canvas, Image as SkiaImage } from '@shopify/react-native-skia';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Image, PixelRatio, StyleSheet, useAnimatedValue, View, type GestureResponderEvent } from 'react-native';
+import { fitted } from './PageImage';
 import { animateTo } from './scannerMotion';
 
 type Point = { x: number; y: number };
@@ -10,7 +11,7 @@ type Box = { width: number; height: number };
 type Position = Point & { scale: number };
 type Touches = GestureResponderEvent['nativeEvent']['touches'];
 type Grip = Point & { span: number };
-type Gesture = { grip: Grip; position: Position; tap: boolean; started: number };
+type Gesture = { grip: Grip; position: Position; tap: boolean; started: number; pan?: { contact: Point; time: number; velocity: Point } };
 
 const FIT: Position = { x: 0, y: 0, scale: 1 };
 const MAX_ZOOM = 3;
@@ -18,6 +19,13 @@ const TAP_SLOP = 10;
 const DOUBLE_TAP_MS = 375;
 const HOLD_MS = 500;
 const DETAIL_PIXELS = 2048;
+const ZOOM_MS = 220;
+// Speeds are in points per millisecond.
+const FLING_DECAY = 0.996;
+const FLING_MAX = 4;
+const FLING_STOP = 0.02;
+// A finger that rests this long before lifting stops the page where it is.
+const FLING_REST_MS = 60;
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const point = (touch: Touches[number]): Point => ({ x: touch.locationX, y: touch.locationY });
@@ -29,12 +37,6 @@ function grip(touches: Touches): Grip {
   if (touches.length === 1) return { ...a, span: 0 };
   const b = point(touches[1]);
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, span: Math.max(1, distance(a, b)) };
-}
-
-function fitted(box: Box, photo: Box): Box {
-  if (!photo.width || !photo.height) return box;
-  const ratio = Math.min(box.width / photo.width, box.height / photo.height);
-  return { width: photo.width * ratio, height: photo.height * ratio };
 }
 
 function bounded(position: Position, page: Box, box: Box): Position {
@@ -64,6 +66,8 @@ export function InspectionPage(props: {
   label: string;
   width: number;
   height: number;
+  // Neighbours stay drawn during a swipe but take no touches.
+  active: boolean;
   saved: string;
   original: string;
   comparing: boolean;
@@ -86,7 +90,15 @@ export function InspectionPage(props: {
   const gesture = useRef<Gesture | null>(null);
   const lastTap = useRef<(Point & { time: number }) | null>(null);
   const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useLayoutEffect(() => () => clearTimeout(hold.current), []);
+  const motion = useRef<number | undefined>(undefined);
+  const stopMotion = () => {
+    if (motion.current !== undefined) cancelAnimationFrame(motion.current);
+    motion.current = undefined;
+  };
+  useLayoutEffect(() => () => {
+    clearTimeout(hold.current);
+    if (motion.current !== undefined) cancelAnimationFrame(motion.current);
+  }, []);
 
   const view = bounded(position, page, box);
   const current = () => bounded(latest.current, page, box);
@@ -94,9 +106,45 @@ export function InspectionPage(props: {
     latest.current = next;
     setPosition(next);
   };
+  const animate = (step: (elapsed: number, sinceLast: number) => boolean) => {
+    stopMotion();
+    let started: number | undefined;
+    let last = 0;
+    const tick = (now: number) => {
+      started ??= now;
+      const elapsed = now - started;
+      const running = step(elapsed, elapsed - last);
+      last = elapsed;
+      motion.current = running ? requestAnimationFrame(tick) : undefined;
+    };
+    motion.current = requestAnimationFrame(tick);
+  };
+  const glideTo = (target: Position) => {
+    const from = current();
+    animate(elapsed => {
+      const left = Math.max(0, 1 - elapsed / ZOOM_MS);
+      const progress = 1 - left ** 3;
+      const between = (a: number, b: number) => a + (b - a) * progress;
+      positionAt(left ? { x: between(from.x, target.x), y: between(from.y, target.y), scale: between(from.scale, target.scale) } : target);
+      return left > 0;
+    });
+  };
+  const fling = (velocity: Point) => {
+    animate((elapsed, sinceLast) => {
+      const speed = FLING_DECAY ** elapsed;
+      const at = current();
+      positionAt(bounded({
+        scale: at.scale,
+        x: at.x + velocity.x * speed * sinceLast / page.width,
+        y: at.y + velocity.y * speed * sinceLast / page.height,
+      }, page, box));
+      return Math.hypot(velocity.x, velocity.y) * speed > FLING_STOP;
+    });
+  };
   const begin = (event: GestureResponderEvent) => {
     const touches = pageTouches(event);
     if (!touches.length) return;
+    stopMotion();
     const contact = grip(touches);
     clearTimeout(hold.current);
     const tap = touches.length === 1;
@@ -113,6 +161,17 @@ export function InspectionPage(props: {
       props.lockPager(true);
     }
   };
+  const trackPan = (pan: Gesture, contact: Point, time: number) => {
+    const previous = pan.pan;
+    const since = previous ? time - previous.time : 0;
+    if (previous && since <= 0) return;
+    const speed = (to: number, from: number) => Math.min(FLING_MAX, Math.max(-FLING_MAX, (to - from) / since));
+    pan.pan = {
+      contact: { x: contact.x, y: contact.y },
+      time,
+      velocity: previous ? { x: speed(contact.x, previous.contact.x), y: speed(contact.y, previous.contact.y) } : { x: 0, y: 0 },
+    };
+  };
   const move = (event: GestureResponderEvent) => {
     const touches = pageTouches(event);
     const start = gesture.current;
@@ -128,6 +187,7 @@ export function InspectionPage(props: {
       positionAt(anchored(start.position, scale, start.grip, contact, page, box));
     } else if (!contact.span && start.position.scale > 1 && !start.tap) {
       positionAt(anchored(start.position, start.position.scale, start.grip, contact, page, box));
+      trackPan(start, contact, event.nativeEvent.timestamp);
     }
   };
   const end = (event: GestureResponderEvent) => {
@@ -146,12 +206,14 @@ export function InspectionPage(props: {
       const previous = lastTap.current;
       if (previous && finished.started - previous.time <= DOUBLE_TAP_MS && distance(previous, here) <= TAP_SLOP * 2) {
         const next = position.scale > 1 ? FIT : anchored(FIT, 2, here, here, page, box);
-        positionAt(next);
+        glideTo(next);
         props.lockPager(next.scale > 1);
         lastTap.current = null;
         return;
       }
       lastTap.current = { ...here, time: event.nativeEvent.timestamp };
+    } else if (finished?.pan && event.nativeEvent.timestamp - finished.pan.time < FLING_REST_MS) {
+      fling(finished.pan.velocity);
     }
     props.lockPager(position.scale > 1);
   };
@@ -177,6 +239,7 @@ export function InspectionPage(props: {
   return (
     <View
       collapsable={false}
+      pointerEvents={props.active ? 'auto' : 'none'}
       accessibilityRole="image"
       accessibilityLabel={props.label}
       accessibilityHint="Hold to show the untouched photo"

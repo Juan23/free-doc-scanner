@@ -55,12 +55,12 @@ The iOS Simulator has no camera, so scanning on iOS needs a real iPhone. An Andr
 
 ## Screen map
 
-`App.tsx` switches screens with state. There is no router.
+`App.tsx` switches screens with state. There is no router. Scans stays mounted, and the other screens slide or fade over it (`scannerMotion.tsx`). Shared colours, corner sizes and button styles are in `scannerUi.ts`.
 
 - **Scans** shows a two-column history grid and a Scan button.
 - **Camera** offers a manual shutter, torch and sound toggle. Sound starts off. Turning it on enables the shutter and successful export sounds for that capture. Opening a scan from history starts silent. After each shot, review the corners and choose Retake, Next page or Finish scan.
-- **Scan detail** offers Add pages, Select, Save JPEG and Save PDF. More contains Rename, Manage pages and Delete scan. Select mode opens Save or filter for the picked pages.
-- **Page editor** supports pinch and double-tap zoom, panning and swiping between pages at fit. Before and After compare the untouched and edited page at the same zoom. Holding the page also shows the untouched photo. The editor has Rotate and filter controls. A new one-page scan opens here with Save JPEG and Save PDF in place of Done.
+- **Scan detail** offers Add pages, Select, Save JPEG and Save PDF. More contains Rename, Manage pages (drag to reorder, or delete) and Delete scan. Select mode opens Save or filter for the picked pages.
+- **Page editor** supports pinch and double-tap zoom, panning and swiping between pages at fit. Before and After compare the untouched and edited page at the same zoom. Holding the page also shows the untouched photo. One tool row holds Before and After, Rotate, Strength and Apply to all, above the filters. A new one-page scan opens here with Save JPEG and Save PDF in place of Done.
 
 ## Topic references
 

@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { AppState } from 'react-native';
 
 import { prepareClean, type PreparedClean } from './cleancore';
-import { copyPage, heldPhoto, keepOriginal, originalOf, readPage, replacePage } from './scans';
+import { copyPage, filterRecordOf, heldPhoto, keepOriginal, originalOf, readPage, replacePage } from './scans';
 
 // Strength runs from 0 (Light) through 1 (Normal) to 2 (Strong).
 export type Filter = { kind: 'original' | 'clean' | 'gray'; strength: number };
@@ -143,7 +143,7 @@ function withPrepared<T>(key: string | null, photo: SkImage, draw: (prepared: Pr
 const yieldToLoop = () => new Promise<void>((r) => setTimeout(r, 0));
 
 const filterRecord = (uri: string) => {
-  const record = uri.replace(/p(\d+)\.jpg$/, 'f$1.json');
+  const record = filterRecordOf(uri);
   if (record === uri) throw new Error('not a stored page');
   return new File(record);
 };
