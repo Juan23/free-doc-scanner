@@ -12,6 +12,8 @@ const THUMB = { width: 44, height: 58 };
 // Dragging this close to the list's edge scrolls it.
 const EDGE = 60;
 const EDGE_STEP = 8;
+// A row picked up near an edge scrolls only after it moves this far towards it.
+const EDGE_TRAVEL = 10;
 
 const moved = (pages: string[], from: number, to: number) => {
   const next = [...pages];
@@ -62,7 +64,8 @@ export function ManagePages({ scan, busy, shown, onEdit, onDone }: {
     if (!current) return;
     const { top, height } = viewport.current;
     const y = current.pageY - top;
-    const step = y < EDGE ? -EDGE_STEP : y > height - EDGE ? EDGE_STEP : 0;
+    const travel = current.pageY - current.startY;
+    const step = y < EDGE && travel < -EDGE_TRAVEL ? -EDGE_STEP : y > height - EDGE && travel > EDGE_TRAVEL ? EDGE_STEP : 0;
     if (!height || !step) return;
     const limit = Math.max(0, contentHeight - height);
     const next = Math.min(limit, Math.max(0, scroll.current + step));

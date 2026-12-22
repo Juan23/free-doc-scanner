@@ -299,6 +299,12 @@ describe('dragging in a scan longer than the screen', () => {
     expect(editScanPage).not.toHaveBeenCalled();
   });
 
+  it('leaves the order alone after a small upward drag on a row in the edge zone', async () => {
+    await openLongScan();
+    await drag(7, 520, 515, 1000);
+    expect(editScanPage).not.toHaveBeenCalled();
+  });
+
   it('scrolls while a page is held at the bottom edge, so it can reach the last place', async () => {
     await openLongScan();
     await drag(1, 100, 540, 1500);
