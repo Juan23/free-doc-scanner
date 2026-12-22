@@ -44,6 +44,7 @@ export function ManagePages({ scan, busy, shown, onEdit, onDone }: {
   const frame = useRef<number | undefined>(undefined);
   useEffect(() => () => { if (frame.current !== undefined) cancelAnimationFrame(frame.current); }, []);
 
+  const contentHeight = scan.pages.length * ROW_HEIGHT + bottomPad(insets.bottom);
   const place = () => {
     const current = drag.current;
     if (!current) return;
@@ -61,10 +62,11 @@ export function ManagePages({ scan, busy, shown, onEdit, onDone }: {
     if (!current) return;
     const { top, height } = viewport.current;
     const y = current.pageY - top;
-    const limit = Math.max(0, scan.pages.length * ROW_HEIGHT - height);
     const step = y < EDGE ? -EDGE_STEP : y > height - EDGE ? EDGE_STEP : 0;
+    if (!height || !step) return;
+    const limit = Math.max(0, contentHeight - height);
     const next = Math.min(limit, Math.max(0, scroll.current + step));
-    if (!height || next === scroll.current) return;
+    if (next === scroll.current) return;
     scroll.current = next;
     list.current?.scrollTo({ y: next, animated: false });
     latestPlace.current();
@@ -116,7 +118,7 @@ export function ManagePages({ scan, busy, shown, onEdit, onDone }: {
           scrollEnabled={!dragging}
           scrollEventThrottle={16}
           onScroll={event => { scroll.current = event.nativeEvent.contentOffset.y; }}
-          contentContainerStyle={{ height: scan.pages.length * ROW_HEIGHT + bottomPad(insets.bottom) }}>
+          contentContainerStyle={{ height: contentHeight }}>
           {scan.pages.map(uri => (
             <PageRow
               key={uri}

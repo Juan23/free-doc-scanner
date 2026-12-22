@@ -267,3 +267,41 @@ it('closes the selection sheet on a long downward drag and keeps it on a short o
   expect(open()).toBe(false);
   expect(label('Page 1').props.accessibilityState.checked).toBe(true);
 });
+
+describe('dragging in a scan longer than the screen', () => {
+  const openLongScan = async () => {
+    const pages = Array.from({ length: 12 }, (_, index) => `p${index + 1}.jpg`);
+    jest.mocked(listScans).mockReturnValue([{ ...scan, pages }]);
+    jest.mocked(editScanPage).mockReturnValue({ ...scan, pages });
+    await act(async () => root.render(<App />));
+    await press(label('Scan, 12 pages'));
+    await press(label('More'));
+    await press(label('Manage pages'));
+    const list = root.container.queryAll(node => node.type === 'ScrollView')[0];
+    const area = root.container.queryAll(node => node.type === 'View' && node.props.onLayout && node.queryAll(child => child === list).length > 0)[0];
+    await act(async () => area.props.onLayout());
+    return list;
+  };
+  const drag = async (page: number, from: number, to: number, holdMs: number) => {
+    const grip = label(`Move page ${page}`);
+    await act(async () => grip.props.onResponderGrant({ nativeEvent: { pageY: from } }));
+    await act(async () => {
+      grip.props.onResponderMove({ nativeEvent: { pageY: to } });
+      await new Promise(resolve => setTimeout(resolve, holdMs));
+    });
+    await act(async () => grip.props.onResponderRelease());
+  };
+
+  it('leaves the order alone after a small drag at the end of the list', async () => {
+    const list = await openLongScan();
+    await act(async () => list.props.onScroll({ nativeEvent: { contentOffset: { y: 416 } } }));
+    await drag(10, 300, 275, 50);
+    expect(editScanPage).not.toHaveBeenCalled();
+  });
+
+  it('scrolls while a page is held at the bottom edge, so it can reach the last place', async () => {
+    await openLongScan();
+    await drag(1, 100, 540, 1500);
+    expect(editScanPage).toHaveBeenCalledWith(scan.id, 'p1.jpg', { moveTo: 11 });
+  });
+});

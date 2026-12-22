@@ -18,7 +18,12 @@ jest.mock('react-native', () => ({
     useImperativeHandle(ref, () => ({ measure: (callback: (...box: number[]) => void) => callback(0, 0, 400, 500, 20, 60) }));
     return createElement('View', props);
   },
-  Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner', ScrollView: 'ScrollView',
+  Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Image: 'Image', Modal: 'Modal', ActivityIndicator: 'Spinner',
+  ScrollView: ({ ref, ...props }: { ref: React.Ref<unknown> }) => {
+    const { createElement, useImperativeHandle } = jest.requireActual<typeof React>('react');
+    useImperativeHandle(ref, () => ({ scrollTo() {} }));
+    return createElement('ScrollView', props);
+  },
   Animated: {
     View: 'AnimatedView',
     createAnimatedComponent: (component: unknown) => component,
