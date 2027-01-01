@@ -318,6 +318,21 @@ class ScanLibraryTest {
     }
 
     @Test
+    fun `a scan whose only page is hidden is reported, and loading again brings it back`() = runTest {
+        val folder = saveScan("100", "a")
+        File(folder, "p1.jpg.rotate").createNewFile()
+        val library = library()
+        assertEquals(emptyList(), library.state.value.scans)
+        assertTrue(library.state.value.hasHiddenPages)
+
+        File(folder, "o1.jpg").writeText("original")
+        library.load()
+        advanceUntilIdle()
+        assertEquals("a", library.only.pages.single().readText())
+        assertFalse(library.state.value.hasHiddenPages)
+    }
+
+    @Test
     fun `a second action does nothing while one runs`() = runTest {
         saveScan("100", "a")
         val library = library()

@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.scan
 
 import java.io.File
+import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -51,6 +52,34 @@ class DraftStoreTest {
 
         assertEquals(draft, drafts.read())
         assertEquals(listOf("first"), draft.photos)
+    }
+
+    @Test
+    fun `a page whose record cannot be published leaves the draft as it was`() {
+        val draft = draftOf("first")
+        val blocked = File(draftFolder, "2.json").block()
+        assertFailsWith<IOException> { drafts.accept(draft, photo("second"), PAGE) }
+
+        blocked.deleteRecursively()
+        assertEquals(draft, drafts.read())
+        assertEquals(listOf("first"), draft.photos)
+        assertEquals(listOf("first", "second"), drafts.accept(draft, photo("second"), PAGE).photos)
+    }
+
+    @Test
+    fun `the tenth record is newer than the ninth`() {
+        draftOf("first")
+        val record = File(draftFolder, "1.json").readText()
+        for (revision in listOf(9, 10)) {
+            File(draftFolder, "$revision.json").writeText(record.replace("\"revision\":1", "\"revision\":$revision"))
+        }
+        assertEquals(10, drafts.read()?.revision)
+    }
+
+    @Test
+    fun `a draft that cannot be listed is not taken for no draft`() {
+        draftFolder.createNewFile()
+        assertFailsWith<UnreadableDraftException> { drafts.read() }
     }
 
     @Test

@@ -214,18 +214,87 @@ class CaptureFlowTest {
         val flow = flow(Draft.addingTo(scan, nextPageNumber = 4, filter))
         shoot(flow, "second", "third")
         // A folder in the way of the page file stops its publication.
-        val blocked = File(scans.folder("50"), "p4.jpg").apply { mkdirs() }
-        File(blocked, "x").createNewFile()
+        val blocked = File(scans.folder("50"), "p4.jpg").block()
         flow.finish()
         advanceUntilIdle()
         assertEquals(CaptureProblem.PagesNotSaved(unsaved = listOf(2), unfiltered = emptyList()), flow.state.value.problem)
         assertFalse(flow.state.value.canTakePhoto)
+        flow.reviewPage(0)
+        advanceUntilIdle()
+        assertNull(flow.state.value.review)
 
         blocked.deleteRecursively()
         val resumed = flow(assertNotNull(drafts.read()))
         advanceUntilIdle()
         assertIs<CaptureEnd.Saved>(resumed.state.value.end)
         assertEquals(listOf("existing", "clean@1.0 crop second", "clean@1.0 crop third"), savedPages("50"))
+        assertEquals("crop second", File(scans.folder("50"), "o4.jpg").readText())
+    }
+
+    @Test
+    fun `a page whose filter fails is saved without it, and saving again filters only that page`() = runTest {
+        val flow = flow(Draft.addingTo(existingScan(), nextPageNumber = 4, filter))
+        engine.broken += "crop second"
+        shoot(flow, "second", "third")
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(CaptureProblem.PagesNotSaved(unsaved = emptyList(), unfiltered = listOf(2)), flow.state.value.problem)
+        assertEquals(listOf("existing", "crop second", "clean@1.0 crop third"), savedPages("50"))
+
+        engine.broken -= "crop second"
+        engine.steps.clear()
+        flow.finish()
+        advanceUntilIdle()
+        assertIs<CaptureEnd.Saved>(flow.state.value.end)
+        assertEquals(listOf("existing", "clean@1.0 crop second", "clean@1.0 crop third"), savedPages("50"))
+        assertEquals(listOf("clean@1.0 crop second"), engine.steps)
+    }
+
+    @Test
+    fun `a save that cannot be recorded keeps the accepted pages`() = runTest {
+        val flow = flow()
+        shoot(flow, "first")
+        val blocked = File(phone.root, "capture-draft/2.json").block()
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(CaptureProblem.ScanNotSaved, flow.state.value.problem)
+        assertFalse(flow.state.value.isSaving)
+        assertEquals(emptyList(), savedPages())
+
+        blocked.deleteRecursively()
+        val resumed = flow(assertNotNull(drafts.read()))
+        resumed.finish()
+        advanceUntilIdle()
+        assertEquals(listOf("clean@1.0 crop first"), savedPages())
+    }
+
+    private fun uncroppedDraft() =
+        listOf("first", "second").fold(newDraft) { draft, content -> drafts.accept(draft, photo(content), PAGE) }
+
+    @Test
+    fun `Finish during the crops of a resumed scan crops each page once`() = runTest {
+        val flow = CaptureFlow(this, StandardTestDispatcher(testScheduler), engine, drafts, scans, uncroppedDraft())
+        flow.start()
+        flow.finish()
+        advanceUntilIdle()
+
+        assertEquals(listOf("crop first", "crop second"), engine.steps.filter { it.startsWith("crop") })
+        assertEquals(listOf("clean@1.0 crop first", "clean@1.0 crop second"), savedPages())
+    }
+
+    @Test
+    fun `crops wait while corner review is open and continue after it`() = runTest {
+        val flow = CaptureFlow(this, StandardTestDispatcher(testScheduler), engine, drafts, scans, uncroppedDraft())
+        engine.beforeStep = { step -> if (step == "crop first") flow.reviewPage(0) }
+        flow.start()
+        advanceUntilIdle()
+        assertEquals(listOf("first"), engine.openPhotos.map { it.content })
+        assertFalse("crop second" in engine.steps)
+
+        engine.beforeStep = {}
+        flow.retake()
+        advanceUntilIdle()
+        assertTrue("crop second" in engine.steps)
     }
 
     @Test

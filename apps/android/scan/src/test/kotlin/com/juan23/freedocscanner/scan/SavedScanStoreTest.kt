@@ -2,6 +2,8 @@ package com.juan23.freedocscanner.scan
 
 import java.io.File
 import java.io.IOException
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -86,6 +88,28 @@ class SavedScanStoreTest {
     }
 
     @Test
+    fun `the tenth page order is newer than the ninth`() {
+        val folder = save("100", "p1.jpg", "p2.jpg", "p3.jpg")
+        folder.resolve("pages-9.json").writeText("""{"order":[1,2,3],"removed":[]}""")
+        folder.resolve("pages-10.json").writeText("""{"order":[3,1],"removed":[2]}""")
+        assertEquals(listOf("p3.jpg", "p1.jpg"), pages())
+    }
+
+    @Test
+    fun `a deletion that cannot be recorded keeps the page and its files`() {
+        val folder = save("100", "p1.jpg", "p2.jpg", "o2.jpg", "f2.json")
+        store.movePage("100", folder.resolve("p2.jpg"), 0)
+        val blocked = folder.resolve("pages-2.json.part").block()
+        assertFailsWith<IOException> { store.deletePage("100", folder.resolve("p2.jpg")) }
+        assertEquals(listOf("p2.jpg", "p1.jpg"), pages())
+        assertTrue(folder.resolve("o2.jpg").exists() && folder.resolve("f2.json").exists())
+
+        blocked.deleteRecursively()
+        store.deletePage("100", folder.resolve("p2.jpg"))
+        assertEquals(listOf("p1.jpg"), pages())
+    }
+
+    @Test
     fun `a replacement that lost its page becomes the page, and others are dropped`() {
         val folder = save("100", "p1.jpg.tmp", "p2.jpg", "p2.jpg.tmp", "p3.jpg.part", "o1.jpg.tmp")
         assertEquals(listOf("p1.jpg", "p2.jpg"), pages())
@@ -112,8 +136,60 @@ class SavedScanStoreTest {
     }
 
     @Test
+    fun `a page hidden by its rotation comes back turned once the rotation can finish`() {
+        val folder = save("100", "p1.jpg", "p2.jpg.tmp", "p2.jpg.rotate", "o2.jpg")
+        val blocked = folder.resolve("p2.jpg").block()
+        assertEquals(listOf("p1.jpg"), pages())
+
+        blocked.deleteRecursively()
+        assertEquals(listOf("p1.jpg", "p2.jpg"), pages())
+        assertEquals("p2.jpg.tmp", folder.resolve("p2.jpg").readText())
+        assertEquals("o2.jpg", folder.resolve("o2.jpg").readText())
+        assertEquals(setOf("p1.jpg", "p2.jpg", "o2.jpg"), folder.list()!!.toSet())
+    }
+
+    @Test
+    fun `a leftover that cannot be deleted does not hide the scan`() {
+        save("100", "p1.jpg").resolve("p1.jpg.tmp").block()
+        assertEquals(listOf("p1.jpg"), pages())
+    }
+
+    @Test
+    fun `a scan is named by its local time in digits that every phone can read`() {
+        val (zone, language) = TimeZone.getDefault() to Locale.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Manila"))
+            for (tag in listOf("en-US", "th-TH-u-ca-buddhist", "ar-EG-u-nu-arab")) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals("Scan 2025-10-09 16.53", Scan.defaultName("1760000000000"), tag)
+            }
+        } finally {
+            TimeZone.setDefault(zone)
+            Locale.setDefault(language)
+        }
+    }
+
+    @Test
+    fun `a rename that fails keeps the name before`() {
+        val folder = save("100", "p1.jpg")
+        store.rename("100", "Tax")
+        folder.resolve("name.json.part").block()
+        assertFailsWith<IOException> { store.rename("100", "Rent") }
+        assertEquals("Tax", store.read("100")?.scan?.name)
+    }
+
+    @Test
+    fun `a damaged name shows the date and does not lose the scan`() {
+        val name = save("100", "p1.jpg").resolve("name.json")
+        for (text in listOf("", "\"Tax rec", "Tax receipts", "42", "null", "\"  \"", "{}")) {
+            name.writeText(text)
+            assertEquals(Scan.defaultName("100"), store.read("100")?.scan?.name, text)
+        }
+    }
+
+    @Test
     fun `a name stays until a blank name brings the date back`() {
-        save("100", "p1.jpg")
+        save("100", "p1.jpg").resolve("name.previous.json").writeText("\"Old\"")
         assertEquals("Rent \"May\"", store.rename("100", "  Rent \"May\" ").name)
         assertEquals("Rent \"May\"", store.read("100")?.scan?.name)
         store.rename("100", " ")
