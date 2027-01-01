@@ -16,12 +16,11 @@ llvm_bin() {
 LLVM="$(llvm_bin)"
 readonly LLVM
 
-# Apple's Clang has no libFuzzer, and it counts branches differently from LLVM's.
-needs_llvm_clang() {
-  if "${LLVM}clang++" --version | grep -q '^Apple'; then
-    echo "needs LLVM's Clang: run it on Linux, or install Homebrew's llvm"
-    return "$SKIPPED"
-  fi
+# Xcode keeps its LLVM tools out of PATH.
+llvm_tool() {
+  local name=$1
+  shift
+  if [[ -z $LLVM && $(uname) == Darwin ]]; then xcrun "$name" "$@"; else "$LLVM$name" "$@"; fi
 }
 
 build() {
@@ -78,18 +77,22 @@ check_threads() {
 }
 
 check_coverage() {
-  needs_llvm_clang
   build coverage -DFDS_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug
   LLVM_PROFILE_FILE=build/coverage/tests.profraw build/coverage/fds_tests >/dev/null
-  "${LLVM}llvm-profdata" merge -o build/coverage/tests.profdata build/coverage/tests.profraw
-  "${LLVM}llvm-cov" report build/coverage/fds_tests -instr-profile build/coverage/tests.profdata src |
+  llvm_tool llvm-profdata merge -o build/coverage/tests.profdata build/coverage/tests.profraw
+  # Xcode's llvm-cov also counts the tests when it only gets the folder.
+  llvm_tool llvm-cov report build/coverage/fds_tests -instr-profile build/coverage/tests.profdata \
+    -ignore-filename-regex='engine/tests/' src |
     tee build/coverage/report.txt
   awk -v least="$MIN_BRANCH_COVERAGE" '$1 == "TOTAL" { found = 1; if ($NF + 0 < least) exit 1 } END { if (!found) exit 1 }' \
     build/coverage/report.txt || { echo "The tests reach less than $MIN_BRANCH_COVERAGE% of the branches."; return 1; }
 }
 
 check_fuzz() {
-  needs_llvm_clang
+  if "${LLVM}clang++" --version | grep -q '^Apple'; then
+    echo "Apple's Clang has no fuzzer. Run it on Linux, or install Homebrew's llvm."
+    return "$SKIPPED"
+  fi
   build fuzz -DFDS_FUZZ=ON -DFDS_SANITIZE=address,undefined -DFDS_DEVELOP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
   mkdir -p build/fuzz/crashes
   build/fuzz/fds_fuzz -seed=1 -runs="$FUZZ_INPUTS" -max_len=4096 -timeout=10 -artifact_prefix=build/fuzz/crashes/ \
