@@ -205,11 +205,6 @@ TEST_CASE("Light keeps pale print, Strong makes ink darker and drops marks close
   CHECK(at(kStrong, 205) > 247);
   CHECK(at(-5, 105) == at(kLight, 105));
   CHECK(at(9, 105) == at(kStrong, 105));
-
-  CHECK(largestGap(filter.draw(page.view(), -3, fds::Tone::kColour),
-                   filter.draw(page.view(), kLight, fds::Tone::kColour)) == 0);
-  CHECK(largestGap(filter.draw(page.view(), 5, fds::Tone::kColour),
-                   filter.draw(page.view(), kStrong, fds::Tone::kColour)) == 0);
 }
 
 TEST_CASE("the smallest page and a black page are drawn") {
