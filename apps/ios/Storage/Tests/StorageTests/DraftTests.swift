@@ -211,7 +211,7 @@ struct DraftTests {
     box.processor.failRender = { _ in true }
     box.failMoveTo = { $0 == "p4.jpg" }
     await #expect { try await capture.finish() } throws: {
-      $0.localizedDescription == "Could not save page 3. Could not filter page 4. Tap Finish scan to retry."
+      $0.localizedDescription == "Could not save page 3. Could not filter page 4."
     }
     #expect(try box.pageNames() == ["p2.jpg", "p1.jpg", "p5.jpg", "p6.jpg"])
     #expect { try accept("late", in: capture) } throws: {

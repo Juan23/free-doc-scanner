@@ -26,6 +26,8 @@ final class AppState {
 
   var path: [Route] = []
   var failure: Failure?
+  /// The open camera screen.
+  var capture: Capture?
   private(set) var unfinishedScan: UnfinishedScan?
   private(set) var isBusy = false
 
@@ -34,9 +36,13 @@ final class AppState {
   private(set) var hasPendingRotation = false
 
   private var versions: [URL: Int] = [:]
-  private let store: ScanStore
+  let store: ScanStore
+  let newCamera: @MainActor () -> any Camera
 
-  init(store: ScanStore) { self.store = store }
+  init(store: ScanStore, newCamera: @escaping @MainActor () -> any Camera = makeCamera) {
+    self.store = store
+    self.newCamera = newCamera
+  }
 
   func load() async {
     history = .loading
@@ -151,7 +157,7 @@ final class AppState {
   }
 
   /// Does nothing while other work runs, so a double tap acts once.
-  private func perform(_ failureTitle: LocalizedStringResource, _ work: () async throws -> Void) async {
+  func perform(_ failureTitle: LocalizedStringResource, _ work: () async throws -> Void) async {
     guard !isBusy else { return }
     isBusy = true
     defer { isBusy = false }
@@ -162,7 +168,7 @@ final class AppState {
     }
   }
 
-  private func update(_ id: Scan.ID, to scan: Scan?) {
+  func update(_ id: Scan.ID, to scan: Scan?) {
     scans.removeAll { $0.id == id }
     guard let scan else { return }
     let created = Int(id) ?? 0

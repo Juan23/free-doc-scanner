@@ -16,9 +16,8 @@ struct ScansScreen: View {
     .navigationTitle("Scans")
     .toolbar {
       ToolbarItem(placement: .bottomBar) {
-        Button("Scan") { app.openCamera() }
+        CameraButton { Text("Scan") }
           .buttonStyle(.borderedProminent)
-          .disabled(true)
       }
     }
   }
@@ -35,7 +34,7 @@ struct ScansScreen: View {
       Group {
         switch app.history {
         case .loading:
-          DelayedProgress()
+          ProgressView().modifier(ShownAfterOneSecond())
         case .loaded:
           ContentUnavailableView("No Scans", systemImage: "doc", description: Text("Scans stay on this phone."))
         case .failed:
@@ -53,13 +52,14 @@ struct ScansScreen: View {
 
 private struct ScanCard: View {
   let scan: Scan
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       PageTile(page: scan.pages[0]).padding(.bottom, 4)
       Text(scan.title())
         .font(.headline)
-        .lineLimit(2)
+        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
       Text("\(scan.pages.count) pages")
         .font(.subheadline)
         .foregroundStyle(.secondary)
@@ -73,10 +73,10 @@ private struct UnfinishedScanRow: View {
   @State private var isConfirming = false
 
   var body: some View {
-    NoticeRow(title: title, detail: detail) {
+    NoticeRow(title: scan.title, detail: scan.detail) {
       switch scan {
       case .ready:
-        Button("Resume") { app.resumeScan() }.disabled(true)
+        Button("Resume") { Task { await app.resumeScan() } }
       case .unreadable:
         Button("Retry") { Task { await app.readUnfinishedScan() } }
       case .targetDeleted:
@@ -86,20 +86,8 @@ private struct UnfinishedScanRow: View {
         .confirmationDialog("Discard the unfinished scan?", isPresented: $isConfirming, titleVisibility: .visible) {
           Button("Discard", role: .destructive) { Task { await app.discardUnfinishedScan() } }
         } message: {
-          if case .ready(let draft) = scan, draft.isFinalizing { Text("Pages already added to Scans stay there.") }
+          if let warning = scan.discardWarning { Text(warning) }
         }
-    }
-  }
-
-  private var title: LocalizedStringKey {
-    if case .unreadable = scan { "Could not read the unfinished scan" } else { "Unfinished Scan" }
-  }
-
-  private var detail: LocalizedStringKey? {
-    switch scan {
-    case .ready(let draft): "\(draft.pages.count) pages"
-    case .targetDeleted: "The scan it adds to was deleted."
-    case .unreadable: nil
     }
   }
 }
@@ -135,18 +123,5 @@ private struct NoticeRow<Actions: View>: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding()
     .background(.fill.tertiary, in: .rect(cornerRadius: 16))
-  }
-}
-
-private struct DelayedProgress: View {
-  @State private var isShown = false
-
-  var body: some View {
-    ProgressView()
-      .opacity(isShown ? 1 : 0)
-      .task {
-        try? await Task.sleep(for: .seconds(1))
-        isShown = true
-      }
   }
 }

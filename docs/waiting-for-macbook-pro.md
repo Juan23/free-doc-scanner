@@ -20,21 +20,23 @@ The iOS work is on `claude/project-thread-5i1o8o`. It continues `975bfee`, the l
 - The image work between storage and the engine: crop, filter, turn and small copies.
 - The Scans, Scan detail, Select pages and Manage Pages screens, with Rename and Delete, and the text catalog.
 - The code that makes PDFs and saves pages to Photos. Its buttons are still disabled.
+- The camera and corner review screens, with the page chooser, Finish, Resume and Discard.
 - The camera in `PhoneCamera.swift`, behind the `Camera` protocol. The simulator uses `SavedPhotosCamera.swift`. The phone camera is only compiled, never run.
 
 **In work on the m1air**
 
-- The camera and corner review screens.
 - The export buttons and the filter sheet.
-- After these: the page editor. Scan, Add Pages, Resume, Filter, Save and a tap on a page do nothing before then.
+- After these: the page editor. Filter, Save and a tap on a page do nothing before then.
 
-**Astra checks that can start now.** Each in light, dark and the largest text size. Put scans in the app's Documents folder first: one folder per scan, named by its creation time in milliseconds, with `p1.jpg`, `p2.jpg` and so on.
+**Astra checks that can start now.** Each in the normal and the largest text size. The camera is always dark.
 
-- Scans: the empty list, a list of several scans, Rename, and Delete with its confirmation.
-- Scan detail: one page and many pages, the More menu.
-- Select pages: pick, Select All, Cancel, the count in the title.
-- Manage Pages: drag to move, delete with its confirmation. It uses our own minus button and has no swipe to delete, which differs from the table in `apps/DESIGN_RULES.md`. Decide if that is right.
-- Select pages shows Filter as an icon in the toolbar.
+- Camera: Scan from the list and Add Pages from a scan, shutter, torch and sound buttons, Close with Keep and with Discard.
+- Corner review: drag each corner with the magnifier, Retake, Next Page, Finish.
+- Page chooser: tap the small picture next to the shutter, change the corners of a page, retake a page, Cancel.
+- Resume: stop the app with pages in the camera, open it again, then Resume and Discard from the card on Scans.
+- Scans: a long name at the largest text size shows in full.
+
+Checked at `aa97ad0`: Scans, Scan detail, Select pages and Manage Pages. Still open there: iPad, a small iPhone, smooth movement, and light mode with large text.
 
 **Not tested yet**
 

@@ -8,6 +8,9 @@
 
     let preview: UIView
     var hasTorch: Bool { device?.hasTorch ?? false }
+    var canSilenceShutter: Bool {
+      if #available(iOS 18, *) { output.isShutterSoundSuppressionSupported } else { false }
+    }
     var onProblem: ((CameraError?) -> Void)?
 
     private let previewLayer: AVCaptureVideoPreviewLayer
@@ -91,7 +94,7 @@
             AVVideoCodecKey: AVVideoCodecType.jpeg,
             AVVideoCompressionPropertiesKey: [AVVideoQualityKey: 1.0],
           ])
-          // Some countries do not allow a silent shutter, and asking for it there is a crash.
+          // Asking for a silent shutter where it is not supported is a crash.
           if #available(iOS 18, *), self.output.isShutterSoundSuppressionSupported {
             settings.isShutterSoundSuppressionEnabled = !shutterSound
           }

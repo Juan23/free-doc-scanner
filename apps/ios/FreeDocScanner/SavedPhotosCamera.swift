@@ -3,8 +3,9 @@ import UIKit
 /// Serves saved photos in order, for the simulator and tests.
 final class SavedPhotosCamera: Camera {
   let preview: UIView
-  // True, so that the torch button can be seen in the simulator.
+  // True, so that both buttons can be seen in the simulator.
   let hasTorch = true
+  let canSilenceShutter = true
   var onProblem: ((CameraError?) -> Void)?
 
   private let picture = UIImageView()

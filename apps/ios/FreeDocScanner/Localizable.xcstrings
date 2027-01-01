@@ -29,7 +29,19 @@
     "Add Pages" : {
 
     },
+    "Bottom left corner" : {
+
+    },
+    "Bottom right corner" : {
+
+    },
+    "Camera access is off." : {
+
+    },
     "Cancel" : {
+
+    },
+    "Close" : {
 
     },
     "Could not delete page" : {
@@ -41,16 +53,40 @@
     "Could not discard scan" : {
 
     },
+    "Could not keep page" : {
+
+    },
     "Could Not Load Scans" : {
 
     },
     "Could not move page" : {
 
     },
+    "Could not open camera" : {
+
+    },
+    "Could not open page" : {
+
+    },
+    "Could not prepare" : {
+
+    },
     "Could not read the unfinished scan" : {
 
     },
     "Could not rename" : {
+
+    },
+    "Could not resume scan" : {
+
+    },
+    "Could not save pages" : {
+
+    },
+    "Could not take photo" : {
+
+    },
+    "Could not use torch" : {
 
     },
     "Delete" : {
@@ -80,13 +116,46 @@
     "Filter" : {
 
     },
+    "Finding corners…" : {
+
+    },
+    "Finish" : {
+
+    },
+    "Hold still" : {
+
+    },
+    "Keep" : {
+
+    },
+    "Keep this scan for later?" : {
+
+    },
     "Manage Pages" : {
 
     },
     "More" : {
 
     },
+    "Move Down" : {
+
+    },
+    "Move Left" : {
+
+    },
+    "Move Right" : {
+
+    },
+    "Move Up" : {
+
+    },
     "Name" : {
+
+    },
+    "Next Page" : {
+
+    },
+    "No camera found." : {
 
     },
     "No Scans" : {
@@ -95,10 +164,32 @@
     "OK" : {
 
     },
+    "Open Settings" : {
+
+    },
+    "Opening camera…" : {
+
+    },
     "Page %lld" : {
 
     },
+    "Page %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Page %1$lld of %2$lld"
+          }
+        }
+      }
+    },
+    "Pages" : {
+
+    },
     "Pages already added to Scans stay there." : {
+
+    },
+    "Preparing pages…" : {
 
     },
     "Rename" : {
@@ -108,6 +199,12 @@
 
     },
     "Resume or discard the unfinished scan first." : {
+
+    },
+    "Retake" : {
+
+    },
+    "Retake page %lld" : {
 
     },
     "Retry" : {
@@ -137,13 +234,52 @@
     "Select All" : {
 
     },
+    "Shutter Sound" : {
+
+    },
     "Some pages are hidden because a rotation did not finish." : {
+
+    },
+    "Take Photo" : {
+
+    },
+    "The camera did not return a photo." : {
+
+    },
+    "The camera did not start." : {
+
+    },
+    "The camera is paused." : {
+
+    },
+    "The camera stopped." : {
+
+    },
+    "The phone is low on memory." : {
+
+    },
+    "The photo cannot be processed." : {
+
+    },
+    "The photo cannot be read." : {
 
     },
     "The scan it adds to was deleted." : {
 
     },
+    "The torch is not available." : {
+
+    },
     "This also deletes the scan." : {
+
+    },
+    "Top left corner" : {
+
+    },
+    "Top right corner" : {
+
+    },
+    "Torch" : {
 
     },
     "Unfinished Scan" : {

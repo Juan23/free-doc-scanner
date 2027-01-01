@@ -70,7 +70,7 @@ Manual capture is the default on both phones.
 | **Select pages** | Top app bar becomes Close, "3 selected", Select all; docked toolbar: Filter, Save JPEG, Save PDF | Navigation bar becomes Cancel, "3 Selected", Select All; bottom toolbar: Filter, Save JPEG, Save PDF |
 | **Filter several pages** | Modal bottom sheet with a drag handle, filter thumbnails and slider, live page above it | Sheet at medium height with a grabber, filter thumbnails and slider, live page above it |
 | **Page editor** | Full-screen dark page, top app bar with Close and More, `HorizontalPager` with our zoom, connected button group Before / After, icon buttons for Rotate, Strength and Apply to all, filter thumbnails, slider | Full-screen cover, paged scroll view with our zoom, segmented control Before / After, bottom toolbar: Rotate, Strength, Apply to All; filter thumbnails, slider, Done (prominent) |
-| **Manage pages** | List with drag handles and a delete icon on each row | `List` in edit mode: drag to move, swipe or tap to delete |
+| **Manage pages** | List with drag handles and a delete icon on each row | `List` in edit mode: drag to move, our own minus button to delete, with a confirmation |
 | **Rename** | Dialog with one text field, Cancel and Save | Alert with one text field, Cancel and Save |
 | **Delete a page or a scan** | Dialog: "Delete this scan?", Cancel, Delete | Confirmation dialog with a destructive Delete and Cancel |
 | **Save PDF** | System "Save to" screen (`CreateDocument`) | System file exporter |
