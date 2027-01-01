@@ -2,7 +2,6 @@ package com.juan23.freedocscanner.capture
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,33 +89,49 @@ fun CameraScreen(
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         BoxWithConstraints {
             val isWide = maxWidth > maxHeight
-            if (canUseCamera) viewfinder(Modifier.fillMaxSize())
-            if (access == CameraAccess.REFUSED) CameraRefused(onOpenSettings, Modifier.align(Alignment.Center))
-            TopControls(
-                retaking = state.retaking,
-                isTorchOn = isTorchOn,
-                isSoundOn = isSoundOn,
-                hasTorch = hasTorch && canUseCamera,
-                onTorchChange = {
-                    isTorchOn = it
-                    onTorchChange(it)
-                },
-                onSoundChange = {
-                    isSoundOn = it
-                    onSoundChange(it)
-                },
-                onClose = onClose,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-            ShootingControls(
-                state = state,
-                isWide = isWide,
-                canUseCamera = canUseCamera,
-                onTakePhoto = onTakePhoto,
-                onReviewPages = { if (state.pages.size == 1) onReviewPage(0) else isChoosingPage = true },
-                onFinish = onFinish,
-                modifier = Modifier.align(if (isWide) Alignment.CenterEnd else Alignment.BottomCenter),
-            )
+            val picture: @Composable (Modifier) -> Unit = { space ->
+                Box(space) {
+                    if (canUseCamera) viewfinder(Modifier.fillMaxSize())
+                    if (access == CameraAccess.REFUSED) CameraRefused(onOpenSettings, Modifier.align(Alignment.Center))
+                    TopControls(
+                        retaking = state.retaking,
+                        isTorchOn = isTorchOn,
+                        isSoundOn = isSoundOn,
+                        hasTorch = hasTorch && canUseCamera,
+                        onTorchChange = {
+                            isTorchOn = it
+                            onTorchChange(it)
+                        },
+                        onSoundChange = {
+                            isSoundOn = it
+                            onSoundChange(it)
+                        },
+                        onClose = onClose,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
+            }
+            val controls: @Composable () -> Unit = {
+                ShootingControls(
+                    state = state,
+                    isWide = isWide,
+                    canUseCamera = canUseCamera,
+                    onTakePhoto = onTakePhoto,
+                    onReviewPages = { if (state.pages.size == 1) onReviewPage(0) else isChoosingPage = true },
+                    onFinish = onFinish,
+                )
+            }
+            if (isWide) {
+                Row {
+                    picture(Modifier.weight(1f).fillMaxHeight())
+                    controls()
+                }
+            } else {
+                Column {
+                    picture(Modifier.weight(1f).fillMaxWidth())
+                    controls()
+                }
+            }
         }
     }
     if (isChoosingPage) {
@@ -150,7 +165,7 @@ private fun TopControls(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Start)
     Column(modifier.fillMaxWidth().windowInsetsPadding(insets).padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             FilledTonalIconButton(onClose) {
@@ -208,11 +223,10 @@ private fun ShootingControls(
     val finish: @Composable () -> Unit = {
         TextButton(onFinish, enabled = canChange && state.pages.isNotEmpty()) { Text(stringResource(R.string.camera_finish)) }
     }
-    val shade = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = SHADE_ALPHA)
     if (isWide) {
         val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical)
         Column(
-            modifier.fillMaxHeight().background(shade).windowInsetsPadding(insets).padding(16.dp),
+            modifier.fillMaxHeight().windowInsetsPadding(insets).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(Modifier.weight(1f), Alignment.Center) { finish() }
@@ -222,7 +236,7 @@ private fun ShootingControls(
     } else {
         val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
         Row(
-            modifier.fillMaxWidth().background(shade).windowInsetsPadding(insets).padding(16.dp),
+            modifier.fillMaxWidth().windowInsetsPadding(insets).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.weight(1f), Alignment.Center) { pages() }
@@ -311,4 +325,3 @@ private fun PageChooser(pages: List<CapturedPage>, onChoose: (index: Int) -> Uni
 private val SHUTTER_SIZE = 80.dp
 private val SHUTTER_RING = 4.dp
 private const val DISABLED_ALPHA = 0.38f
-private const val SHADE_ALPHA = 0.6f

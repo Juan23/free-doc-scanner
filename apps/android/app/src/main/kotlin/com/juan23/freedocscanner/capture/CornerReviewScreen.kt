@@ -6,6 +6,10 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
@@ -82,40 +86,48 @@ fun CornerReviewScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Scaffold(
-        modifier,
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.page_number, review.position)) },
-                navigationIcon = {
-                    IconButton(onBack, enabled = !isBusy) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.review_back))
-                    }
-                },
-            )
-        },
-        bottomBar = {
-            val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
-            FlowRow(
-                Modifier.fillMaxWidth().windowInsetsPadding(insets).padding(horizontal = 16.dp, vertical = 8.dp),
-                Arrangement.spacedBy(8.dp, Alignment.End),
-                Arrangement.spacedBy(8.dp),
-            ) {
-                TextButton(onRetake, enabled = !isBusy) { Text(stringResource(R.string.review_retake)) }
-                FilledTonalButton(onNextPage, enabled = !isBusy) { Text(stringResource(R.string.review_next_page)) }
-                Button(onFinish, enabled = !isBusy) { Text(stringResource(R.string.review_finish)) }
+    val actions: @Composable () -> Unit = {
+        TextButton(onRetake, enabled = !isBusy) { Text(stringResource(R.string.review_retake)) }
+        FilledTonalButton(onNextPage, enabled = !isBusy) { Text(stringResource(R.string.review_next_page)) }
+        Button(onFinish, enabled = !isBusy) { Text(stringResource(R.string.review_finish)) }
+    }
+    BoxWithConstraints(modifier) {
+        val isWide = maxWidth > maxHeight
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.page_number, review.position)) },
+                    navigationIcon = {
+                        IconButton(onBack, enabled = !isBusy) {
+                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.review_back))
+                        }
+                    },
+                )
+            },
+            bottomBar = {
+                if (isWide) return@Scaffold
+                val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                FlowRow(
+                    Modifier.fillMaxWidth().windowInsetsPadding(insets).padding(horizontal = 16.dp, vertical = 8.dp),
+                    Arrangement.spacedBy(8.dp, Alignment.End),
+                    Arrangement.spacedBy(8.dp),
+                ) { actions() }
+            },
+        ) { bars ->
+            // A corner drag must never start the system's back gesture.
+            val gestures = WindowInsets.systemGestures.union(WindowInsets.safeDrawing)
+                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            Row(Modifier.fillMaxSize().padding(bars).windowInsetsPadding(gestures)) {
+                CornerEditor(review, picture, enabled = !isBusy, onMoveCorner, Modifier.weight(1f).fillMaxHeight().padding(HANDLE_TARGET / 2))
+                if (isWide) {
+                    Column(
+                        Modifier.fillMaxHeight().padding(end = 16.dp),
+                        Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        Alignment.CenterHorizontally,
+                    ) { actions() }
+                }
             }
-        },
-    ) { bars ->
-        // A corner drag must never start the system's back gesture.
-        val gestures = WindowInsets.systemGestures.union(WindowInsets.safeDrawing).only(WindowInsetsSides.Horizontal)
-        CornerEditor(
-            review,
-            picture,
-            enabled = !isBusy,
-            onMoveCorner,
-            Modifier.fillMaxSize().padding(bars).windowInsetsPadding(gestures).padding(HANDLE_TARGET / 2),
-        )
+        }
     }
 }
 
