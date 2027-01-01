@@ -2,7 +2,7 @@
 
 namespace fds {
 
-SmallPhoto::SmallPhoto(const ImageView& copy) : luma(copy.size), chroma(copy.size), saturation(copy.size) {
+SmallPhoto::SmallPhoto(const ImageView& copy) : luma(copy.size), redMinusBlue(copy.size), saturation(copy.size) {
   for (int y = 0; y < copy.size.height; y++) {
     const auto row = copy.row(y);
     for (int x = 0; x < copy.size.width; x++) {
@@ -11,7 +11,7 @@ SmallPhoto::SmallPhoto(const ImageView& copy) : luma(copy.size), chroma(copy.siz
       const int g = pixel[1];
       const int b = pixel[2];
       luma.at(x, y) = static_cast<std::uint8_t>((54 * r + 183 * g + 19 * b) / 256);
-      chroma.at(x, y) = static_cast<std::int16_t>(r - b);
+      redMinusBlue.at(x, y) = static_cast<std::int16_t>(r - b);
       saturation.at(x, y) = static_cast<std::uint8_t>(std::max({r, g, b}) - std::min({r, g, b}));
     }
   }

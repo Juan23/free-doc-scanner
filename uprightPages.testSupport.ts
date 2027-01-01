@@ -1,8 +1,6 @@
 /// <reference types="jest" />
 import { ImageFormat, Skia, TileMode } from '@shopify/react-native-skia';
 
-/** Pages that the orientation tests draw. */
-
 const { readFileSync } = jest.requireActual('fs');
 
 // The wrapped Skia API has no font in Jest, but CanvasKit's own default typeface draws real text.

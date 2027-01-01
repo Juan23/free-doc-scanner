@@ -80,7 +80,7 @@ double distance(const Point& a, const Point& b) {
   return std::sqrt(x * x + y * y);
 }
 
-// Keeps the page's longest sides without exceeding the photo's pixel count.
+// Keeps the page's longest sides, limited to about the photo's pixel count.
 Size flatSize(const Quad& corners, Size photo) {
   const auto& [topLeft, topRight, bottomRight, bottomLeft] = corners;
   const double across = std::max(distance(topLeft, topRight), distance(bottomLeft, bottomRight));
@@ -172,7 +172,7 @@ constexpr double kDarkerThanPaper = 20;
 
 struct Side {
   bool vertical = false;
-  bool far = false;  // the right or the bottom side
+  bool rightOrBottom = false;
 };
 
 // How many of the sampled lines across one side are darker than the paper, by distance from the edge.
@@ -189,13 +189,13 @@ struct DarkCounts {
 
 double lightAt(const ImageView& page, Side side, int along, int depth) {
   const int length = side.vertical ? page.size.width : page.size.height;
-  const int across = side.far ? length - 1 - depth : depth;
+  const int across = side.rightOrBottom ? length - 1 - depth : depth;
   const auto row = page.row(side.vertical ? along : across);
   const auto pixel = row.subspan(static_cast<std::size_t>(side.vertical ? across : along) * kChannels, kChannels);
   return (pixel[0] + pixel[1] + pixel[2]) / 3.0;
 }
 
-// Returns no samples for a side too short to judge.
+// Returns no samples when the page is too shallow behind the side to judge it.
 DarkCounts countDark(const ImageView& page, Side side) {
   const int along = side.vertical ? page.size.height : page.size.width;
   const int across = side.vertical ? page.size.width : page.size.height;
@@ -279,10 +279,10 @@ Result<Image> straighten(const ImageView& photo, const Quad& corners) {
 
 Image trimEdges(Image page) {
   const ImageView view = page.view();
-  const int top = trimDepth(view, {.vertical = false, .far = false});
-  const int right = trimDepth(view, {.vertical = true, .far = true});
-  const int bottom = trimDepth(view, {.vertical = false, .far = true});
-  const int left = trimDepth(view, {.vertical = true, .far = false});
+  const int top = trimDepth(view, {.vertical = false, .rightOrBottom = false});
+  const int right = trimDepth(view, {.vertical = true, .rightOrBottom = true});
+  const int bottom = trimDepth(view, {.vertical = false, .rightOrBottom = true});
+  const int left = trimDepth(view, {.vertical = true, .rightOrBottom = false});
   if (top + right + bottom + left == 0) return page;
   Image trimmed({view.size.width - left - right, view.size.height - top - bottom});
   for (int y = 0; y < trimmed.size().height; y++) {

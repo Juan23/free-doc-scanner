@@ -1,4 +1,4 @@
-// Runs the engine on raw photos, so that scripts can score it on real scans.
+// Runs the engine on raw photos for the comparison in engine/parity.
 // A raw file holds the width and the height as 32-bit little-endian integers, then RGBA pixels.
 #include <array>
 #include <charconv>
@@ -110,7 +110,7 @@ void clean(const fds_image& page, std::span<const std::string> args) {
   writeRaw(args[0], fds_bitmap_view(cleaned));
 }
 
-// The C interface always blends two levels. The other modes serve the upright reader inside the engine.
+// The C interface always blends two levels. The other modes serve the upright reader and the page finder.
 void shrink(const fds_image& image, std::span<const std::string> args) {
   const fds::Size size{std::stoi(args[1]), std::stoi(args[2])};
   if (args.size() == 4) {

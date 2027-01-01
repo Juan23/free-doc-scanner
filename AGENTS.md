@@ -53,6 +53,20 @@ For a store build, bump `ios.buildNumber` and `android.versionCode` in `app.json
 
 The iOS Simulator has no camera, so scanning on iOS needs a real iPhone. An Android emulator runs the camera screen and takes real photos. Start it with `-camera-back imagefile:<a 1200x1600 JPEG of a page> -gpu host`: its camera shows that picture after a few seconds, and the shutter saves it as 960x1280. The emulator reads the file again each time the camera opens, so to shoot a different page, overwrite the file and send the app to the home screen and back. Measured 2026-11-21 on the emulator's Android 16.
 
+## Native apps and the C++ engine
+
+Native apps replace the Expo app. Until both are in the stores, the Expo app stays and can still ship.
+
+- `engine/` holds the scanner's image work in C++ for both native apps. Read [its coding rules](engine/CODING_RULES.md) before a change, and run `engine/check.sh` before a pull request.
+- `apps/` holds the native apps. Read [the design rules](apps/DESIGN_RULES.md) before a change to a screen, and run `apps/check_design.sh`.
+- While both versions exist, a change to `cropcore.ts`, `crop.ts`, `upright.ts` or `cleancore.ts` also goes into the engine. This compares the two, and with `PHOTOS=<folder of JPEGs>` it compares them on real photos too:
+
+```bash
+engine/check.sh test && ENGINE=$PWD/engine/build/release/fds_cli npx jest engine/parity
+```
+
+- [Steps that wait for the MacBook Pro](docs/waiting-for-macbook-pro.md).
+
 ## Screen map
 
 `App.tsx` switches screens with state. There is no router. Scans stays mounted, and the other screens slide or fade over it (`scannerMotion.tsx`). Shared colours, corner sizes and button styles are in `scannerUi.ts`.

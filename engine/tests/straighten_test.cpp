@@ -14,16 +14,16 @@ namespace {
 constexpr fds::Size kPhoto{900, 1200};
 constexpr double kA4 = 210.0 / 297.0;
 
-// Where a camera aimed at the page's middle sees its corners. The focal length is in pixels, pitch and yaw in radians.
-fds::Quad seen(double ratio, double focal, double pitch, double yaw) {
+// Where a camera aimed at the page's middle sees its corners.
+fds::Quad seen(double ratio, double focalPx, double pitchRadians, double yawRadians) {
   constexpr std::array<fds::Point, 4> kSides{{{-0.5, -0.5}, {0.5, -0.5}, {0.5, 0.5}, {-0.5, 0.5}}};
   fds::Quad corners;
   for (std::size_t i = 0; i < 4; i++) {
-    const double x = kSides[i].x * ratio * std::cos(yaw);
-    const double depth = kSides[i].x * ratio * std::sin(yaw);
-    const double y = kSides[i].y * std::cos(pitch) - depth * std::sin(pitch);
-    const double z = kSides[i].y * std::sin(pitch) + depth * std::cos(pitch) + 2;
-    corners[i] = {kPhoto.width / 2.0 + focal * x / z, kPhoto.height / 2.0 + focal * y / z};
+    const double x = kSides[i].x * ratio * std::cos(yawRadians);
+    const double depth = kSides[i].x * ratio * std::sin(yawRadians);
+    const double y = kSides[i].y * std::cos(pitchRadians) - depth * std::sin(pitchRadians);
+    const double z = kSides[i].y * std::sin(pitchRadians) + depth * std::cos(pitchRadians) + 2;
+    corners[i] = {kPhoto.width / 2.0 + focalPx * x / z, kPhoto.height / 2.0 + focalPx * y / z};
   }
   return corners;
 }

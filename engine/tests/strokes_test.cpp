@@ -29,7 +29,7 @@ std::vector<int> along(const Page& page) {
 
 }  // namespace
 
-// The gates were set on real photos with the counts of upright.ts, which gives these numbers for the same pages.
+// The gates were set on real photos, so a change in these counts needs new gates.
 TEST_CASE("the counts of a page match the ones its gates were set on") {
   SUBCASE("a crooked letter, half in shadow") {
     Page page({720, 960});

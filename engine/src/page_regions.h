@@ -7,7 +7,7 @@
 
 namespace fds {
 
-// A larger page replaces an earlier one only when it gains more than this factor in area.
+// The area gain that justifies another page, and the area loss allowed for one with strong edges on every side.
 inline constexpr double kAreaGain = 1.15;
 
 struct RegionRules {
@@ -18,7 +18,7 @@ struct RegionRules {
 // The page under the largest marked region that has a page's shape and does not touch the photo's border.
 [[nodiscard]] std::optional<Quad> largestPage(Mask mask, const Levels& luma, const RegionRules& rules = {});
 
-// Marks the areas that edges enclose, without the edges themselves.
+// Marks everything but the edges, which separates the areas that edges enclose.
 [[nodiscard]] Mask edgeRegions(const Levels& luma);
 
 // Marks the unmarked areas that do not reach the border, so print does not reduce the measured page area.

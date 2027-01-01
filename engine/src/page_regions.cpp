@@ -1,6 +1,7 @@
 #include "page_regions.h"
 
 #include <algorithm>
+#include <cassert>
 #include <utility>
 #include <vector>
 
@@ -70,8 +71,9 @@ std::optional<Quad> pageOfRegion(const Region& region, const Levels& luma, bool 
   return page && quadArea(*page) >= minimumArea ? page : std::nullopt;
 }
 
-// The joined region of the two largest. `regions` must hold at least two.
+// The joined region of the two largest.
 Region twoLargest(std::vector<Region> regions) {
+  assert(regions.size() >= 2);
   std::ranges::stable_sort(regions, std::ranges::greater(), &Region::size);
   Region joined = std::move(regions[0]);
   joined.runs.insert(joined.runs.end(), regions[1].runs.begin(), regions[1].runs.end());

@@ -58,10 +58,10 @@ struct LineBand {
 
 // A straight line fitted to one side of the lowercase letters.
 struct EdgeFit {
-  double middle = 0;  // row at the strip's centre
-  double slope = 0;   // rows per column
+  double rowAtCentre = 0;
+  double rowsPerColumn = 0;
 
-  [[nodiscard]] double at(double x) const { return middle + slope * (x - kStripCentre); }
+  [[nodiscard]] double at(double x) const { return rowAtCentre + rowsPerColumn * (x - kStripCentre); }
 };
 
 struct Line {
@@ -203,7 +203,7 @@ std::optional<Line> fitLine(const Columns& columns, const LineBand& band) {
   }
   if (xs.size() < kMinInkedColumns) return std::nullopt;
   Line line{columns, fitEdge(xs, tops), fitEdge(xs, bottoms)};
-  line.xHeight = line.baseline.middle - line.xLine.middle;
+  line.xHeight = line.baseline.rowAtCentre - line.xLine.rowAtCentre;
   if (line.xHeight < kMinXHeight || line.xHeight > kMaxXHeightInBands * (band.bottom - band.top)) return std::nullopt;
   return isAligned(line, xs.size()) ? std::optional(line) : std::nullopt;
 }

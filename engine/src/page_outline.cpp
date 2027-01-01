@@ -1,6 +1,7 @@
 #include "page_outline.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <ranges>
 #include <utility>
@@ -30,8 +31,8 @@ void appendChain(std::vector<Point>& hull, const Points& ordered) {
   hull.insert(hull.end(), chain.begin(), chain.end() - 1);
 }
 
-// `points` must not be empty.
 std::vector<Point> convexHull(std::vector<Point> points) {
+  assert(!points.empty());
   std::ranges::sort(points, [](const Point& a, const Point& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
   std::vector<Point> hull;
   appendChain(hull, points);

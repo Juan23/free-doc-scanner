@@ -48,11 +48,10 @@ inline void fill(fds::Image& page, const Box& box, const Colour& colour) {
   paint(page, box, [&](int, int) { return colour; });
 }
 
-// Darkens what is there, as a shadow does.
-inline void darken(fds::Image& page, const Box& box, double share) {
+inline void darken(fds::Image& page, const Box& box, double keptShare) {
   paint(page, box, [&](int x, int y) {
     Colour colour = colourAt(page, x, y);
-    for (int& level : colour) level = static_cast<int>(level * share);
+    for (int& level : colour) level = static_cast<int>(level * keptShare);
     return colour;
   });
 }

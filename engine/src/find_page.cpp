@@ -53,12 +53,12 @@ int borderMedian(const Grid<T>& grid) {
 // How much each pixel differs from the desk, which the photo's border shows.
 Levels deskDistance(const SmallPhoto& photo) {
   const int deskLuma = borderMedian(photo.luma);
-  const int deskChroma = borderMedian(photo.chroma);
+  const int deskChroma = borderMedian(photo.redMinusBlue);
   Levels distance(photo.size());
   for (int y = 0; y < distance.height(); y++) {
     for (int x = 0; x < distance.width(); x++) {
       const int luma = std::abs(photo.luma.at(x, y) - deskLuma);
-      const int chroma = std::abs(photo.chroma.at(x, y) - deskChroma);
+      const int chroma = std::abs(photo.redMinusBlue.at(x, y) - deskChroma);
       distance.at(x, y) = static_cast<std::uint8_t>(std::min(255, luma / 2 + 2 * chroma));
     }
   }
@@ -73,8 +73,8 @@ class PageFinder {
         paper_(paperLuma(photo_)),
         distance_(deskDistance(photo_)),
         histogram_(histogramOf(photo_.luma)),
-        bright_(otsuThreshold(histogram_)),
-        distant_(otsuThreshold(histogramOf(distance_))) {}
+        paperLumaCutoff_(otsuThreshold(histogram_)),
+        deskDistanceCutoff_(otsuThreshold(histogramOf(distance_))) {}
 
   [[nodiscard]] std::optional<Quad> find() const {
     const auto page = segmentedPage();
@@ -84,9 +84,10 @@ class PageFinder {
  private:
   [[nodiscard]] std::optional<Quad> segmentedPage() const {
     if (const auto page = combinedPage()) return page;
-    if (const auto page = brightPage(bright_)) return page;
+    if (const auto page = brightPage(paperLumaCutoff_)) return page;
     if (const auto page = distantPage()) return page;
-    if (const auto page = brightPage((bright_ + otsuThreshold(histogram_, bright_ + 1)) / 2)) return page;
+    if (const auto page = brightPage((paperLumaCutoff_ + otsuThreshold(histogram_, paperLumaCutoff_ + 1)) / 2))
+      return page;
     if (const auto page = edgePage()) return page;
     return colouredPage();
   }
@@ -97,16 +98,18 @@ class PageFinder {
   }
 
   [[nodiscard]] std::optional<Quad> distantPage(const RegionRules& rules = {}) const {
-    return largestPage(maskWhere(photo_.size(), [&](int x, int y) { return distance_.at(x, y) > distant_; }),
+    return largestPage(maskWhere(photo_.size(), [&](int x, int y) { return distance_.at(x, y) > deskDistanceCutoff_; }),
                        photo_.luma, rules);
   }
 
   [[nodiscard]] std::optional<Quad> combinedPage() const {
-    const auto isPage = [&](int x, int y) { return paper_.at(x, y) > bright_ || distance_.at(x, y) > distant_; };
+    const auto isPage = [&](int x, int y) {
+      return paper_.at(x, y) > paperLumaCutoff_ || distance_.at(x, y) > deskDistanceCutoff_;
+    };
     const auto page = largestPage(maskWhere(photo_.size(), isPage), photo_.luma);
     if (!page || everySideHasEdge(*page, photo_.luma)) return page;
     // A bright desk patch can join the page in the combined mask and leave a side without an edge.
-    const auto bright = brightPage(bright_);
+    const auto bright = brightPage(paperLumaCutoff_);
     if (bright && quadArea(*bright) * kAreaGain >= quadArea(*page) &&
         everySideHasEdge(*bright, photo_.luma, {.minSupported = kStrongSupport})) {
       return bright;
@@ -121,7 +124,7 @@ class PageFinder {
     const auto enclosed = largestPage(edgeRegions(photo_.luma), photo_.luma, {.mergeSplit = true});
     if (!enclosed) return std::nullopt;
     const auto isPage = [&](int x, int y) {
-      return paper_.at(x, y) > bright_ && photo_.saturation.at(x, y) <= kNeutralSaturation;
+      return paper_.at(x, y) > paperLumaCutoff_ && photo_.saturation.at(x, y) <= kNeutralSaturation;
     };
     const auto neutral = largestPage(maskWhere(photo_.size(), isPage), photo_.luma, {.edgesOnAllSides = true});
     return neutral && quadArea(*neutral) > quadArea(*enclosed) * kAreaGain ? neutral : enclosed;
@@ -135,11 +138,11 @@ class PageFinder {
     const int cutoff = otsuThreshold(histogramOf(photo_.saturation));
     std::vector<int> chromas;
     for (std::size_t i = 0; i < photo_.saturation.cells().size(); i++) {
-      if (photo_.saturation.cells()[i] > cutoff) chromas.push_back(photo_.chroma.cells()[i]);
+      if (photo_.saturation.cells()[i] > cutoff) chromas.push_back(photo_.redMinusBlue.cells()[i]);
     }
     const int dominant = median(std::move(chromas));
     const auto isCover = [&](int x, int y) {
-      return photo_.saturation.at(x, y) > cutoff && std::abs(photo_.chroma.at(x, y) - dominant) <= kMaxRedBlueGap;
+      return photo_.saturation.at(x, y) > cutoff && std::abs(photo_.redMinusBlue.at(x, y) - dominant) <= kMaxRedBlueGap;
     };
     const auto page =
         largestPage(holesFilled(maskWhere(photo_.size(), isCover)), photo_.luma, {.edgesOnAllSides = true});
@@ -156,8 +159,8 @@ class PageFinder {
   Levels paper_;
   Levels distance_;
   Histogram histogram_;
-  int bright_;   // paper is lighter than this
-  int distant_;  // the page differs from the desk by more than this
+  int paperLumaCutoff_;
+  int deskDistanceCutoff_;
 };
 
 // Scales the page up to the photo and starts it at the corner nearest the top left.

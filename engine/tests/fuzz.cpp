@@ -1,4 +1,4 @@
-// Feeds damaged sizes, corners and pixels to every public function. Only the sanitizers judge the result.
+// Feeds damaged sizes, corners and pixels to the engine. Only the sanitizers judge the result.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

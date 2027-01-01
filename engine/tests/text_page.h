@@ -69,21 +69,20 @@ class Page {
     }
   }
 
-  // `dot` is the side of one font pixel. The line drops one pixel in every `slope`, and not at all for 0.
-  void write(std::string_view line, int left, int top, int dot, int slope = 0) {
+  // The line drops one pixel in every `slope`, and not at all for 0.
+  void write(std::string_view line, int left, int top, int dotSide, int slope = 0) {
     for (const char letter : line) {
       const int drop = slope == 0 ? 0 : left / slope;
       for (const Glyph& glyph : kFont) {
-        if (glyph.letter == letter) draw(glyph, left, top + drop, dot);
+        if (glyph.letter == letter) draw(glyph, left, top + drop, dotSide);
       }
-      left += (letter == '.' ? kStopAdvance : kLetterAdvance) * dot;
+      left += (letter == '.' ? kStopAdvance : kLetterAdvance) * dotSide;
     }
   }
 
-  // Repeats `text` for as many lines as asked.
-  void writeLines(std::span<const std::string_view> text, int lines, int left, int top, int dot, int slope = 0) {
+  void writeLines(std::span<const std::string_view> text, int lines, int left, int top, int dotSide, int slope = 0) {
     for (int i = 0; i < lines; i++) {
-      write(text[static_cast<std::size_t>(i) % text.size()], left, top + i * 14 * dot, dot, slope);
+      write(text[static_cast<std::size_t>(i) % text.size()], left, top + i * 14 * dotSide, dotSide, slope);
     }
   }
 
@@ -92,11 +91,12 @@ class Page {
   [[nodiscard]] ImageView view() const { return image_.view(); }
 
  private:
-  void draw(const Glyph& glyph, int left, int top, int dot) {
+  void draw(const Glyph& glyph, int left, int top, int dotSide) {
     for (int row = 0; row < kGlyphHeight; row++) {
       const std::string_view dots = glyph.rows[static_cast<std::size_t>(row)];
       for (std::size_t column = 0; column < dots.size(); column++) {
-        if (dots[column] == '#') fill(left + static_cast<int>(column) * dot, top + row * dot, {dot, dot}, 30);
+        if (dots[column] == '#')
+          fill(left + static_cast<int>(column) * dotSide, top + row * dotSide, {dotSide, dotSide}, 30);
       }
     }
   }

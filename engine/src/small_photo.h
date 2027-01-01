@@ -52,7 +52,7 @@ struct SmallPhoto {
   [[nodiscard]] Size size() const { return luma.size(); }
 
   Levels luma;
-  Grid<std::int16_t> chroma;  // red minus blue
+  Grid<std::int16_t> redMinusBlue;
   Levels saturation;
 };
 

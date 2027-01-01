@@ -1,6 +1,7 @@
 #include "clean_paper_colour.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <iterator>
@@ -35,9 +36,9 @@ struct Colour {
   int peak = 0;
 };
 
-// `values` must not be empty.
 template <typename T>
 T ranked(std::vector<T> values, std::size_t rank) {
+  assert(rank < values.size());
   const auto at = values.begin() + static_cast<std::ptrdiff_t>(rank);
   std::nth_element(values.begin(), at, values.end());
   return *at;

@@ -50,7 +50,7 @@ void forEachPixelIn(const Quad& quad, Size size, int step, const Visit& visit) {
 
 int pageChroma(const Quad& page, const SmallPhoto& photo) {
   std::vector<int> values;
-  forEachPixelIn(page, photo.size(), 3, [&](int x, int y) { values.push_back(photo.chroma.at(x, y)); });
+  forEachPixelIn(page, photo.size(), 3, [&](int x, int y) { values.push_back(photo.redMinusBlue.at(x, y)); });
   return median(std::move(values));
 }
 
@@ -63,7 +63,7 @@ bool addsEvenPaper(const Quad& current, const Quad& updated, const SmallPhoto& p
   forEachPixelIn(updated, photo.size(), 2, [&](int x, int y) {
     if (inQuad(current, x, y)) return;
     addedLuma.push_back(photo.luma.at(x, y));
-    addedChroma.push_back(photo.chroma.at(x, y));
+    addedChroma.push_back(photo.redMinusBlue.at(x, y));
   });
   if (addedLuma.size() < 12) return false;
   const int middle = median(addedLuma);

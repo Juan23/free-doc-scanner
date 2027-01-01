@@ -49,9 +49,8 @@ inline void fill(fds::Image& image, const fds::Quad& quad, Colour colour) {
   paintWhere(image, insideQuad(quad), [&](Colour) { return colour; });
 }
 
-// Keeps `light` of 1 of the brightness inside the quad.
-inline void shade(fds::Image& image, const fds::Quad& quad, double light) {
-  const auto dim = [&](std::uint8_t value) { return static_cast<std::uint8_t>(value * light); };
+inline void shade(fds::Image& image, const fds::Quad& quad, double lightShare) {
+  const auto dim = [&](std::uint8_t value) { return static_cast<std::uint8_t>(value * lightShare); };
   paintWhere(image, insideQuad(quad), [&](Colour c) { return Colour{dim(c.r), dim(c.g), dim(c.b)}; });
 }
 
@@ -59,17 +58,17 @@ inline fds::Quad rectangle(double left, double top, double right, double bottom)
   return {{{left, top}, {right, top}, {right, bottom}, {left, bottom}}};
 }
 
-// Lines of print across the page, `margin` of 1 in from its sides.
-inline void print(fds::Image& image, const fds::Quad& page, Colour ink, int lines, double margin = 0.1) {
+inline void print(fds::Image& image, const fds::Quad& page, Colour ink, int lines, double marginShare = 0.1) {
   const auto at = [&](double u, double v) {
     const auto mix = [](double a, double b, double t) { return a + (b - a) * t; };
     return fds::Point{mix(mix(page[0].x, page[1].x, u), mix(page[3].x, page[2].x, u), v),
                       mix(mix(page[0].y, page[1].y, u), mix(page[3].y, page[2].y, u), v)};
   };
   for (int line = 0; line < lines; line++) {
-    const double top = margin + (1 - 2 * margin) * line / lines;
-    const double bottom = top + (1 - 2 * margin) * 0.35 / lines;
-    fill(image, {at(margin, top), at(1 - margin, top), at(1 - margin, bottom), at(margin, bottom)}, ink);
+    const double top = marginShare + (1 - 2 * marginShare) * line / lines;
+    const double bottom = top + (1 - 2 * marginShare) * 0.35 / lines;
+    fill(image, {at(marginShare, top), at(1 - marginShare, top), at(1 - marginShare, bottom), at(marginShare, bottom)},
+         ink);
   }
 }
 
