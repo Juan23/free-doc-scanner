@@ -28,6 +28,16 @@ final class PageEditorTests {
     #expect(editing.filter == nil)
   }
 
+  @Test func beforeShowsThePageUntilItsFirstFilterIsSaved() async throws {
+    let editing = try await openEditor(atPage: 1)
+    #expect(editing.original == nil)
+    editing.filter = Filter(kind: .gray, strength: 1)
+    #expect(editing.original == editing.page)
+
+    await editing.saveFilters()
+    #expect(editing.original == file("o1.jpg"))
+  }
+
   @Test func aFailedSaveKeepsTheEditorOpenAndRetryClosesIt() async throws {
     let editing = try await openEditor(atPage: 2)
     try breakOriginal(ofPage: 2)

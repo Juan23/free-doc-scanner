@@ -65,8 +65,8 @@ final class PageEditing: Identifiable {
 
   var canApplyToAll: Bool { filter != nil && scan.pages.contains { (unsaved[$0] ?? saved[$0]) != filter } }
 
-  /// The untouched photo of the open page. Nil when the page itself is untouched.
-  var original: URL? { originals[page] }
+  /// The untouched photo of the open page. Nil when nothing was changed. Until its first filter is saved, the page is untouched.
+  var original: URL? { originals[page] ?? (hasUnsavedFilter ? page : nil) }
 
   func turn(to page: URL) {
     guard page != self.page else { return }
