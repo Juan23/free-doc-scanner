@@ -1,0 +1,16 @@
+[versions]
+agp = "9.5.3"
+kotlin = "2.5.0"
+activity = "1.13.1"
+camerax = "1.7.0"
+compose-bom = "2026.12.00"
+test-runner = "1.7.0"
+
+[libraries]
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "test-runner" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
