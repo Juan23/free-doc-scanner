@@ -2,11 +2,13 @@
 
 These rules cover the C++ in `engine/` only. They take the useful parts of NASA's "Power of 10" and adapt them to a phone app. `./check.sh` enforces every rule it can. One failure fails the script, and no pull request that touches the engine merges until it passes.
 
-`check.sh` gives the same answer on every machine: it pins the versions of clang-tidy and clang-format, and the fuzz run has a fixed seed and a fixed number of inputs.
+`check.sh` gives the same answer on every machine: it pins the versions of clang-tidy and clang-format, and the fuzz run has a fixed seed and a fixed number of inputs. On a Mac, `check.sh` turns off one clang-tidy check that fails on Apple's own headers, and Linux covers it.
 
 The fuzz check needs LLVM's own Clang, because Apple's has no fuzzer. On a Mac without Homebrew's llvm, `check.sh` prints SKIP for it, and it must pass on a Linux machine for the same commit. Each crash that the fuzz run finds becomes a normal test, which every machine runs.
 
 ## Checked by a tool
+
+clang-tidy reads `src`, `include` and `tools`. The tests get the compiler's warnings, the format and the sanitizers, because test pages need shortcuts that the rules ban.
 
 | Rule | Enforced by |
 | --- | --- |
@@ -22,7 +24,7 @@ The fuzz check needs LLVM's own Clang, because Apple's has no fuzzer. On a Mac w
 | No value loses size or sign without a cast | `-Wconversion`, `-Wsign-conversion`, clang-tidy `narrowing-conversions` |
 | A `switch` on an enum names every case | `-Wswitch-enum` |
 | No name hides another | `-Wshadow` |
-| Every warning is an error | `-Wall -Wextra -Wpedantic -Werror` |
+| Every warning is an error, also in `tools` and `tests` | `-Wall -Wextra -Wpedantic -Werror` |
 | No result is ignored | `[[nodiscard]]` on functions and on `Result`, `warn_unused_result` on the C interface, with `-Werror` |
 | The whole `bugprone`, `cert`, `clang-analyzer`, `concurrency` and `performance` groups pass | clang-tidy; `.clang-tidy` gives the reason for each check that is off |
 | A suppressed check names itself and gives a reason | `check.sh` searches for a `NOLINT` without both |
@@ -32,7 +34,7 @@ The fuzz check needs LLVM's own Clang, because Apple's has no fuzzer. On a Mac w
 | No data race | the tests under ThreadSanitizer |
 | The tests reach at least 90% of our branches | llvm-cov |
 | Damaged input never crashes | the fuzz run, 5,000 inputs; each crash found becomes a permanent test |
-| Bounds checks and stack protection stay on in release builds | `_LIBCPP_HARDENING_MODE_FAST`, `-fstack-protector-strong` |
+| Bounds checks, asserts and stack protection stay on in release builds | `_LIBCPP_HARDENING_MODE_FAST`, `-UNDEBUG`, `-fstack-protector-strong` |
 
 ### Same result on every phone
 

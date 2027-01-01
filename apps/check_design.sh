@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 failed=0
 
-# ban <message> <pattern> <path that may break the rule, or -> <grep options and folder>...
+# ban <message> <pattern> <pattern of a path or a line that is allowed, or -> <grep options and folder>...
 ban() {
   local message=$1 pattern=$2 exempt=$3
   shift 3
@@ -41,7 +41,7 @@ check_android() {
   ban "Use a snackbar." 'android\.widget\.Toast' - "${kotlin[@]}"
   ban "Put the text in strings.xml." '(\bText\(|text *= *|contentDescription *= *)"[^"$]*[A-Za-z]' - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
   ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
-  ban "Scans stay on the phone." 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)"( */>| *>|$)' - "${manifest[@]}"
+  ban "Scans stay on the phone." 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)"' '.*tools:node="remove"' "${manifest[@]}"
   ban "We have our own camera, which starts in manual." 'mlkit.*document-?scanner' - --include='*.kt' --include='*.kts' --include='*.toml' android
   need "Set warningsAsErrors = true in the lint block." '^ *warningsAsErrors *= *true' "${gradle[@]}"
   need "Set abortOnError = true in the lint block." '^ *abortOnError *= *true' "${gradle[@]}"
