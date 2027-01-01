@@ -44,14 +44,12 @@ final class CaptureTests {
     #expect(app.path == app.scans.map { .scan($0.id) })
   }
 
-  @Test func theEditorOfANewPageOpensAfterTheCameraHasClosed() async throws {
+  @Test func theEditorOfANewPageReplacesTheCamera() async throws {
     try savePhotos(300)
     let capture = try await openCamera()
     await capture.takePhoto()
     await app.finishCapture()
-    #expect(app.editing == nil)
-
-    app.coverClosed()
+    // An editor that waits for the camera to close would show the scan for a moment.
     #expect(app.editing?.isNewScan == true)
   }
 
@@ -153,6 +151,19 @@ final class CaptureTests {
     #expect(!capture.canChangePages)
     await app.finishCapture()
     #expect(app.scans.map(\.pages.count) == [1])
+  }
+
+  @Test func keepShowsThePagesThatAFailedFinishHasSaved() async throws {
+    try savePhotos(300)
+    try put("documents/scans/1000/p1.jpg", Data("x".utf8))
+    await app.load()
+    let capture = try await openCamera(addingTo: app.scans[0])
+    await capture.takePhoto()
+    await capture.acceptPage()
+
+    try put("documents/scans/1000/p2.jpg", Data("x".utf8))
+    await app.closeCapture()
+    #expect(app.scans.map(\.pages.count) == [2])
   }
 
   @Test func discardedPagesAreGone() async throws {

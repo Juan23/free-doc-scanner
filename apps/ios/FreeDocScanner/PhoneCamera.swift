@@ -8,8 +8,6 @@
 
     let preview: UIView
     var hasTorch: Bool { device?.hasTorch ?? false }
-    /// Known after the first start.
-    private(set) var canSilenceShutter = false
     var onProblem: ((CameraError?) -> Void)?
 
     private let previewLayer: AVCaptureVideoPreviewLayer
@@ -43,11 +41,10 @@
 
     func start() async throws {
       // The first finish wins, so a start that ends after the limit changes nothing here.
-      let (attempt, outcome) = AsyncThrowingStream<Bool, any Error>.makeStream()
+      let (attempt, outcome) = AsyncThrowingStream<Never, any Error>.makeStream()
       sessionQueue.async {
         do {
           try self.run()
-          if #available(iOS 18, *) { outcome.yield(self.output.isShutterSoundSuppressionSupported) }
           outcome.finish()
         } catch {
           outcome.finish(throwing: error)
@@ -58,7 +55,7 @@
         outcome.finish(throwing: CameraError.didNotStart)
       }
       defer { limit.cancel() }
-      for try await canSilence in attempt { canSilenceShutter = canSilence }
+      for try await _ in attempt {}
       try Task.checkCancellation()
     }
 

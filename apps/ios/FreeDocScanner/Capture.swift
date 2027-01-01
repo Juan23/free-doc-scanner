@@ -24,7 +24,8 @@ final class Capture: Identifiable {
   private(set) var draft: Draft
   private(set) var cameraStatus = CameraStatus.opening
   private(set) var isTorchOn = false
-  var hasShutterSound = false
+  /// For the shutter, and for a save of the finished scan.
+  var hasSound = false
 
   /// The photo in corner review. Nil while the camera shows.
   private(set) var review: CornerReview?
@@ -93,7 +94,7 @@ final class Capture: Identifiable {
     await perform("Could not take photo") {
       stage = .takingPhoto
       defer { stage = nil }
-      let photo = try await camera.takePhoto(shutterSound: hasShutterSound)
+      let photo = try await camera.takePhoto(shutterSound: hasSound)
       stage = .findingCorners
       try await write(photo, to: newPhoto)
       await show(try await reviewPhoto(at: newPhoto), of: newPhoto)

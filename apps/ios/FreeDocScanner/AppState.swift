@@ -27,7 +27,11 @@ final class AppState {
 
   enum Notice { case pdfSaved, jpegsSaved, photosDenied }
 
-  var path: [Route] = []
+  var path: [Route] = [] {
+    didSet { if path.isEmpty { hasSavedSound = false } }
+  }
+  /// The open scan comes from a capture with Sound on.
+  var hasSavedSound = false
   var failure: Failure?
   var notice: Notice?
   /// The system file exporter is open while this is set.
@@ -51,14 +55,17 @@ final class AppState {
   let store: ScanStore
   let exporter: Exporter
   let newCamera: @MainActor () -> any Camera
+  private let playSavedSound: @MainActor () -> Void
 
   init(
     store: ScanStore, exporter: Exporter = Exporter(processor: EnginePageProcessor()),
-    newCamera: @escaping @MainActor () -> any Camera = makeCamera
+    newCamera: @escaping @MainActor () -> any Camera = makeCamera,
+    playSavedSound: @escaping @MainActor () -> Void = playSaveClick
   ) {
     self.store = store
     self.exporter = exporter
     self.newCamera = newCamera
+    self.playSavedSound = playSavedSound
   }
 
   func load() async {
@@ -189,6 +196,11 @@ final class AppState {
     } catch {
       failure = Failure(title: failureTitle, message: error.localizedDescription, retry: retry)
     }
+  }
+
+  func confirmSave(_ notice: Notice) {
+    self.notice = notice
+    if hasSavedSound { playSavedSound() }
   }
 
   /// Shows the progress of the work that `perform` runs.

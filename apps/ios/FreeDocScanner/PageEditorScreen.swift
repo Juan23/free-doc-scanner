@@ -8,15 +8,17 @@ struct PageEditorScreen: View {
 
   @Bindable var editing: PageEditing
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var isZoomed = false
 
   var body: some View {
     NavigationStack {
       VStack(spacing: 12) {
         pages
-        if editing.showsStrength, editing.hasStrength { slider }
+        if showsSlider { slider }
         controls
       }
+      .animation(reduceMotion ? nil : .snappy, value: showsSlider)
       .background(.black)
       .navigationTitle("\(number(of: editing.page)) of \(editing.scan.pages.count)")
       .navigationBarTitleDisplayMode(.inline)
@@ -40,7 +42,7 @@ struct PageEditorScreen: View {
       Text($0.message)
     }
     .sensoryFeedback(.error, trigger: editing.failure != nil) { $1 }
-    .sensoryFeedback(.success, trigger: editing.timesAppliedToAll)
+    .sensoryFeedback(.success, trigger: editing.successes)
     .onChange(of: scenePhase) {
       // From the app switcher, iOS can stop the app without a move to the background.
       if scenePhase != .active { Task { await editing.saveFilters() } }
@@ -65,6 +67,8 @@ struct PageEditorScreen: View {
     .scrollIndicators(.hidden)
     .scrollDisabled(isZoomed)
   }
+
+  private var showsSlider: Bool { editing.showsStrength && editing.hasStrength }
 
   private var slider: some View {
     StrengthSlider(filter: $editing.filter)
@@ -121,6 +125,11 @@ struct PageEditorScreen: View {
     Button("Rotate", systemImage: "rotate.right") { Task { await editing.rotate() } }.disabled(editing.isBusy)
     Toggle("Strength", systemImage: "slider.horizontal.3", isOn: $editing.showsStrength)
       .disabled(!editing.hasStrength)
+    Menu("More", systemImage: "ellipsis") {
+      NewScansButton(isUsed: editing.filter == editing.defaultFilter) { Task { await editing.useForNewScans() } }
+        .disabled(editing.isBusy)
+    }
+    .disabled(editing.filter == nil)
   }
 
   private func close(then export: @escaping (AppState, Scan) -> Void) { Task { await editing.close(then: export) } }
@@ -142,12 +151,13 @@ private struct EditorPage: View {
   let editing: PageEditing
   @Binding var isZoomed: Bool
   @Environment(AppState.self) private var app
+  @State private var isHeld = false
   @State private var size = CGSize(width: 3, height: 4)
   /// Every pixel of the shown picture, only while the page is zoomed in.
   @State private var detail: CGImage?
 
   var body: some View {
-    ZoomView(pageSize: size, isZoomed: $isZoomed) {
+    ZoomView(pageSize: size, isZoomed: $isZoomed, isHeld: $isHeld) {
       ZStack {
         Thumbnail(page: page)
         if isOpen, let image = editing.preview?.image { PagePicture(image: image) }
@@ -167,7 +177,7 @@ private struct EditorPage: View {
 
   private var isOpen: Bool { page == editing.page }
 
-  private var original: URL? { isOpen && editing.showsOriginal ? editing.original : nil }
+  private var original: URL? { isOpen && (editing.showsOriginal || isHeld) ? editing.original : nil }
 
   /// Nil while other work holds a full-size page in memory, and for a filter that is not in the file yet.
   private var detailFile: URL? {

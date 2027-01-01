@@ -34,9 +34,40 @@ private struct RootScreen: View {
           }
         }
     }
-    .fullScreenCover(item: $app.capture, onDismiss: app.coverClosed) { CameraScreen(capture: $0) }
-    .fullScreenCover(item: $app.editing, onDismiss: app.coverClosed) { PageEditorScreen(editing: $0) }
+    .fullScreenCover(isPresented: .constant(app.capture != nil || app.editing != nil), onDismiss: app.coverClosed) { Cover() }
     .modifier(AppDialogs(isFront: app.filtering == nil && app.capture == nil && app.editing == nil))
+  }
+}
+
+/// One cover for both screens, so that the editor of a new page takes the place of the camera.
+private struct Cover: View {
+  @Environment(AppState.self) private var app
+  /// Stays on the screen while the cover slides away.
+  @State private var last: CoverScreen?
+
+  var body: some View {
+    ZStack {
+      switch current ?? last {
+      case .camera(let capture): CameraScreen(capture: capture)
+      case .editor(let editing): PageEditorScreen(editing: editing)
+      case nil: EmptyView()
+      }
+    }
+    .onChange(of: current?.id, initial: true) { if let current { last = current } }
+  }
+
+  private var current: CoverScreen? { app.editing.map(CoverScreen.editor) ?? app.capture.map(CoverScreen.camera) }
+}
+
+private enum CoverScreen: Identifiable {
+  case camera(Capture)
+  case editor(PageEditing)
+
+  var id: ObjectIdentifier {
+    switch self {
+    case .camera(let capture): capture.id
+    case .editor(let editing): editing.id
+    }
   }
 }
 

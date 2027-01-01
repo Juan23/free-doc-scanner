@@ -28,6 +28,25 @@ final class ExportTests {
     #expect(inPhotos == ["p1.jpg", "p2.jpg", "p3.jpg"])
   }
 
+  @Test func aSaveSoundsOnlyForTheScanOfACaptureWithSound() {
+    var sounds = 0
+    let app = AppState(
+      store: ScanStore(documents: .temporaryDirectory, processor: EnginePageProcessor()), playSavedSound: { sounds += 1 })
+    app.confirmSave(.pdfSaved)
+    #expect(sounds == 0)
+
+    app.path = [.scan("1000")]
+    app.hasSavedSound = true
+    app.confirmSave(.pdfSaved)
+    app.confirmSave(.jpegsSaved)
+    #expect(sounds == 2)
+
+    app.path = []
+    app.path = [.scan("1000")]
+    app.confirmSave(.pdfSaved)
+    #expect(sounds == 2)
+  }
+
   private func add(_ page: String) throws {
     if page == brokenPage { throw CocoaError(.fileReadUnknown) }
     inPhotos.append(page)

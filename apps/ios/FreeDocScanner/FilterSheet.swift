@@ -45,19 +45,29 @@ extension AppState {
     guard let filter = filtering.filter else { return }
     await perform("Could not change filter") {
       await filtering.preview.analysis?.value
-      let (results, sender) = AsyncStream.makeStream(of: FilterResult.self)
-      _ = await store.apply(filter, to: filtering.pages, onPage: reportPages()) { sender.yield($0) }
-      sender.finish()
-      var failed: [URL] = []
-      for await result in results {
-        if result.written { pageChanged(result.page) }
-        if result.status == .failed { failed.append(result.page) }
-      }
+      let failed = await apply(filter, to: filtering.pages, onPage: reportPages())
       guard failed.isEmpty else { throw UnfilteredPagesError(pages: failed, scan: filtering.scan) }
       self.filtering = nil
     } retry: {
       Task { await self.applyFilter(of: filtering) }
     }
+  }
+}
+
+extension AppState {
+  /// Returns the pages that failed.
+  func apply(
+    _ filter: Filter, to pages: [URL], onPage: @escaping @Sendable (_ page: Int, _ total: Int) -> Void
+  ) async -> [URL] {
+    let (results, sender) = AsyncStream.makeStream(of: FilterResult.self)
+    _ = await store.apply(filter, to: pages, onPage: onPage) { sender.yield($0) }
+    sender.finish()
+    var failed: [URL] = []
+    for await result in results {
+      if result.written { pageChanged(result.page) }
+      if result.status == .failed { failed.append(result.page) }
+    }
+    return failed
   }
 }
 
@@ -111,20 +121,28 @@ struct FilterSheet: View {
     .task { await app.readFilters(for: filtering) }
   }
 
-  @ViewBuilder private func useForNewScans(_ filter: Filter) -> some View {
-    let isDefault = filter == filtering.defaultFilter
-    Button { Task { await app.useForNewScans(filter, in: filtering) } } label: {
-      if isDefault { Label("Used for New Scans", systemImage: "checkmark") } else { Text("Use for New Scans") }
+  private func useForNewScans(_ filter: Filter) -> some View {
+    NewScansButton(isUsed: filter == filtering.defaultFilter) { Task { await app.useForNewScans(filter, in: filtering) } }
+      .frame(minHeight: 44)
+  }
+}
+
+struct NewScansButton: View {
+  let isUsed: Bool
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      if isUsed { Label("Used for New Scans", systemImage: "checkmark") } else { Text("Use for New Scans") }
     }
-    .frame(minHeight: 44)
-    .disabled(isDefault)
+    .disabled(isUsed)
   }
 }
 
 /// Covers the pages behind the sheet with the first picked one.
 struct FilteredPage: View {
   // A medium sheet and the gap under it take a little more than half.
-  private static let shareAboveSheet = 0.46
+  private static let shareAboveSheet = 0.44
 
   let filtering: PageFiltering
 

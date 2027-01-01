@@ -1,16 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// Fits a page in the space and lets the user pinch, double-tap and pan inside it.
+/// Fits a page in the space and lets the user pinch, double-tap, pan and hold it.
 struct ZoomView<Content: View>: UIViewRepresentable {
   let pageSize: CGSize
   @Binding var isZoomed: Bool
+  @Binding var isHeld: Bool
   @ViewBuilder let content: Content
 
   func makeUIView(context: Context) -> ZoomScrollView { ZoomScrollView(page: page.makeContentView()) }
 
   func updateUIView(_ view: ZoomScrollView, context: Context) {
     view.onZoom = { if isZoomed != $0 { isZoomed = $0 } }
+    view.onHold = { isHeld = $0 }
     view.page.configuration = page
     view.pageSize = pageSize
   }
@@ -18,11 +20,13 @@ struct ZoomView<Content: View>: UIViewRepresentable {
   private var page: some UIContentConfiguration { UIHostingConfiguration { content }.margins(.all, 0) }
 }
 
-final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
+final class ZoomScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
   private static let margin = 16.0
   private static let doubleTapScale = 2.0
 
   var onZoom: (_ isZoomed: Bool) -> Void = { _ in }
+  var onHold: (_ isHeld: Bool) -> Void = { _ in }
+  private let hold = UILongPressGestureRecognizer()
   let page: any UIView & UIContentView
   var pageSize = CGSize.zero {
     didSet { if pageSize != oldValue { setNeedsLayout() } }
@@ -43,6 +47,9 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     let doubleTap = UITapGestureRecognizer(target: self, action: #selector(toggleZoom))
     doubleTap.numberOfTapsRequired = 2
     addGestureRecognizer(doubleTap)
+    hold.addTarget(self, action: #selector(holdChanged))
+    hold.delegate = self
+    addGestureRecognizer(hold)
   }
 
   @available(*, unavailable)
@@ -54,6 +61,17 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
       laidOut = (pageSize, bounds.size)
       fitPage()
     }
+  }
+
+  /// A hold must not stop a page swipe, a pan or a pinch.
+  func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+    gesture === hold
+  }
+
+  func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+    // Turning a gesture off cancels it.
+    hold.isEnabled = false
+    hold.isEnabled = true
   }
 
   func viewForZooming(in scrollView: UIScrollView) -> UIView? { page }
@@ -80,6 +98,14 @@ final class ZoomScrollView: UIScrollView, UIScrollViewDelegate {
     let y = max(0, (bounds.height - contentSize.height) / 2)
     contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
     if !isZooming, zoomScale == minimumZoomScale { contentOffset = CGPoint(x: -x, y: -y) }
+  }
+
+  @objc private func holdChanged() {
+    switch hold.state {
+    case .began: onHold(true)
+    case .ended, .cancelled, .failed: onHold(false)
+    default: break
+    }
   }
 
   @objc private func toggleZoom(_ tap: UITapGestureRecognizer) {

@@ -106,12 +106,10 @@ struct CameraScreen: View {
       }
     }
     ToolbarItemGroup(placement: .topBarTrailing) {
-      if capture.camera.canSilenceShutter {
-        let isOn = capture.hasShutterSound
-        Toggle(
-          "Shutter Sound", systemImage: isOn ? "speaker.wave.2.fill" : "speaker.slash.fill",
-          isOn: Binding { isOn } set: { capture.hasShutterSound = $0 })
-      }
+      let hasSound = capture.hasSound
+      Toggle(
+        "Sound", systemImage: hasSound ? "speaker.wave.2.fill" : "speaker.slash.fill",
+        isOn: Binding { hasSound } set: { capture.hasSound = $0 })
       if capture.camera.hasTorch {
         let isOn = capture.isTorchOn
         Toggle(

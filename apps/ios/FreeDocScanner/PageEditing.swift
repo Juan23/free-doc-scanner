@@ -29,7 +29,9 @@ final class PageEditing: Identifiable {
   private var analysis: Task<Void, Never>?
   private(set) var isBusy = false
   private(set) var pageProgress: (page: Int, total: Int)?
-  private(set) var timesAppliedToAll = 0
+  private(set) var defaultFilter: Filter?
+  /// Counts the work whose result can be off the screen.
+  private(set) var successes = 0
   var failure: Failure?
 
   private var saved: [URL: Filter] = [:]
@@ -46,7 +48,10 @@ final class PageEditing: Identifiable {
     self.isNewScan = isNewScan
     self.app = app
     startPreview()
-    Task { for page in scan.pages { await read(page) } }
+    Task {
+      defaultFilter = await app.store.defaultFilter()
+      for page in scan.pages { await read(page) }
+    }
   }
 
   /// The filter of the open page. Nil when it is not read yet or not known.
@@ -110,7 +115,16 @@ final class PageEditing: Identifiable {
         }
       }
       guard failed.isEmpty else { throw UnfilteredPagesError(pages: failed, scan: scan) }
-      timesAppliedToAll += 1
+      successes += 1
+    }
+  }
+
+  func useForNewScans() async {
+    guard let filter else { return }
+    await perform("Could not save filter") { [self] in
+      try await app.store.setDefaultFilter(filter)
+      defaultFilter = filter
+      successes += 1
     }
   }
 
@@ -180,15 +194,8 @@ final class PageEditing: Identifiable {
     _ filter: Filter, to pages: [URL], onPage: @escaping @Sendable (_ page: Int, _ total: Int) -> Void = { _, _ in }
   ) async -> [URL] {
     await analysis?.value
-    let (results, sender) = AsyncStream.makeStream(of: FilterResult.self)
-    _ = await app.store.apply(filter, to: pages, onPage: onPage) { sender.yield($0) }
-    sender.finish()
-    var failed: [URL] = []
-    for await result in results {
-      if result.written { app.pageChanged(result.page) }
-      if result.status == .failed { failed.append(result.page) }
-      await read(result.page)
-    }
+    let failed = await app.apply(filter, to: pages, onPage: onPage)
+    for page in pages { await read(page) }
     return failed
   }
 

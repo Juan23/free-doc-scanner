@@ -170,7 +170,7 @@ struct AppDialogs: ViewModifier {
       } content: { pdf in
         PDFExporter(pdf: pdf) { isSaved in
           app.pdf = nil
-          if isSaved { app.notice = .pdfSaved }
+          if isSaved { app.confirmSave(.pdfSaved) }
         }
         .ignoresSafeArea()
       }

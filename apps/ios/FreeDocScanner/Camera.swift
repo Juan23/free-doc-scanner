@@ -26,8 +26,6 @@ protocol Camera: AnyObject {
   /// A live 4:3 picture, letterboxed in whatever size the screen gives it.
   var preview: UIView { get }
   var hasTorch: Bool { get }
-  /// False where iOS always plays the shutter sound: before iOS 18 and in some countries.
-  var canSilenceShutter: Bool { get }
   /// Called with the error when a started camera stops by itself, and with nil when it runs again.
   var onProblem: ((CameraError?) -> Void)? { get set }
 
@@ -37,7 +35,7 @@ protocol Camera: AnyObject {
   func start() async throws
   func stop()
   func setTorch(on: Bool) async throws
-  /// The photo file's bytes, with its orientation.
+  /// The photo file's bytes, with its orientation. Before iOS 18 and in some countries, the shutter always sounds.
   func takePhoto(shutterSound: Bool) async throws -> Data
 }
 

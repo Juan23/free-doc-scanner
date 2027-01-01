@@ -1,9 +1,10 @@
 import Foundation
 import Photos
 import Storage
+import SwiftUI
 import UIKit
 
-/// Where the camera, page editor, filter sheet and export open. The buttons of the empty ones stay disabled.
+/// Where the camera, page editor, filter sheet and export open.
 extension AppState {
   /// Starts a new scan, or adds pages to `scan`. Returns false when an unfinished scan must be resumed or discarded first.
   func openCamera(addingTo scan: Scan? = nil) async -> Bool {
@@ -31,29 +32,32 @@ extension AppState {
     guard let capture, let scan = await capture.finish() else { return }
     UINotificationFeedbackGenerator().notificationOccurred(.success)
     update(scan.id, to: scan)
-    path = [.scan(scan.id)]
-    if !capture.draft.added, scan.pages.count == 1 {
-      onCoverClosed = { self.openEditor(at: scan.pages[0], in: scan, isNewScan: true) }
-    }
+    // The camera covers the scan, which must not slide in behind it.
+    var atOnce = Transaction()
+    atOnce.disablesAnimations = true
+    withTransaction(atOnce) { path = [.scan(scan.id)] }
+    hasSavedSound = capture.hasSound
+    if !capture.draft.added, scan.pages.count == 1 { openEditor(at: scan.pages[0], in: scan, isNewScan: true) }
     self.capture = nil
     await readUnfinishedScan()
   }
 
   func discardCapture() async {
     guard let capture, await capture.discard(from: store) else { return }
-    // A save that failed partway can have added pages already.
-    if let scan = await store.scan(id: capture.draft.scanID) { update(scan.id, to: scan) }
     await closeCapture()
   }
 
   /// Accepted pages stay as the unfinished scan.
   func closeCapture() async {
-    await capture?.pause()
+    guard let capture else { return }
+    await capture.pause()
+    // A save that failed partway can have added pages already.
+    if let scan = await store.scan(id: capture.draft.scanID) { update(scan.id, to: scan) }
     await readUnfinishedScan()
-    capture = nil
+    self.capture = nil
   }
 
-  /// Opens what waited for a full-screen cover to leave the screen. iOS can drop a cover that opens before that.
+  /// Opens what waited for the full-screen cover to leave the screen. iOS can drop a dialog that opens before that.
   func coverClosed() {
     let next = onCoverClosed
     onCoverClosed = nil
@@ -83,7 +87,7 @@ extension AppState {
   func saveJPEGs(of pages: [URL], in scan: Scan) async {
     await perform("Could not save JPEG") {
       switch try await addToPhotos(pages, in: scan) {
-      case .saved: notice = .jpegsSaved
+      case .saved: confirmSave(.jpegsSaved)
       case .denied: notice = .photosDenied
       case .partial(let remaining):
         failure = Failure(

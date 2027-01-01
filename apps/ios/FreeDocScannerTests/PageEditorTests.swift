@@ -57,6 +57,15 @@ final class PageEditorTests {
     #expect(try pages() == ["photo 1", "gray photo 2", "photo 3"])
   }
 
+  @Test func theFilterOfThePageIsUsedForNewScans() async throws {
+    let editing = try await openEditor(atPage: 1)
+    let filter = Filter(kind: .gray, strength: 1.5)
+    editing.filter = filter
+    await editing.useForNewScans()
+    #expect(editing.defaultFilter == filter)
+    #expect(await app.store.defaultFilter() == filter)
+  }
+
   @Test(arguments: [Filter.Kind.clean, .original])
   func aFilterChosenDuringTheCloseIsSaved(kind: Filter.Kind) async throws {
     let editing = try await openEditor(atPage: 1)
