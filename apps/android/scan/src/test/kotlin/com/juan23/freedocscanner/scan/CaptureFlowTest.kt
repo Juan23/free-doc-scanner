@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -126,6 +127,35 @@ class CaptureFlowTest {
         flow.finish()
         advanceUntilIdle()
         assertEquals(1, savedPages().size)
+    }
+
+    @Test
+    fun `a photo lost to a turn is taken again by the camera that opens after it, one time`() = runTest {
+        val flow = flow()
+        val closed = suspend { throw PhotoLostToTurn(IOException()) }
+        flow.cameraOpened(closed)
+        flow.takePhoto(closed)
+        runCurrent()
+        assertEquals(CaptureActivity.TakingPhoto, flow.state.value.activity)
+
+        flow.cameraClosed()
+        flow.cameraOpened(camera("after the turn"))
+        advanceUntilIdle()
+        assertEquals("after the turn", flow.state.value.review?.photo?.content)
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(listOf("clean@1.0 crop after the turn"), savedPages())
+    }
+
+    @Test
+    fun `a photo lost to two turns is reported`() = runTest {
+        val flow = flow()
+        flow.takePhoto { throw PhotoLostToTurn(IOException()) }
+        flow.cameraOpened { throw PhotoLostToTurn(IOException()) }
+        advanceTimeBy(1_000)
+
+        assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
+        assertTrue(flow.state.value.canTakePhoto)
     }
 
     @Test

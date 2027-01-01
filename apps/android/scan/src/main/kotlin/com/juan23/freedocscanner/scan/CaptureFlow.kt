@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.scan
 
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -10,11 +11,16 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** The phone turned while it took the photo, which closed the camera. */
+class PhotoLostToTurn(cause: Exception) : IOException(cause)
 
 /**
  * Takes pages with the camera, from the first photo to the saved scan. The shutter is always the user's.
@@ -44,6 +50,9 @@ class CaptureFlow<P : Photo>(
     private var cropping: Job? = null
     private var isCroppingPaused = false
 
+    /** Takes a photo with the camera that is open now. */
+    private val openCamera = MutableStateFlow<(suspend () -> File)?>(null)
+
     init {
         showPages()
     }
@@ -53,11 +62,23 @@ class CaptureFlow<P : Photo>(
         if (draft.isSaving) finish() else startCropping()
     }
 
-    /** [camera] returns the photo's file, which then belongs to this flow. */
+    fun cameraOpened(camera: suspend () -> File) {
+        openCamera.value = camera
+    }
+
+    fun cameraClosed() {
+        openCamera.value = null
+    }
+
+    /**
+     * [camera] returns the photo's file, which then belongs to this flow. After a [PhotoLostToTurn], the camera
+     * that opens next takes the photo, one time.
+     */
     fun takePhoto(camera: suspend () -> File) {
         if (!state.value.canTakePhoto) return
         act(CaptureActivity.TakingPhoto, CaptureProblem.PhotoNotTaken) {
-            val file = withTimeoutOrNull(CAMERA_ANSWER_LIMIT) { camera() } ?: return@act report(CaptureProblem.CameraNotAnswering)
+            val file = withTimeoutOrNull(CAMERA_ANSWER_LIMIT) { photoDespiteTurn(camera) }
+                ?: return@act report(CaptureProblem.CameraNotAnswering)
             try {
                 show(CaptureActivity.FindingCorners)
                 openReview(file, retakenIndex ?: draft.pages.size) { photo -> photo.findPage() }
@@ -66,6 +87,13 @@ class CaptureFlow<P : Photo>(
                 throw error
             }
         }
+    }
+
+    private suspend fun photoDespiteTurn(camera: suspend () -> File): File = try {
+        camera()
+    } catch (_: PhotoLostToTurn) {
+        // The closed camera can still be the open one here, because the photo is lost before its screen goes.
+        openCamera.filterNotNull().first { it !== camera }()
     }
 
     /** Opens corner review for an accepted page. */
