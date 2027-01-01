@@ -6,7 +6,8 @@ cd "$(dirname "$0")"
 
 readonly MIN_BRANCH_COVERAGE=90
 readonly FUZZ_INPUTS=5000
-readonly BANNED='\b(hypotf?|powf?|expf?|exp2|log|log2|log10|logf|sinf?|cosf?|tanf?|a(sin|cos|tan)2?|cbrt|lerp|rand|random_device|mt19937|unordered_(map|set)|system_clock|steady_clock)\b *[({<]'
+readonly BANNED_CALLS='\b(hypot|pow|exp|exp2|expm1|log|log2|log10|log1p|a?(sin|cos|tan)h?|atan2|cbrt|lerp|erfc?|[tl]gamma|fma|s?rand)[fl]? *\('
+readonly BANNED_TYPES='\b(random_device|default_random_engine|[a-z_]*_distribution|minstd_rand0?|mt19937(_64)?|ranlux[a-z0-9_]*|knuth_b|unordered_(multi)?(map|set)|(system|steady|high_resolution)_clock)\b'
 
 readonly SKIPPED=77
 
@@ -42,7 +43,7 @@ check_lint() {
   tools
   local sources=(src/*.cpp tools/*.cpp)
   build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp tests/*.h include/fds/*
-  if grep -nE "$BANNED" src/*; then
+  if grep -nE "$BANNED_CALLS|$BANNED_TYPES" src/*; then
     echo "These calls can give different results on different phones."
     return 1
   fi
