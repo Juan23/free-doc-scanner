@@ -2,23 +2,28 @@
 
 ## Local test photos
 
-Read the [training crop check](#training-crop-check) before using `TRAINING` for crop scoring.
+Real document photos for testing the scanner on the Mac. They stay outside Git and the app bundle. They are on this Mac (`devbox.local`) in `~/.local/share/private-data/Datasets/free-doc-scanner/`.
 
-Real document photos for testing `crop.ts` and `cleancore.ts` on the Mac. They stay outside Git and the app bundle because of their size and because DocUNet has no published licence.
+The photos come from two sets. Both are CC BY 4.0, so credit the authors:
 
-- `smartdoc-sample/`: the sample of the [SmartDoc 2015 Challenge 1](https://zenodo.org/records/1230218) set (CC BY 4.0, credit the authors): `.avi` videos of pages on tables in `input_sample/`, and each frame's true page corners as XML in `input_sample_groundtruth/`. Pull frames out of the videos to test with.
-- `smartdoc-framed/`: 95 SmartDoc 2015 Challenge 1 frames of flat A4 pages on 4 desks (CC BY 4.0), cropped so the page fills about 58% of the photo, with true corners in `corners.json`; `SMARTDOC_FRAMED=<folder> npx jest cropcore.test.ts -t SmartDoc` scores `findPageCore` on them (89/95 within 2% of the photo's diagonal; `OUT=<file>` writes per-photo TSV and overlays of misses as `<photo>.overlay.jpg` beside it).
-- `docunet-original/`: 130 [DocUNet](https://www3.cs.stonybrook.edu/~cvl/docunet.html) photos of bent, creased and folded pages, two per page (`64_1.jpg`, `64_2.jpg`).
-- `normal-bench/` holds 18 photos for visual and timing checks of Clean and Grayscale, from DocUNet and [CORD receipts](https://github.com/clovaai/cord) (CC BY 4.0 for CORD).
-- `colour-pages/`: coloured pages: a pale blue book cover (a private photo: never put it in Git) and a green [CORD](https://github.com/clovaai/cord) receipt (CC BY 4.0). `COLOUR=<folder> [COLOUR_OUT=<out>] npx jest colourphotos.test.ts` crops each photo of a folder as the app does, runs Clean and Grayscale on the page and fails where flat areas that were even in the photo come out in blocks; `COLOUR_OUT` writes each crop and filtered page. On `normal-bench/`, `cord-test/images/` (100 CORD receipts) and `smartdoc-framed/` it flags 2 of 217 pages: a hand-held photo and a receipt lying on a timesheet under a hand's shadow (36 before the fix for #154, 6 before the fix for #156, 3 on 2026-12-07; checked 2026-12-09).
-- `training-docs/`: 12 photos with true corners in `corners.json`: 2 book covers and a payroll page from the owner's own scans, 6 CORD receipts and 3 SmartDoc frames from the owner's test set. `reference/` holds unrelated flat images and PDFs for filter checks; no test reads it yet. `TRAINING=<that folder> npx jest cropcore.test.ts -t training` scores only the page corners: all 12 must be within 2% of the diagonal, except receipt `cord-test-01` (torn edge), allowed 2.2% by the owner. Every crop change must pass it. `payroll-register.jpg` shows real staff names and pay: never open or show it.
-- `docunet-scan/`: the 65 flatbed scans of those pages (`64.png`), the right answer for each photo. Others report that the last two photos (page 64) are upside down compared with their scan; check before scoring them.
+- [SmartDoc 2015 Challenge 1](https://github.com/jchazalon/smartdoc15-ch1-dataset), J.-C. Burie et al., ICDAR 2015.
+- [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2), by the [CORD](https://github.com/clovaai/cord) authors.
 
-They are on this Mac (`devbox.local`) in `~/Datasets/free-doc-scanner/`.
+Set `data` first, then run the command of the folder you need:
 
-### Training crop check
+```sh
+data="$HOME/.local/share/private-data/Datasets/free-doc-scanner"
+```
 
-Every crop change requires the corner score for all 12 training photos. A subset cannot pass this check. Never open or display `payroll-register.jpg`.
+- `normal-pages/`: 64 SmartDoc photos of flat A4 pages on 3 desks, framed as a person frames a scan, with true corners in `corners.json`. `SELECTION.txt` gives the rules for the choice. `NORMAL_PAGES="$data/normal-pages" npx jest cropcore.test.ts -t "normal pages"` scores the page corners. `OUT=<file>` writes a line for each photo, and a picture of each miss beside it.
+- `normal-receipts/`: 61 CORD receipts, each whole and on a table or plain cloth. `SELECTION.txt` gives the rules. `COLOUR="$data/normal-receipts" npx jest colourphotos.test.ts -t "cropped background"` crops each photo as the app does, runs Clean and Grayscale, and fails where flat areas that were even in the photo come out in blocks. `COLOUR_OUT=<folder>` writes each crop and filtered page. It flags 1 of the 61 photos (2027-01-01). It works with any folder of photos.
+- `smartdoc-models/03-captured-nexus/`: 30 sharp SmartDoc photos of pages. `SHARP_PHOTOS="$data/smartdoc-models/03-captured-nexus" npx jest uprightphotos.test.ts` scores rotation after the app's crop.
+- `smartdoc-models/02-edited/`: the same 30 SmartDoc pages as flat images. `FLAT_PAGES="$data/smartdoc-models/02-edited" npx jest uprightphotos.test.ts` scores rotation.
+- `smartdoc-sample/`: 588 SmartDoc video frames with true corners. `SMARTDOC="$data/smartdoc-sample" npx jest smartdoc.test.ts` scores the page shape.
+- `smartdoc-frames/`: the SmartDoc frames that `normal-pages` comes from.
+- `cord-test/images/` and `cord-validation/images/`: 100 CORD receipts each, the source of `normal-receipts`. `CORD="$data/cord-test/images" npx jest cropcore.test.ts colourphotos.test.ts -t "phone shadow|shadowed"` checks the receipts with a phone shadow. Receipt `058` fails the corner check on this copy (2027-01-01).
+
+The owner's training photos and the `smartdoc-framed`, `normal-bench`, `colour-pages` and DocUNet sets are lost, so results on them in these documents are history.
 
 ## Drive test set
 
@@ -41,7 +46,7 @@ COLOUR="$CAPTURES" COLOUR_OUT="$OUT" npx jest colourphotos.test.ts --runInBand
 
 Compare each source with its crop, Clean and Grayscale outputs. Count each complete, normally framed photo once if lost content, visible desk, skew or a wrong turn requires correction. Record filter defects separately. The automated background test counts abrupt changes in otherwise even areas. It cannot judge text legibility.
 
-The nine original camera subjects overlap `training-docs/`. The files can have different encodings. CORD validation 009 and 010 are crop regression cases. Use fresh photos for an independent estimate of quality.
+Nine of the camera subjects were also in the lost training set. CORD validation 009 and 010 are crop regression cases. Use fresh photos for an independent estimate of quality.
 
 ### Crop results on 2026-12-12
 

@@ -235,9 +235,9 @@ export function quadrantPage(quadrantTurn: number): Uint8Array {
   const face = CanvasKit.Typeface.GetDefault();
   const font = new CanvasKit.Font(face, 22);
   canvas.save();
-  canvas.translate(400, 400);
-  canvas.rotate(quadrantTurn * 90, 0, 0);
-  canvas.translate(-400, -400);
+  // An upside-down block turns about its own centre, which keeps it clear of the page's edge and middle.
+  const [pivotX, pivotY] = quadrantTurn === 2 ? [650, 410] : [400, 400];
+  canvas.rotate(quadrantTurn * 90, pivotX, pivotY);
   for (let i = 0, y = 120; y < 700; i++, y += 35) {
     canvas.drawText(LARGE_LINES[i % LARGE_LINES.length], 100, y, ink, font);
   }

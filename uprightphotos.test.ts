@@ -7,13 +7,12 @@ import { cropPage, findPage } from './crop';
 import * as uprightModule from './upright';
 import { turnedImage, type readUpright } from './upright';
 
-// Run with DOCUNET=<photo folder> [FIRST=1 LAST=15] or SCANS=<flat-scan folder>.
+// Run with SHARP_PHOTOS=<photo folder> or FLAT_PAGES=<flat page folder>.
 // Set OUT=<file> to append orientation diagnostics for each page and turn.
 
 /* eslint-disable @typescript-eslint/no-require-imports -- Jest reads local benchmark files with Node. */
 const fs = require('fs') as {
   appendFileSync: (p: string, data: string) => void;
-  existsSync: (p: string) => boolean;
   readdirSync: (p: string) => string[];
   readFileSync: (p: string) => Uint8Array;
 };
@@ -45,14 +44,11 @@ jest.mock('expo-file-system', () => {
   return { File };
 });
 
-const DOCUNET_DIR = process.env.DOCUNET;
-const SCANS_DIR = process.env.SCANS;
-const FIRST = Number(process.env.FIRST ?? 1);
-const LAST = Number(process.env.LAST ?? 15);
-// Upright copies of the 90 turned copies of photos 1_1 to 15_2, and of the 300 of 16_1 to 65_2.
-const MIN_UPRIGHT: Record<string, number> = { '1-15': 24, '16-65': 148 };
-// Upright copies of the 195 turned copies of the 65 flat scans.
-const MIN_SCANS_UPRIGHT = 143;
+const SHARP_PHOTOS = process.env.SHARP_PHOTOS;
+const FLAT_PAGES = process.env.FLAT_PAGES;
+// Upright copies of the 90 turned copies of each folder's 30 pages.
+const MIN_SHARP_UPRIGHT = 61;
+const MIN_FLAT_UPRIGHT = 72;
 
 function makeTally(outPath?: string) {
   let upright = 0;
@@ -97,66 +93,61 @@ function makeTally(outPath?: string) {
   };
 }
 
-(DOCUNET_DIR ? describe : describe.skip)('auto-upright on real photos', () => {
+(SHARP_PHOTOS ? describe : describe.skip)('auto-upright on sharp photos', () => {
   it('turns no upright page and puts no turned page the wrong way up', async () => {
     const tally = makeTally(process.env.OUT);
     const realRead = uprightModule.readUpright;
+    const files = fs.readdirSync(SHARP_PHOTOS!).filter((f) => f.endsWith('.jpg')).sort();
+    expect(files).toHaveLength(30);
 
-    for (let n = FIRST; n <= LAST; n++) {
-      for (const side of [1, 2]) {
-        const file = `${n}_${side}.jpg`;
-        const filePath = path.join(DOCUNET_DIR!, file);
-        if (!fs.existsSync(filePath)) continue;
-        const found = await findPage(filePath);
-        const readings: ReturnType<typeof readUpright>[] = [];
-        // Reads the page cropPage hands to readUpright, before its encode, at each turn.
-        const spy = jest.spyOn(uprightModule, 'readUpright').mockImplementationOnce((page) => {
-          for (const turn of [0, 1, 2, 3]) {
-            const copy = turn ? turnedImage(page, turn) : page;
-            readings.push(realRead(copy));
-            if (turn) copy.dispose();
-          }
-          return readings[0];
-        });
-        await cropPage(filePath, found.corners, `mem://${file}`);
-        spy.mockRestore();
-        expect(readings).toHaveLength(4);
-        mockFiles.delete(`mem://${file}`);
+    for (const file of files) {
+      const filePath = path.join(SHARP_PHOTOS!, file);
+      const found = await findPage(filePath);
+      const readings: ReturnType<typeof readUpright>[] = [];
+      // Reads the page cropPage hands to readUpright, before its encode, at each turn.
+      const spy = jest.spyOn(uprightModule, 'readUpright').mockImplementationOnce((page) => {
+        for (const turn of [0, 1, 2, 3]) {
+          const copy = turn ? turnedImage(page, turn) : page;
+          readings.push(realRead(copy));
+          if (turn) copy.dispose();
+        }
+        return readings[0];
+      });
+      await cropPage(filePath, found.corners, `mem://${file}`);
+      spy.mockRestore();
+      expect(readings).toHaveLength(4);
+      mockFiles.delete(`mem://${file}`);
 
-        readings.forEach((read, turn) => tally.record(file, turn, read));
-      }
+      readings.forEach((read, turn) => tally.record(file, turn, read));
     }
     const { upright, wrong } = tally.finish();
+    console.log(`sharp photos: ${upright}/90 turned copies upright, ${wrong.length} wrong`);
     expect(wrong).toEqual([]);
-    const floor = MIN_UPRIGHT[`${FIRST}-${LAST}`];
-    if (floor !== undefined) expect(upright).toBeGreaterThanOrEqual(floor);
+    expect(upright).toBeGreaterThanOrEqual(MIN_SHARP_UPRIGHT);
   }, 1_800_000);
 });
 
-(SCANS_DIR ? describe : describe.skip)('auto-upright on flat scans', () => {
-  it('turns no upright scan and puts no turned scan the wrong way up', () => {
+(FLAT_PAGES ? describe : describe.skip)('auto-upright on flat pages', () => {
+  it('turns no upright page and puts no turned page the wrong way up', () => {
     const tally = makeTally(process.env.OUT);
-    const files = fs
-      .readdirSync(SCANS_DIR!)
-      .filter((f) => f.endsWith('.png'))
-      .sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+    const files = fs.readdirSync(FLAT_PAGES!).filter((f) => f.endsWith('.png')).sort();
+    expect(files).toHaveLength(30);
 
     for (const file of files) {
-      const bytes = new Uint8Array(fs.readFileSync(path.join(SCANS_DIR!, file)));
+      const bytes = new Uint8Array(fs.readFileSync(path.join(FLAT_PAGES!, file)));
       const page = Skia.Image.MakeImageFromEncoded(Skia.Data.fromBytes(bytes));
-      if (!page) continue;
+      if (!page) throw new Error(`unreadable image ${file}`);
       for (const turn of [0, 1, 2, 3]) {
         const copy = turn ? turnedImage(page, turn) : page;
         const read = uprightModule.readUpright(copy);
         if (turn) copy.dispose();
-        // A quadrant isolates the flyer's text from most of its product photos.
-        if (file === '14.png' && turn === 2) expect(read.turns).toBe(2);
         tally.record(file, turn, read);
       }
       page.dispose();
     }
     const { upright, wrong } = tally.finish();
+    console.log(`flat pages: ${upright}/90 turned copies upright, ${wrong.length} wrong`);
     expect(wrong).toEqual([]);
-    expect(upright).toBeGreaterThanOrEqual(MIN_SCANS_UPRIGHT);
+    expect(upright).toBeGreaterThanOrEqual(MIN_FLAT_UPRIGHT);
   }, 1_800_000);
 });
