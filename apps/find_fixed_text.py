@@ -1,6 +1,6 @@
 """Prints each fixed text that Kotlin code gives to Text(...), text = or contentDescription =.
 
-A fixed text is a string with a letter outside its $name and ${expression} parts. Usage: find_fixed_text.py <folder>
+A fixed text is a string with a letter outside its $name and ${expression} parts, or with a fixed text as a value of one. Usage: find_fixed_text.py <folder>
 """
 import re
 import sys
@@ -29,7 +29,7 @@ def end_of_block(code, at):
 
 
 def end_of_string(code, at):
-    """The position after the string that starts at `at`, and whether it holds a letter of its own."""
+    """The position after the string that starts at `at`, and whether it is a fixed text."""
     quote = '"""' if code.startswith('"""', at) else '"'
     at += len(quote)
     words = False
@@ -37,6 +37,7 @@ def end_of_string(code, at):
         if code[at] == '\\' and quote == '"':
             at += 2
         elif code.startswith('${', at):
+            words = words or any(True for _ in fixed_texts(code, at + 2))
             at = end_of_block(code, at + 2)
         elif name := NAME.match(code, at):
             at = name.end()
