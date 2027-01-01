@@ -1,7 +1,9 @@
 package com.juan23.freedocscanner.scan
 
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -13,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Takes pages with the camera, from the first photo to the saved scan. The shutter is always the user's.
@@ -55,7 +58,7 @@ class CaptureFlow<P : Photo>(
     fun takePhoto(camera: suspend () -> File) {
         if (!state.value.canTakePhoto) return
         act(CaptureActivity.TakingPhoto, CaptureProblem.PhotoNotTaken) {
-            val file = camera()
+            val file = withTimeoutOrNull(CAMERA_ANSWER_LIMIT) { camera() } ?: throw IOException("The camera did not answer")
             try {
                 show(CaptureActivity.FindingCorners)
                 openReview(file, retakenIndex ?: draft.pages.size) { photo -> photo.findPage() }
@@ -293,3 +296,5 @@ class CaptureFlow<P : Photo>(
         }
     }
 }
+
+private val CAMERA_ANSWER_LIMIT = 10.seconds

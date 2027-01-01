@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
@@ -106,6 +107,24 @@ class CaptureFlowTest {
         advanceUntilIdle()
         assertEquals(listOf(false), readyDuringCrop)
         assertTrue(flow.state.value.canTakePhoto)
+    }
+
+    @Test
+    fun `a camera that does not answer is reported, and its late photo is not added`() = runTest {
+        val flow = flow()
+        val stuck = CompletableDeferred<File>()
+        flow.takePhoto { stuck.await() }
+        advanceTimeBy(11_000)
+        assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
+        assertTrue(flow.state.value.canTakePhoto)
+
+        flow.takePhoto(camera("second"))
+        stuck.complete(photo("late"))
+        advanceUntilIdle()
+        assertEquals("second", flow.state.value.review?.photo?.content)
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(1, savedPages().size)
     }
 
     @Test
