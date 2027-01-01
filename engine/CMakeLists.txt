@@ -51,6 +51,7 @@ endif()
 
 if(FDS_DEVELOP)
   add_executable(fds_cli tools/cli.cpp)
+  target_include_directories(fds_cli PRIVATE src)
   target_link_libraries(fds_cli PRIVATE fds_engine)
 
   include(FetchContent)
