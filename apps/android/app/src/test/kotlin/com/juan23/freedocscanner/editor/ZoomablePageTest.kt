@@ -82,4 +82,29 @@ class ZoomablePageTest {
         rule.onNodeWithTag("page").performTouchInput { up() }
         assertEquals(false, isHeld)
     }
+
+    @Test
+    fun `a finger that shakes on a zoomed page still holds and taps`() {
+        show()
+        rule.onNodeWithTag("page").performTouchInput { doubleClick() }
+        rule.onNodeWithTag("page").performTouchInput {
+            down(center)
+            moveBy(Offset(2f, 0f))
+        }
+        rule.mainClock.advanceTimeBy(600)
+        assertEquals(true, isHeld)
+        rule.onNodeWithTag("page").performTouchInput { up() }
+        assertEquals(PageZoom(PageZoom.DOUBLE_TAP_SCALE, Offset.Zero), zoom)
+
+        rule.onNodeWithTag("page").performTouchInput {
+            advanceEventTime(1_000)
+            repeat(2) {
+                down(center)
+                moveBy(Offset(2f, 0f))
+                up()
+                advanceEventTime(100)
+            }
+        }
+        assertEquals(PageZoom(), zoom)
+    }
 }
