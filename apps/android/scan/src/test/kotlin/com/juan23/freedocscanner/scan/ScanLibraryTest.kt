@@ -22,7 +22,7 @@ class ScanLibraryTest {
     @get:Rule val phone = TemporaryFolder()
 
     private val engine = FakeEngine()
-    private val scans by lazy { FolderScanStore(File(phone.root, "scans")) }
+    private val scans by lazy { SavedScanStore(File(phone.root, "scans")) { 1 } }
     private val drafts by lazy { DraftStore(phone.root) }
     private val defaultFilter by lazy { DefaultFilter(phone.root) }
     private val gallery = FakeGallery()
@@ -46,9 +46,9 @@ class ScanLibraryTest {
 
     private val ScanLibrary.only get() = state.value.scans.single()
 
-    private fun saveScan(id: String, vararg pages: String) {
-        val folder = scans.folder(id).apply { mkdirs() }
-        pages.forEachIndexed { index, content -> File(folder, "p${index + 1}.jpg").writeText(content) }
+    private fun saveScan(id: String, vararg pages: String): File = scans.folder(id).apply {
+        mkdirs()
+        pages.forEachIndexed { index, content -> resolve("p${index + 1}.jpg").writeText(content) }
     }
 
     private fun saveDraft(draft: Draft): Draft =
@@ -293,6 +293,16 @@ class ScanLibraryTest {
 
         assertEquals(LibraryProblem.PdfNotSaved, library.state.value.problem)
         assertTrue(isDeleted)
+    }
+
+    @Test
+    fun `a scan that cannot be read does not hide the others`() = runTest {
+        saveScan("300", "a")
+        saveScan("200", "b").resolve("pages-1.json").mkdir()
+        saveScan("100", "c")
+        val library = library()
+        assertEquals(listOf("300", "100"), library.state.value.scans.map(Scan::id))
+        assertEquals(LibraryProblem.ScansNotLoaded, library.state.value.problem)
     }
 
     @Test

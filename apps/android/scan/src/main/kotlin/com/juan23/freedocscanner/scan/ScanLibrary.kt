@@ -43,13 +43,17 @@ class ScanLibrary(
                 for (id in withContext(worker) { scans.ids() }) {
                     // Reading finishes interrupted writes, so it must not run beside other work on the files.
                     state.first { !it.isBusy && it.capture == null }
-                    val stored = withContext(worker) { scans.read(id) } ?: continue
-                    if (stored.hasHiddenPages) mutableState.update { it.copy(hasHiddenPages = true) }
-                    if (state.value.scan(id) == null) show(id, stored.scan)
+                    attempt(LibraryProblem.ScansNotLoaded) { loadScan(id) }
                 }
             }
             mutableState.update { it.copy(isLoading = false) }
         }
+    }
+
+    private suspend fun loadScan(id: String) {
+        val stored = withContext(worker) { scans.read(id) } ?: return
+        if (stored.hasHiddenPages) mutableState.update { it.copy(hasHiddenPages = true) }
+        if (state.value.scan(id) == null) show(id, stored.scan)
     }
 
     /** Opens the camera for a new scan, or for more pages of [addingTo]. */

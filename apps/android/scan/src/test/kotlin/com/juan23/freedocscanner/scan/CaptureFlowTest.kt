@@ -22,7 +22,7 @@ class CaptureFlowTest {
 
     private val engine = FakeEngine()
     private val drafts by lazy { DraftStore(phone.root) }
-    private val scans by lazy { FolderScanStore(File(phone.root, "scans")) }
+    private val scans by lazy { SavedScanStore(File(phone.root, "scans")) { 1 } }
     private val filter = Filter(FilterKind.CLEAN)
     private val newDraft = Draft.forNewScan("100", filter)
 
