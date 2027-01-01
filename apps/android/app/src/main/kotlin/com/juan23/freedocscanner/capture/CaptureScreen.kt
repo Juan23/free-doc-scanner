@@ -17,6 +17,7 @@ fun CaptureScreen(
     state: CaptureState<*>,
     reviewPicture: ImageBitmap?,
     access: CameraAccess,
+    isCameraReady: Boolean,
     hasTorch: Boolean,
     isTorchOn: Boolean,
     isSoundOn: Boolean,
@@ -43,6 +44,7 @@ fun CaptureScreen(
             CameraScreen(
                 state,
                 access,
+                isCameraReady,
                 hasTorch,
                 isTorchOn,
                 isSoundOn,

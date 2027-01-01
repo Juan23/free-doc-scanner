@@ -28,10 +28,12 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -65,11 +67,13 @@ import com.juan23.freedocscanner.scan.CapturedPage
 
 /**
  * The camera with our shutter. [viewfinder] draws the live picture, and only while [access] is granted.
+ * [isCameraReady] is true while that picture moves.
  */
 @Composable
 fun CameraScreen(
     state: CaptureState<*>,
     access: CameraAccess,
+    isCameraReady: Boolean,
     hasTorch: Boolean,
     isTorchOn: Boolean,
     isSoundOn: Boolean,
@@ -91,6 +95,8 @@ fun CameraScreen(
             val picture: @Composable (Modifier) -> Unit = { space ->
                 Box(space) {
                     if (canUseCamera) viewfinder(Modifier.fillMaxSize())
+                    val isOpening = canUseCamera && !isCameraReady && !state.isBusy && state.problem == null
+                    if (shownAfterDelay(Unit.takeIf { isOpening }) != null) CameraOpening(Modifier.align(Alignment.Center))
                     if (access == CameraAccess.REFUSED) CameraRefused(onOpenSettings, Modifier.align(Alignment.Center))
                     TopControls(
                         retaking = state.retaking,
@@ -108,7 +114,7 @@ fun CameraScreen(
                 ShootingControls(
                     state = state,
                     isWide = isWide,
-                    canUseCamera = canUseCamera,
+                    canUseCamera = canUseCamera && isCameraReady,
                     onTakePhoto = onTakePhoto,
                     onReviewPages = { if (state.pages.size == 1) onReviewPage(0) else isChoosingPage = true },
                     onFinish = onFinish,
@@ -137,6 +143,13 @@ fun CameraScreen(
             onDismiss = { isChoosingPage = false },
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun CameraOpening(modifier: Modifier = Modifier) {
+    val label = stringResource(R.string.camera_opening)
+    LoadingIndicator(modifier.semantics { contentDescription = label })
 }
 
 @Composable

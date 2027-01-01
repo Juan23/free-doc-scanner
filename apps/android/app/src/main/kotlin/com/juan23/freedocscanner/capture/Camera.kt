@@ -156,9 +156,17 @@ class PhoneCamera(context: Context) : Camera, AutoCloseable {
     }
 }
 
-/** The live picture of [camera], whole and not cropped. A tap focuses where the hardware can. */
+/**
+ * The live picture of [camera], whole and not cropped. A tap focuses where the hardware can.
+ * [onReadyChange] tells when the picture starts and stops to move.
+ */
 @Composable
-fun PhoneCameraViewfinder(camera: PhoneCamera, onNotOpened: () -> Unit, modifier: Modifier = Modifier) {
+fun PhoneCameraViewfinder(
+    camera: PhoneCamera,
+    onReadyChange: (Boolean) -> Unit,
+    onNotOpened: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val owner = LocalLifecycleOwner.current
     val currentOnNotOpened by rememberUpdatedState(onNotOpened)
     LaunchedEffect(camera, owner) {
@@ -171,5 +179,13 @@ fun PhoneCameraViewfinder(camera: PhoneCamera, onNotOpened: () -> Unit, modifier
         }
     }
     val request by camera.surfaceRequest.collectAsStateWithLifecycle()
-    request?.let { CameraXViewfinder(it, modifier, contentScale = ContentScale.Fit, isTapToFocusEnabled = true) }
+    request?.let {
+        CameraXViewfinder(
+            it,
+            modifier,
+            contentScale = ContentScale.Fit,
+            onStreamStateChanged = { state -> onReadyChange(state == Preview.STREAM_STATE_STREAMING) },
+            isTapToFocusEnabled = true,
+        )
+    }
 }

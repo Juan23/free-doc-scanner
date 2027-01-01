@@ -11,6 +11,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -52,12 +53,13 @@ class CaptureScreensTest {
     private fun pages(count: Int) = List(count) { CapturedPage(it + 1, drawnPage(folder.newFile("shot$it.jpg")), cropFailed = false) }
 
     @Composable
-    private fun Camera(state: CaptureState<*>, access: CameraAccess = CameraAccess.GRANTED) {
+    private fun Camera(state: CaptureState<*>, access: CameraAccess = CameraAccess.GRANTED, isReady: Boolean = true) {
         var isTorchOn by remember { mutableStateOf(false) }
         PhotoTheme {
             CameraScreen(
                 state,
                 access,
+                isCameraReady = isReady,
                 hasTorch = true,
                 isTorchOn = isTorchOn,
                 isSoundOn = false,
@@ -80,6 +82,33 @@ class CaptureScreensTest {
         rule.setContent { Camera(CaptureState<Photo>(isCropping = true)) }
 
         rule.onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aCameraThatOpensSlowlyShowsSoAndHasNoShutterUntilItsPictureMoves() {
+        rule.mainClock.autoAdvance = false
+        var isReady by mutableStateOf(false)
+        rule.setContent { Camera(CaptureState<Photo>(), isReady = isReady) }
+
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithContentDescription("Opening camera").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNodeWithContentDescription("Opening camera").assertIsDisplayed()
+
+        isReady = true
+        rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithContentDescription("Opening camera").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Take photo").assertIsEnabled()
+    }
+
+    @Test
+    fun aRefusedCameraDoesNotLookLikeOneThatOpens() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Camera(CaptureState<Photo>(), CameraAccess.REFUSED, isReady = false) }
+
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.onNodeWithContentDescription("Opening camera").assertDoesNotExist()
     }
 
     @Test

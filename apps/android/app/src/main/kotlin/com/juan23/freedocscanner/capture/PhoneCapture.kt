@@ -25,6 +25,7 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
     val camera = remember { PhoneCamera(context) }
     DisposableEffect(camera) { onDispose(camera::close) }
     val hasTorch by camera.hasTorch.collectAsStateWithLifecycle()
+    var isCameraReady by remember { mutableStateOf(false) }
     var isTorchOn by rememberSaveable { mutableStateOf(false) }
     var isSoundOn by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(camera, isTorchOn) { camera.setTorch(isTorchOn) }
@@ -36,6 +37,7 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
         state = state,
         reviewPicture = picture,
         access = rememberCameraAccess(),
+        isCameraReady = isCameraReady,
         hasTorch = hasTorch,
         isTorchOn = isTorchOn,
         isSoundOn = isSoundOn,
@@ -54,7 +56,9 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
         modifier = modifier,
         viewfinder = { space ->
             // Taken away while the problem shows, so that Retry opens the camera again.
-            if (state.problem != CaptureProblem.CameraNotOpened) PhoneCameraViewfinder(camera, flow::cameraNotOpened, space)
+            if (state.problem != CaptureProblem.CameraNotOpened) {
+                PhoneCameraViewfinder(camera, onReadyChange = { isCameraReady = it }, onNotOpened = flow::cameraNotOpened, space)
+            }
         },
     )
 }
