@@ -9,6 +9,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -351,5 +354,21 @@ class CaptureFlowTest {
         assertEquals(CaptureProblem.CameraNotOpened, flow.state.value.problem)
         flow.dismissProblem()
         assertNull(flow.state.value.problem)
+    }
+
+    @Test
+    fun `a photo is freed when the app closes the camera while it opens or is reviewed`() = runTest {
+        val screen = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val flow = CaptureFlow(screen, StandardTestDispatcher(testScheduler), engine, drafts, scans, newDraft)
+        flow.takePhoto(camera("first"))
+        advanceUntilIdle()
+        assertEquals(1, engine.openPhotos.size)
+        flow.close()
+        assertEquals(emptyList(), engine.openPhotos)
+
+        engine.beforeStep = { step -> if (step.startsWith("open")) screen.cancel() }
+        flow.takePhoto(camera("second"))
+        advanceUntilIdle()
+        assertEquals(emptyList(), engine.openPhotos)
     }
 }

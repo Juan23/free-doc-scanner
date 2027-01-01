@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +60,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Puts the pages of a scan in another order, and deletes pages.
- * [onMovePage] gets the page's new index from 0. [onDeletePage] runs after the user has confirmed.
+ * [onMovePage] gets the page's new index from 0, and changes the order of [scan] at once. [onDeletePage] runs after the user has confirmed.
  */
 @Composable
 fun ManagePagesScreen(
@@ -77,11 +76,7 @@ fun ManagePagesScreen(
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var drag by remember { mutableStateOf<PageDrag?>(null) }
-    // The dropped order stays on the screen until the scan has it, or the move has failed.
-    var droppedOrder by remember { mutableStateOf<List<File>?>(null) }
-    LaunchedEffect(scan.pages) { droppedOrder = null }
-    LaunchedEffect(isBusy) { if (!isBusy) droppedOrder = null }
-    val pages = drag?.order(scan.pages) ?: droppedOrder ?: scan.pages
+    val pages = drag?.order(scan.pages) ?: scan.pages
     var pathToDelete by rememberSaveable { mutableStateOf<String?>(null) }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -141,10 +136,7 @@ fun ManagePagesScreen(
                     onDragEnd = {
                         drag?.let { ended ->
                             drag = null
-                            if (ended.target != ended.start) {
-                                droppedOrder = ended.order(scan.pages)
-                                onMovePage(page, ended.target)
-                            }
+                            if (ended.target != ended.start) onMovePage(page, ended.target)
                         }
                     },
                     onDragCancel = { drag = null },

@@ -14,11 +14,19 @@ import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 @OptIn(ExperimentalCoroutinesApi::class)
 class LivePreviewTest {
     private val scope = TestScope()
@@ -132,6 +140,21 @@ class LivePreviewTest {
         scope.runCurrent()
 
         assertNull(shown())
+        assertEquals(emptyList(), previews.open)
+    }
+
+    @Test
+    fun aScreenThatClosesWhileThePageOpensFreesThePage() {
+        val screen = CoroutineScope(StandardTestDispatcher(scope.testScheduler) + Job())
+        val closing = LivePreview(screen, worker, previews)
+        previews.beforeOpen = {
+            screen.cancel()
+            closing.close()
+        }
+        closing.show(first, clean(1.0))
+        scope.runCurrent()
+
+        assertEquals(listOf("open o1.jpg 100x200"), previews.steps)
         assertEquals(emptyList(), previews.open)
     }
 

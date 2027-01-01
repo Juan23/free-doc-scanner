@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -130,23 +131,30 @@ class CaptureFlow<P : Photo>(
         }
     }
 
+    /** Frees the photo in memory. Call it when no screen shows this flow any more. */
+    fun close() = closeReview()
+
     fun cameraNotOpened() = report(CaptureProblem.CameraNotOpened)
 
     fun dismissProblem() = mutableState.update { it.copy(problem = null) }
 
     private suspend fun openReview(file: File, index: Int, corners: (P) -> Quad) {
-        // A cancelled flow must still receive the photo, because only it can close it.
-        val (photo, found) = withContext(NonCancellable + worker) {
-            val photo = engine.open(file)
-            try {
-                photo to corners(photo)
-            } catch (error: Exception) {
-                photo.close()
-                throw error
+        // A cancelled flow must still receive the photo, because only it can close it. The change of thread back
+        // from the worker would drop the photo, unless it happens inside NonCancellable.
+        withContext(NonCancellable) {
+            val (photo, found) = withContext(worker) {
+                val photo = engine.open(file)
+                try {
+                    photo to corners(photo)
+                } catch (error: Exception) {
+                    photo.close()
+                    throw error
+                }
             }
+            reviewed = Reviewed(photo, file)
+            mutableState.update { it.copy(review = Review(photo, found, draft.positionOf(index))) }
         }
-        reviewed = Reviewed(photo, file)
-        mutableState.update { it.copy(review = Review(photo, found, draft.positionOf(index))) }
+        if (!scope.isActive) close()
     }
 
     private fun closeReview() {

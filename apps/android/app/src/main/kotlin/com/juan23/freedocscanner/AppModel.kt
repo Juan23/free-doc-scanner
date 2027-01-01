@@ -71,8 +71,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private suspend fun capture(draft: Draft) {
         val flow = CaptureFlow(viewModelScope, worker, engine, drafts, scans, draft)
         mutableCapture.value = flow
-        flow.start()
-        val end = checkNotNull(flow.state.first { it.end != null }.end)
+        val end = try {
+            flow.start()
+            checkNotNull(flow.state.first { it.end != null }.end)
+        } finally {
+            flow.close()
+        }
         mutableCapture.value = null
         if (end is CaptureEnd.Saved) mutableSaved.value = end
         library.captureEnded(end)

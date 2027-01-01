@@ -103,10 +103,13 @@ class ScanLibrary(
         }
     }
 
-    fun movePage(scan: Scan, page: File, to: Int) = changePages(scan, LibraryProblem.PageNotMoved) {
-        // The list has already moved the row, so it must not jump back while the disk works.
+    fun movePage(scan: Scan, page: File, to: Int) {
+        if (state.value.isBusy) return
+        // The finger has already moved the row, so it must not jump back while the disk works.
         show(scan.id, scan.copy(pages = (scan.pages - page).toMutableList().apply { add(to, page) }))
-        show(scan.id, withContext(worker) { scans.movePage(scan.id, page, to) })
+        changePages(scan, LibraryProblem.PageNotMoved) {
+            show(scan.id, withContext(worker) { scans.movePage(scan.id, page, to) })
+        }
     }
 
     /** The last page takes its scan with it. */
@@ -215,14 +218,16 @@ class ScanLibrary(
 
     /** An unfinished capture writes to page numbers that it reserved, so the scan must keep them. */
     private fun changePages(scan: Scan, problem: LibraryProblem, change: suspend () -> Unit) = act(problem) {
-        val unfinished = readUnfinished()
-        if (unfinished is UnfinishedScan.Ready && unfinished.draft.scanId == scan.id) {
-            report(LibraryProblem.UnfinishedScanFirst)
-            return@act
-        }
         try {
-            change()
+            val unfinished = readUnfinished()
+            if (unfinished is UnfinishedScan.Ready && unfinished.draft.scanId == scan.id) {
+                show(scan.id, scan)
+                report(LibraryProblem.UnfinishedScanFirst)
+            } else {
+                change()
+            }
         } catch (error: Exception) {
+            show(scan.id, scan)
             readAgain(scan.id)
             throw error
         }

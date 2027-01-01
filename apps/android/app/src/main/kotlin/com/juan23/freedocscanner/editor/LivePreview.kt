@@ -108,9 +108,11 @@ class LivePreview(
     private suspend fun opened(subject: PreviewSubject): OpenPage {
         open?.takeIf { it.subject == subject }?.let { return it }
         closePage()
-        // A cancelled scope must still receive the page, because only this class can close it.
-        return withContext(NonCancellable + worker) { OpenPage(subject, previews.open(subject.original, subject.shownSize)) }
-            .also { open = it }
+        // A cancelled scope must still receive the page, because only this class can close it. The change of thread
+        // back from the worker would drop the page, unless it happens inside NonCancellable.
+        return withContext(NonCancellable) {
+            withContext(worker) { OpenPage(subject, previews.open(subject.original, subject.shownSize)) }.also { open = it }
+        }
     }
 
     private fun closePage() {

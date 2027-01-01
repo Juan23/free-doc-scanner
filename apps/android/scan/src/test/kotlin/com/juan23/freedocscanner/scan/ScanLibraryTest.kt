@@ -192,6 +192,19 @@ class ScanLibraryTest {
     }
 
     @Test
+    fun `a moved page shows its new place at once and goes back when the move is refused`() = runTest {
+        saveScan("100", "a", "b")
+        draftAddingTo("100")
+        val library = library()
+        library.movePage(library.only, library.only.pages[1], to = 0)
+        assertEquals(listOf("b", "a"), library.only.pages.map(File::readText))
+        advanceUntilIdle()
+
+        assertEquals(LibraryProblem.UnfinishedScanFirst, library.state.value.problem)
+        assertEquals(listOf("a", "b"), library.only.pages.map(File::readText))
+    }
+
+    @Test
     fun `pages keep their numbers while a capture still adds to the scan`() = runTest {
         saveScan("100", "a", "b")
         draftAddingTo("100")
