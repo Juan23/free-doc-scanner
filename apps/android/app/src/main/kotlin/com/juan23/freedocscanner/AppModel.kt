@@ -1,0 +1,71 @@
+package com.juan23.freedocscanner
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.juan23.freedocscanner.engine.AndroidPhoto
+import com.juan23.freedocscanner.engine.EnginePreviews
+import com.juan23.freedocscanner.engine.PhoneEngine
+import com.juan23.freedocscanner.platform.PhoneGallery
+import com.juan23.freedocscanner.scan.CaptureEnd
+import com.juan23.freedocscanner.scan.CaptureFlow
+import com.juan23.freedocscanner.scan.DefaultFilter
+import com.juan23.freedocscanner.scan.Draft
+import com.juan23.freedocscanner.scan.DraftStore
+import com.juan23.freedocscanner.scan.SavedScanStore
+import com.juan23.freedocscanner.scan.ScanLibrary
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+/** Joins the library, the camera and the phone. It outlives a turn of the screen. */
+class AppModel(application: Application) : AndroidViewModel(application) {
+    // One lane, because two full-size photos at once can take more memory than a phone gives.
+    val worker = Dispatchers.IO.limitedParallelism(1)
+    val previews = EnginePreviews()
+    private val engine = PhoneEngine()
+    private val scans = SavedScanStore(File(application.filesDir, "scans"))
+    private val drafts = DraftStore(application.filesDir)
+
+    val library = ScanLibrary(
+        viewModelScope, worker, engine, scans, drafts, DefaultFilter(application.filesDir), PhoneGallery(application),
+    )
+
+    private val mutableCapture = MutableStateFlow<CaptureFlow<AndroidPhoto>?>(null)
+
+    /** Not null while the camera is open. */
+    val capture: StateFlow<CaptureFlow<AndroidPhoto>?> = mutableCapture.asStateFlow()
+
+    private val mutableSaved = MutableStateFlow<CaptureEnd.Saved?>(null)
+
+    /** The scan that the camera just saved, until [savedScanShown]. */
+    val saved: StateFlow<CaptureEnd.Saved?> = mutableSaved.asStateFlow()
+
+    init {
+        library.load()
+        viewModelScope.launch {
+            library.state.map { it.capture }.distinctUntilChanged().collectLatest { draft -> if (draft != null) capture(draft) }
+        }
+    }
+
+    fun savedScanShown() {
+        mutableSaved.value = null
+    }
+
+    private suspend fun capture(draft: Draft) {
+        val flow = CaptureFlow(viewModelScope, worker, engine, drafts, scans, draft)
+        mutableCapture.value = flow
+        flow.start()
+        val end = checkNotNull(flow.state.first { it.end != null }.end)
+        mutableCapture.value = null
+        if (end is CaptureEnd.Saved) mutableSaved.value = end
+        library.captureEnded(end)
+    }
+}

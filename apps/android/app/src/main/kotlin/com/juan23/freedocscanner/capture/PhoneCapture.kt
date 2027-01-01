@@ -1,0 +1,48 @@
+package com.juan23.freedocscanner.capture
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.juan23.freedocscanner.engine.AndroidPhoto
+import com.juan23.freedocscanner.scan.CaptureFlow
+
+/** The capture screens on the phone's own camera. */
+@Composable
+fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val state by flow.state.collectAsStateWithLifecycle()
+    val camera = remember { PhoneCamera(context) }
+    DisposableEffect(camera) { onDispose(camera::close) }
+    val hasTorch by camera.hasTorch.collectAsStateWithLifecycle()
+    val picture = remember(state.review?.photo) { state.review?.photo?.bitmap?.asImageBitmap() }
+    val leaveOrGoBack = { if (!flow.back()) flow.leave() }
+    BackHandler(onBack = leaveOrGoBack)
+    CaptureScreen(
+        state = state,
+        reviewPicture = picture,
+        access = rememberCameraAccess(),
+        hasTorch = hasTorch,
+        onTakePhoto = { flow.takePhoto(camera::takePhoto) },
+        onTorchChange = camera::setTorch,
+        onSoundChange = { camera.isShutterSoundOn = it },
+        onReviewPage = flow::reviewPage,
+        onMoveCorner = flow::moveCorner,
+        onRetake = flow::retake,
+        onNextPage = flow::nextPage,
+        onFinish = flow::finish,
+        onBack = leaveOrGoBack,
+        onClose = flow::leave,
+        onOpenSettings = { openAppSettings(context) },
+        onDismissProblem = flow::dismissProblem,
+        modifier = modifier,
+        viewfinder = { space -> PhoneCameraViewfinder(camera, onNotOpened = {}, space) },
+    )
+}
