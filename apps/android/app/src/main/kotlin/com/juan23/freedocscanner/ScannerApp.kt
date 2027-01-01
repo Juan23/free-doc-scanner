@@ -54,7 +54,8 @@ fun ScannerApp(model: AppModel, modifier: Modifier = Modifier) {
     }
     val screens = rememberSaveableStateHolder()
     capture?.let { flow ->
-        PhotoTheme { PhoneCapture(flow, modifier) }
+        val isSoundOn by model.isSoundOn.collectAsStateWithLifecycle()
+        PhotoTheme { PhoneCapture(flow, isSoundOn, model::setSound, modifier) }
         return
     }
     screens.SaveableStateProvider("screens") { Screens(model, state, places, exports, modifier) }
@@ -92,7 +93,10 @@ private fun Screens(
                 ScansScreen(
                     state = state,
                     onStartScan = { library.startCapture() },
-                    onOpenScan = { places.open(place, Place.Detail(it.id)) },
+                    onOpenScan = {
+                        model.scanOpenedFromList()
+                        places.open(place, Place.Detail(it.id))
+                    },
                     onResume = library::resume,
                     onDiscard = library::discardUnfinished,
                     onReload = library::load,

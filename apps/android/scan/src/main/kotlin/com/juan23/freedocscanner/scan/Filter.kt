@@ -3,6 +3,8 @@ package com.juan23.freedocscanner.scan
 import java.io.File
 import java.io.IOException
 import kotlin.math.abs
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -15,8 +17,13 @@ enum class FilterKind {
 }
 
 /** [strength] runs from 0 (Light) through 1 (Normal) to 2 (Strong). */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Filter(val kind: FilterKind, val strength: Double = NORMAL_STRENGTH) {
+data class Filter(
+    val kind: FilterKind,
+    // Older versions of the app refuse a record without it.
+    @EncodeDefault val strength: Double = NORMAL_STRENGTH,
+) {
     init {
         require(strength in LIGHT_STRENGTH..STRONG_STRENGTH) { "No strength $strength" }
     }

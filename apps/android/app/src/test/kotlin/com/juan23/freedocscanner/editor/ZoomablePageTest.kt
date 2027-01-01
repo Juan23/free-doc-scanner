@@ -26,9 +26,10 @@ class ZoomablePageTest {
     @get:Rule val rule = createComposeRule()
 
     private var zoom by mutableStateOf(PageZoom())
+    private var isHeld = false
 
     private fun show() {
-        rule.setContent { ZoomablePage(zoom, { zoom = it }, Modifier.size(200.dp).testTag("page")) { Box(Modifier.size(200.dp)) } }
+        rule.setContent { ZoomablePage(zoom, { zoom = it }, onHoldChange = { isHeld = it }, Modifier.size(200.dp).testTag("page")) { Box(Modifier.size(200.dp)) } }
     }
 
     @Test
@@ -56,5 +57,29 @@ class ZoomablePageTest {
             up(1)
         }
         assertEquals(PageZoom(2f, Offset.Zero), zoom)
+    }
+
+    @Test
+    fun `a slow drag of a zoomed page is not a hold`() {
+        show()
+        rule.onNodeWithTag("page").performTouchInput { doubleClick() }
+        rule.onNodeWithTag("page").performTouchInput {
+            down(center)
+            moveBy(Offset(20f, 0f))
+            advanceEventTime(1_000)
+            moveBy(Offset(5f, 0f))
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(false, isHeld)
+    }
+
+    @Test
+    fun `a hold ends when the finger lifts`() {
+        show()
+        rule.onNodeWithTag("page").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(600)
+        assertEquals(true, isHeld)
+        rule.onNodeWithTag("page").performTouchInput { up() }
+        assertEquals(false, isHeld)
     }
 }

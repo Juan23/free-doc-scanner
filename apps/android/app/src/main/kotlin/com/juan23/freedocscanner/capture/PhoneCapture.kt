@@ -19,7 +19,12 @@ import com.juan23.freedocscanner.scan.CaptureProblem
 
 /** The capture screens on the phone's own camera. */
 @Composable
-fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier) {
+fun PhoneCapture(
+    flow: CaptureFlow<AndroidPhoto>,
+    isSoundOn: Boolean,
+    onSoundChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val state by flow.state.collectAsStateWithLifecycle()
     val camera = remember { PhoneCamera(context) }
@@ -27,7 +32,6 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
     val hasTorch by camera.hasTorch.collectAsStateWithLifecycle()
     var isCameraReady by remember { mutableStateOf(false) }
     var isTorchOn by rememberSaveable { mutableStateOf(false) }
-    var isSoundOn by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(camera, isTorchOn) { camera.setTorch(isTorchOn) }
     LaunchedEffect(camera, isSoundOn) { camera.isShutterSoundOn = isSoundOn }
     val picture = remember(state.review?.photo) { state.review?.photo?.bitmap?.asImageBitmap() }
@@ -43,7 +47,7 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
         isSoundOn = isSoundOn,
         onTakePhoto = { flow.takePhoto(camera::takePhoto) },
         onTorchChange = { isTorchOn = it },
-        onSoundChange = { isSoundOn = it },
+        onSoundChange = onSoundChange,
         onReviewPage = flow::reviewPage,
         onMoveCorner = flow::moveCorner,
         onRetake = flow::retake,

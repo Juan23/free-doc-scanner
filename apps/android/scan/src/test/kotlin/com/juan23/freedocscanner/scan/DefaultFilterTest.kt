@@ -25,4 +25,10 @@ class DefaultFilterTest {
         defaultFilter.save(Filter(FilterKind.GRAYSCALE))
         assertEquals(FilterKind.GRAYSCALE, defaultFilter.read().kind)
     }
+
+    @Test
+    fun `the record has the strength, because older versions refuse one without it`() {
+        defaultFilter.save(Filter(FilterKind.ORIGINAL))
+        assertEquals("""{"kind":"original","strength":1.0}""", File(phone.root, "filter").readText())
+    }
 }

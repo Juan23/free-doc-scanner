@@ -20,22 +20,34 @@ import androidx.compose.ui.unit.toSize
 
 /**
  * Our zoom: a pinch, a drag of the zoomed page, and a double tap. A drag of a page that is not zoomed
- * passes to the pager around it.
+ * passes to the pager around it. [onHoldChange] tells when a long press starts and ends.
  */
 @Composable
 internal fun ZoomablePage(
     zoom: PageZoom,
     onZoomChange: (PageZoom) -> Unit,
+    onHoldChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val current by rememberUpdatedState(zoom)
     val currentOnZoomChange by rememberUpdatedState(onZoomChange)
+    val currentOnHoldChange by rememberUpdatedState(onHoldChange)
     Box(
         modifier
             .clipToBounds()
             .pointerInput(Unit) {
-                detectTapGestures(onDoubleTap = { currentOnZoomChange(current.doubleTapped(it, size.toSize())) })
+                detectTapGestures(
+                    onDoubleTap = { currentOnZoomChange(current.doubleTapped(it, size.toSize())) },
+                    onLongPress = { currentOnHoldChange(true) },
+                    onPress = {
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            currentOnHoldChange(false)
+                        }
+                    },
+                )
             }
             .pointerInput(Unit) {
                 awaitEachGesture {

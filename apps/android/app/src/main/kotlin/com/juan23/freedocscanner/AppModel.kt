@@ -8,11 +8,13 @@ import com.juan23.freedocscanner.engine.AndroidPhoto
 import com.juan23.freedocscanner.engine.EnginePreviews
 import com.juan23.freedocscanner.engine.PhoneEngine
 import com.juan23.freedocscanner.platform.PhoneGallery
+import com.juan23.freedocscanner.platform.playSavedSound
 import com.juan23.freedocscanner.scan.CaptureEnd
 import com.juan23.freedocscanner.scan.CaptureFlow
 import com.juan23.freedocscanner.scan.DefaultFilter
 import com.juan23.freedocscanner.scan.Draft
 import com.juan23.freedocscanner.scan.DraftStore
+import com.juan23.freedocscanner.scan.Notice
 import com.juan23.freedocscanner.scan.SavedScanStore
 import com.juan23.freedocscanner.scan.ScanLibrary
 import java.io.File
@@ -27,7 +29,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Joins the library, the camera and the phone. It outlives a turn of the screen. */
-class AppModel(application: Application) : AndroidViewModel(application) {
+class AppModel(
+    application: Application,
+    private val playSaved: () -> Unit = { playSavedSound(application) },
+) : AndroidViewModel(application) {
     // One lane: two full-size photos at once can take too much memory, and reading a scan finishes interrupted writes.
     val worker = Dispatchers.IO.limitedParallelism(1)
     val previews = EnginePreviews()
@@ -44,6 +49,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     /** Not null while the camera is open. */
     val capture: StateFlow<CaptureFlow<AndroidPhoto>?> = mutableCapture.asStateFlow()
 
+    private val mutableSound = MutableStateFlow(false)
+
+    /** Starts off in each capture, and then stays for the saves of the captured scan. */
+    val isSoundOn: StateFlow<Boolean> = mutableSound.asStateFlow()
+
     private val mutableSaved = MutableStateFlow<CaptureEnd.Saved?>(null)
 
     /** The scan that the camera just saved, until [savedScanShown]. */
@@ -55,9 +65,20 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(worker) { deleteLeftPhotos(application.cacheDir) }
         library.load()
         viewModelScope.launch {
+            library.state.map { it.notice }.distinctUntilChanged().collect { notice ->
+                if (isSoundOn.value && (notice is Notice.PdfSaved || notice is Notice.JpegsSaved)) playSaved()
+            }
+        }
+        viewModelScope.launch {
             library.state.map { it.capture }.distinctUntilChanged().collectLatest { draft -> if (draft != null) capture(draft) }
         }
     }
+
+    fun setSound(on: Boolean) {
+        mutableSound.value = on
+    }
+
+    fun scanOpenedFromList() = setSound(false)
 
     fun savedScanShown() {
         mutableSaved.value = null
@@ -70,6 +91,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun capture(draft: Draft) {
         val flow = CaptureFlow(viewModelScope, worker, engine, drafts, scans, draft)
+        setSound(false)
         mutableCapture.value = flow
         val end = try {
             flow.start()
@@ -78,7 +100,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
             flow.close()
         }
         mutableCapture.value = null
-        if (end is CaptureEnd.Saved) mutableSaved.value = end
+        if (end is CaptureEnd.Saved) mutableSaved.value = end else setSound(false)
         library.captureEnded(end)
     }
 }

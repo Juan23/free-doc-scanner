@@ -4,12 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -120,6 +122,27 @@ class EditorScreensTest {
 
         rule.onNodeWithText("Before").assertIsNotEnabled()
         rule.onNodeWithText("After").assertIsEnabled()
+    }
+
+    @Test
+    fun aHeldPageShowsItsUntouchedPhotoUntilTheFingerLifts() {
+        val original = drawnPage(folder.newFile("o.jpg"), paper = android.graphics.Color.BLUE)
+        rule.setContent { Editor(listOf(EditedPage(drawnPage(folder.newFile("p.jpg")), version = 0, original, filter = null))) }
+        rule.waitUntil(5_000) { rule.onAllNodesWithContentDescription("Page 1").fetchSemanticsNodes().isNotEmpty() }
+        val page = rule.onNodeWithContentDescription("Page 1")
+        fun waitForPaper(isBlue: Boolean) = rule.waitUntil(5_000) {
+            val picture = page.captureToImage().toPixelMap()
+            (0 until picture.height).any { y -> picture[picture.width / 2, y].let { it.blue > 0.9f && it.red < 0.1f } } == isBlue
+        }
+        waitForPaper(isBlue = false)
+
+        page.performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(600)
+        waitForPaper(isBlue = true)
+        assertTrue(HapticFeedbackType.LongPress in haptics.given)
+
+        page.performTouchInput { up() }
+        waitForPaper(isBlue = false)
     }
 
     @Test

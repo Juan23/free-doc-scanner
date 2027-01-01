@@ -47,7 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -206,6 +208,8 @@ private fun Pages(
 ) {
     val pager = rememberPagerState(initialPage = page) { pages.size }
     var zoom by remember(page) { mutableStateOf(PageZoom()) }
+    var isHeld by remember(page) { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
     val currentOnPageChange by rememberUpdatedState(onPageChange)
     LaunchedEffect(pager.settledPage) {
         if (pager.settledPage != page) currentOnPageChange(pager.settledPage)
@@ -222,13 +226,21 @@ private fun Pages(
         val item = pages[index]
         val isInView = index == page
         val label = stringResource(R.string.page_number, index + 1)
-        ZoomablePage(if (isInView) zoom else PageZoom(), { if (isInView) zoom = it }, Modifier.fillMaxSize()) {
-            val original = item.original
-            if (isInView && isComparing && original != null) {
-                PageImage(original, item.version, label, Modifier.fillMaxSize())
-            } else {
-                PageImage(item.file, item.version, label, Modifier.fillMaxSize(), onLoaded = { onPageLoaded(item.file, it) })
-                if (preview != null && preview.page == item.file) Image(preview.image, null, Modifier.fillMaxSize())
+        val original = item.original
+        ZoomablePage(
+            if (isInView) zoom else PageZoom(),
+            onZoomChange = { if (isInView) zoom = it },
+            onHoldChange = { isHolding ->
+                isHeld = isHolding && isInView && original != null
+                if (isHeld) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            },
+            Modifier.fillMaxSize(),
+        ) {
+            PageImage(item.file, item.version, label, Modifier.fillMaxSize(), onLoaded = { onPageLoaded(item.file, it) })
+            if (preview != null && preview.page == item.file) Image(preview.image, null, Modifier.fillMaxSize())
+            // Over the page, which stays in sight while the photo loads.
+            if (isInView && (isComparing || isHeld) && original != null) {
+                PageImage(original, item.version, contentDescription = null, Modifier.fillMaxSize())
             }
         }
     }

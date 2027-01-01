@@ -3,7 +3,7 @@
     <string name="camera_close">Close camera</string>
     <string name="camera_take_photo">Take photo</string>
     <string name="camera_torch">Torch</string>
-    <string name="camera_sound">Shutter sound</string>
+    <string name="camera_sound">Sound</string>
     <string name="camera_finish">Finish</string>
     <string name="camera_retaking">Retaking page %1$d</string>
     <string name="camera_refused">The camera is off for this app.</string>
