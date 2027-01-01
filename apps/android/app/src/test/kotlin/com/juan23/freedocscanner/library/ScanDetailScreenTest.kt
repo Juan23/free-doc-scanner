@@ -27,7 +27,7 @@ class ScanDetailScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val events = mutableListOf<String>()
-    private val scan = Scan("1604432520000", "Taxes", listOf(File("p4.jpg"), File("p2.jpg"), File("p7.jpg")))
+    private val scan = Scan("1604432520000", "Taxes", listOf(missingPage("p4.jpg"), missingPage("p2.jpg"), missingPage("p7.jpg")))
 
     @BeforeTest fun prepare() = loadBufferClassesOnTestThread()
 

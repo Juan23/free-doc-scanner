@@ -11,7 +11,6 @@ import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.theme.AppTheme
-import java.io.File
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,7 +25,7 @@ class ManagePagesScreenTest {
     @get:Rule val rule = createComposeRule()
 
     private val events = mutableListOf<String>()
-    private val threePages = Scan("1604432520000", "Taxes", listOf(File("p4.jpg"), File("p2.jpg"), File("p7.jpg")))
+    private val threePages = Scan("1604432520000", "Taxes", listOf(missingPage("p4.jpg"), missingPage("p2.jpg"), missingPage("p7.jpg")))
 
     @BeforeTest fun prepare() = loadBufferClassesOnTestThread()
 
@@ -81,7 +80,7 @@ class ManagePagesScreenTest {
     }
 
     @Test fun `the question for the last page says that the scan goes too`() {
-        show(Scan("1604432520000", "Taxes", listOf(File("p4.jpg"))))
+        show(Scan("1604432520000", "Taxes", listOf(missingPage("p4.jpg"))))
 
         rule.onNodeWithContentDescription("Delete page 1").performClick()
 

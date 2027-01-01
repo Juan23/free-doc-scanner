@@ -15,7 +15,6 @@ import com.juan23.freedocscanner.scan.LibraryState
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.scan.UnfinishedScan
 import com.juan23.freedocscanner.theme.AppTheme
-import java.io.File
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,8 +29,8 @@ class ScansScreenTest {
     @get:Rule val rule = createComposeRule()
 
     private val events = mutableListOf<String>()
-    private val taxes = Scan("1604432520000", "Taxes", listOf(File("p1.jpg")))
-    private val letter = Scan("1604432530000", "Letter", listOf(File("p1.jpg"), File("p2.jpg")))
+    private val taxes = Scan("1604432520000", "Taxes", listOf(missingPage("p1.jpg")))
+    private val letter = Scan("1604432530000", "Letter", listOf(missingPage("p1.jpg"), missingPage("p2.jpg")))
     private val ready = UnfinishedScan.Ready(Draft.forNewScan("1", Filter(FilterKind.CLEAN)))
 
     @BeforeTest fun prepare() = loadBufferClassesOnTestThread()
