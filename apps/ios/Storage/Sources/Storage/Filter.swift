@@ -24,6 +24,8 @@ public protocol PageProcessor: Sendable {
   func render(original: URL, filter: Filter) async throws -> Data
   /// `clockwiseQuarterTurns` is 1 to 3.
   func turn(jpeg: Data, clockwiseQuarterTurns: Int) async throws -> Data
+  /// Encodes at JPEG quality 90.
+  func shrink(jpeg: Data, width: Int, height: Int) async throws -> Data
 }
 
 public struct Point: Codable, Equatable, Sendable {

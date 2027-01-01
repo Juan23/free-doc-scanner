@@ -2,10 +2,6 @@ import Foundation
 import Testing
 @testable import Storage
 
-private final class Recorder<Value>: @unchecked Sendable {
-  var values: [Value] = []
-}
-
 @StorageActor
 struct FilterTests {
   let box: Sandbox

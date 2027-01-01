@@ -23,6 +23,10 @@ struct EnginePageProcessor: PageProcessor {
     try Engine.turn(EngineImage(decoding: jpeg), clockwiseQuarterTurns: clockwiseQuarterTurns).jpeg()
   }
 
+  @concurrent func shrink(jpeg: Data, width: Int, height: Int) async throws -> Data {
+    try Engine.shrink(EngineImage(decoding: jpeg), width: width, height: height).jpeg()
+  }
+
   // A separate function, so that the photo and its analysis go before the page is encoded.
   private func cleaned(_ file: Data, with filter: Filter) throws -> EngineImage {
     let photo = try EngineImage(decoding: file)
