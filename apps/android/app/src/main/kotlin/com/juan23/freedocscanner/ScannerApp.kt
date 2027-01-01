@@ -26,6 +26,7 @@ import com.juan23.freedocscanner.editor.FilterPagesSheet
 import com.juan23.freedocscanner.editor.PageEditing
 import com.juan23.freedocscanner.editor.PageEditorScreen
 import com.juan23.freedocscanner.editor.THUMBNAIL_SIZE
+import com.juan23.freedocscanner.editor.sharedFilter
 import com.juan23.freedocscanner.library.LibraryProblemDialog
 import com.juan23.freedocscanner.library.LibraryProgress
 import com.juan23.freedocscanner.library.ManagePagesScreen
@@ -187,7 +188,7 @@ private fun FilterSheet(model: AppModel, state: LibraryState, scan: Scan, pages:
         editing.showThumbnails(shown, thumbnailSize)
     }
     FilterPagesSheet(
-        page = editedPage(shown, state, stored),
+        page = editedPage(shown, state, stored).copy(filter = stored.sharedFilter(pages)),
         pageCount = pages.size,
         thumbnails = thumbnails[shown],
         preview = preview,

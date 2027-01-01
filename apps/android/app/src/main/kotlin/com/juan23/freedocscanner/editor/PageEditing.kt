@@ -122,4 +122,8 @@ class PageEditing(
     }
 }
 
+/** The filter that all of [pages] have, or null when they differ or one has no record. */
+fun Map<File, PageEditing.Stored>.sharedFilter(pages: List<File>): Filter? =
+    pages.map { this[it]?.filter }.distinct().singleOrNull()
+
 private fun LibraryState.versionOf(page: File): Int = pageVersions[page] ?: 0

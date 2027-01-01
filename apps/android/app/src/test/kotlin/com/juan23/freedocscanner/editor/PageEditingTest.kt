@@ -114,6 +114,15 @@ class PageEditingTest {
     }
 
     @Test
+    fun `pages with different filters share none, so that each filter can be chosen for all`() {
+        val scan = openScan()
+        assertEquals(FilterKind.CLEAN, editing.stored.value.sharedFilter(scan.pages)?.kind)
+        editing.apply(scan, scan.pages.take(1), scan.pages[0], grey)
+        scope.runCurrent()
+        assertNull(editing.stored.value.sharedFilter(scan.pages))
+    }
+
+    @Test
     fun `thumbnails of a page that was just seen are kept`() {
         val page = openScan().pages[0]
         repeat(2) {
