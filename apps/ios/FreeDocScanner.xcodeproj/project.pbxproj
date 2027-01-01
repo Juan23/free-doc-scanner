@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		FD5000000000000000000050 /* libFDSEngine.a in Frameworks */ = {isa = PBXBuildFile; fileRef = FD5000000000000000000012 /* libFDSEngine.a */; };
+		FD5000000000000000000051 /* Storage in Frameworks */ = {isa = PBXBuildFile; productRef = FD50000000000000000000A1 /* Storage */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,6 +62,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				FD5000000000000000000050 /* libFDSEngine.a in Frameworks */,
+				FD5000000000000000000051 /* Storage in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -120,6 +122,9 @@
 				FD5000000000000000000030 /* FreeDocScanner */,
 			);
 			name = FreeDocScanner;
+			packageProductDependencies = (
+				FD50000000000000000000A1 /* Storage */,
+			);
 			productName = FreeDocScanner;
 			productReference = FD5000000000000000000010 /* FreeDocScanner.app */;
 			productType = "com.apple.product-type.application";
@@ -185,6 +190,9 @@
 			);
 			mainGroup = FD5000000000000000000002;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				FD50000000000000000000A0 /* XCLocalSwiftPackageReference "Storage" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FD5000000000000000000003 /* Products */;
 			projectDirPath = "";
@@ -350,6 +358,7 @@
 				CLANG_CXX_STANDARD_LIBRARY_HARDENING = fast;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
+					"FDS_MAX_THREADS=8",
 					_GLIBCXX_ASSERTIONS,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = YES;
@@ -382,6 +391,7 @@
 				GCC_OPTIMIZATION_LEVEL = 3;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"$(inherited)",
+					"FDS_MAX_THREADS=8",
 					_GLIBCXX_ASSERTIONS,
 					NDEBUG,
 				);
@@ -447,6 +457,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		FD50000000000000000000A0 /* XCLocalSwiftPackageReference "Storage" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Storage;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		FD50000000000000000000A1 /* Storage */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = Storage;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = FD5000000000000000000001 /* Project object */;
 }
