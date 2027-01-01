@@ -165,7 +165,7 @@ fun ScanDetailScreen(
 
     if (isRenaming) {
         RenameDialog(
-            name = if (scan.hasOwnName) scan.name else "",
+            name = scan.name,
             onRename = onRename,
             onDismiss = { isRenaming = false },
         )

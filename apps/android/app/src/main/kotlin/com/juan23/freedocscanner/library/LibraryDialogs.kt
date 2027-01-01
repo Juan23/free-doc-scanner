@@ -1,24 +1,38 @@
 package com.juan23.freedocscanner.library
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.scan.UnfinishedScan
@@ -92,29 +106,53 @@ private fun QuestionDialog(
     dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.library_cancel)) } },
 )
 
-/** [name] is empty for a scan that shows its date. A blank name brings the date back. */
+/** A blank name brings the scan's date back. On a turned phone the buttons are beside the field, above the keyboard. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    val field = rememberTextFieldState(name, TextRange(0, name.length))
+    val state = rememberTextFieldState(name, TextRange(0, name.length))
     val focus = remember { FocusRequester() }
-    val save = { onDismiss(); onRename(field.text.toString()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = modifier,
-        title = { Text(stringResource(R.string.library_rename)) },
-        text = {
-            OutlinedTextField(
-                state = field,
-                modifier = Modifier.focusRequester(focus),
-                label = { Text(stringResource(R.string.library_name)) },
-                inputTransformation = InputTransformation.maxLengthTrim(Scan.MAX_NAME_LENGTH),
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-                onKeyboardAction = { save() },
-                lineLimits = TextFieldLineLimits.SingleLine,
-            )
-        },
-        confirmButton = { TextButton(save) { Text(stringResource(R.string.library_save)) } },
-        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.library_cancel)) } },
-    )
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    val isShort = LocalWindowInfo.current.containerDpSize.height < SHORT_WINDOW
+    val onSave = { onDismiss(); onRename(state.text.toString()) }
+    val field: @Composable (Modifier) -> Unit = { space ->
+        OutlinedTextField(
+            state = state,
+            modifier = space.focusRequester(focus),
+            label = { Text(stringResource(R.string.library_name)) },
+            inputTransformation = InputTransformation.maxLengthTrim(Scan.MAX_NAME_LENGTH),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+            onKeyboardAction = { onSave() },
+            lineLimits = TextFieldLineLimits.SingleLine,
+        )
+    }
+    val save: @Composable () -> Unit = { TextButton(onSave) { Text(stringResource(R.string.library_save)) } }
+    val cancel: @Composable () -> Unit = { TextButton(onDismiss) { Text(stringResource(R.string.library_cancel)) } }
+    // The dialog fills the window, because only then does it learn how much of it the keyboard covers.
+    val aboveKeyboard = modifier.fillMaxHeight().safeDrawingPadding().padding(horizontal = 24.dp).wrapContentHeight()
+    val window = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    if (isShort) {
+        BasicAlertDialog(onDismiss, aboveKeyboard, window) {
+            Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
+                Row(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                    field(Modifier.weight(1f))
+                    cancel()
+                    save()
+                }
+            }
+        }
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = save,
+            modifier = aboveKeyboard,
+            dismissButton = cancel,
+            title = { Text(stringResource(R.string.library_rename)) },
+            text = { field(Modifier) },
+            properties = window,
+        )
+    }
+    LaunchedEffect(isShort) { focus.requestFocus() }
 }
+
+/** Material's limit for a window of compact height. */
+private val SHORT_WINDOW = 480.dp

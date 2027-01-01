@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.IntSize
 import com.juan23.freedocscanner.RecordedHaptics
 import com.juan23.freedocscanner.drawnPage
 import com.juan23.freedocscanner.scan.Filter
@@ -203,26 +204,41 @@ class EditorScreensTest {
         rule.onNodeWithContentDescription("Apply to all 2 pages").assertIsNotEnabled()
     }
 
+    @Composable
+    private fun Sheet(page: EditedPage, onPageSpaceChange: (IntSize) -> Unit = {}) = PhotoTheme {
+        FilterPagesSheet(
+            page,
+            pageCount = 3,
+            thumbnails = null,
+            preview = null,
+            isBusy = false,
+            onPageSpaceChange = onPageSpaceChange,
+            onPageLoaded = { _, _ -> },
+            onPreview = { events += "preview ${name(it)}" },
+            onFilter = { events += "filter ${name(it)}" },
+            onUseForNewScans = { events += "default ${name(it)}" },
+            onDismiss = { events += "dismiss" },
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-160dpi")
+    fun theFilterSheetLeavesRoomForThePageOnATurnedPhone() {
+        val page = pages(1).single()
+        var space = IntSize.Zero
+        rule.setContent { Sheet(page) { space = it } }
+        rule.waitForIdle()
+
+        assertTrue(space.height > 250 && space.width > 300, "the page has $space")
+        rule.onNodeWithText("Original").performClick()
+        rule.onNodeWithContentDescription("Close").performClick()
+        assertEquals(listOf("filter original 1.0", "dismiss"), events)
+    }
+
     @Test
     fun theSheetFiltersWithTheLivePagesFilterShown() {
         val page = pages(1).single()
-        rule.setContent {
-            PhotoTheme {
-                FilterPagesSheet(
-                    page,
-                    pageCount = 3,
-                    thumbnails = null,
-                    preview = null,
-                    isBusy = false,
-                    onPageSpaceChange = {},
-                    onPageLoaded = { _, _ -> },
-                    onPreview = { events += "preview ${name(it)}" },
-                    onFilter = { events += "filter ${name(it)}" },
-                    onUseForNewScans = { events += "default ${name(it)}" },
-                    onDismiss = { events += "dismiss" },
-                )
-            }
-        }
+        rule.setContent { Sheet(page) }
 
         rule.onNodeWithText("Filter 3 pages").assertExists()
         rule.onNodeWithText("Clean").assertIsSelected()

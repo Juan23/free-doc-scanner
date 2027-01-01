@@ -70,10 +70,10 @@ Manual capture is the default on both phones.
 | **Corner review** | Top app bar, our corner handles and magnifier, button row: Retake, Next page, Finish (filled) | Our corner handles and magnifier, bottom toolbar: Retake, Next Page, Finish (prominent) |
 | **Scan detail** | Top app bar with Back, Select and More (dropdown menu: Rename, Manage pages, Delete scan); adaptive grid with an Add pages tile at the end; docked toolbar: Save JPEG, Save PDF (filled) | Navigation bar with Back, Select and More (menu: Rename, Manage Pages, Delete Scan last in red); adaptive grid with an Add Pages tile at the end; bottom toolbar: Save JPEG, Save PDF (prominent) |
 | **Select pages** | Top app bar becomes Close, "3 selected", Select all; docked toolbar: Filter, Save JPEG, Save PDF | Navigation bar becomes Cancel, "3 Selected", Select All; bottom toolbar: Filter, Save JPEG, Save PDF |
-| **Filter several pages** | Modal bottom sheet with a drag handle, filter thumbnails and slider, live page above it | Sheet at medium height with a grabber, filter thumbnails and slider, live page above it |
+| **Filter several pages** | Modal bottom sheet with a drag handle, filter thumbnails and slider, live page above it. In a wide window: modal side sheet, live page beside it | Sheet at medium height with a grabber, filter thumbnails and slider, live page above it |
 | **Page editor** | Full-screen dark page, top app bar with Close and More, `HorizontalPager` with our zoom, connected button group Before / After, icon buttons for Rotate, Strength and Apply to all, filter thumbnails, slider | Full-screen cover, paged scroll view with our zoom, segmented control Before / After, bottom toolbar: Rotate, Strength, Apply to All; filter thumbnails, slider, Done (prominent) |
 | **Manage pages** | List with drag handles and a delete icon on each row | `List` in edit mode: drag to move, swipe or tap to delete |
-| **Rename** | Dialog with one text field, Cancel and Save | Alert with one text field, Cancel and Save |
+| **Rename** | Dialog with one text field, Cancel and Save. In a short window the buttons are beside the field | Alert with one text field, Cancel and Save |
 | **Delete a page or a scan** | Dialog: "Delete this scan?", Cancel, Delete | Confirmation dialog with a destructive Delete and Cancel |
 | **Save PDF** | System "Save to" screen (`CreateDocument`) | System file exporter |
 | **Save JPEG** | Gallery through `MediaStore` | Photos with add-only access |

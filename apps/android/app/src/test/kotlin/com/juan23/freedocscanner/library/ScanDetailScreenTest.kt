@@ -8,6 +8,9 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import com.juan23.freedocscanner.scan.Scan
@@ -16,6 +19,7 @@ import java.io.File
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,7 +37,7 @@ class ScanDetailScreenTest {
 
     private fun names(pages: List<File>) = pages.joinToString(" ") { it.name }
 
-    private fun show() = rule.setContent {
+    private fun show(scan: Scan = this.scan) = rule.setContent {
         AppTheme {
             ScanDetailScreen(
                 scan = scan,
@@ -111,6 +115,31 @@ class ScanDetailScreenTest {
         rule.onNodeWithText("Save").performClick()
 
         assertEquals(listOf("rename Taxes 2020"), events)
+    }
+
+    @Test fun `Rename starts from the date's name when the scan has none, and Done saves`() {
+        val dateName = Scan.defaultName(scan.id)
+        show(scan.copy(name = dateName))
+
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Rename").performClick()
+        rule.onNode(hasSetTextAction()).assertTextContains(dateName)
+        rule.onNode(hasSetTextAction()).performImeAction()
+
+        assertEquals(listOf("rename $dateName"), events)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-420dpi")
+    fun `Rename fits above the keyboard of a turned phone`() {
+        show()
+
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Rename").performClick()
+
+        val field = rule.onNode(hasSetTextAction()).getBoundsInRoot()
+        val save = rule.onNodeWithText("Save").getBoundsInRoot()
+        assertTrue(save.bottom <= field.bottom, "Save at $save is below the field at $field")
     }
 
     @Test fun `a scan is deleted only after a question`() {
