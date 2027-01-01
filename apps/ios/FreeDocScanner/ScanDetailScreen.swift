@@ -11,6 +11,7 @@ struct ScanDetailScreen: View {
   @State private var name = ""
 
   var body: some View {
+    @Bindable var app = app
     ScrollView {
       PageGrid {
         ForEach(Array(scan.pages.enumerated()), id: \.element) { index, page in
@@ -24,6 +25,14 @@ struct ScanDetailScreen: View {
       }
       .padding()
     }
+    .accessibilityHidden(app.filtering != nil)
+    .safeAreaInset(edge: .bottom, spacing: 0) { ExportStatus() }
+    .overlay {
+      if let filtering = app.filtering { FilteredPage(filtering: filtering) }
+    }
+    .toolbar(app.filtering == nil ? .automatic : .hidden, for: .navigationBar, .bottomBar)
+    .sheet(item: $app.filtering) { FilterSheet(filtering: $0) }
+    .onAppear { app.notice = nil }
     .sensoryFeedback(.selection, trigger: picked)
     .navigationTitle(picked.map { Text("\($0.count) Selected") } ?? Text(scan.title()))
     .navigationBarTitleDisplayMode(.inline)
@@ -68,6 +77,7 @@ struct ScanDetailScreen: View {
         Divider()
         Button("Delete Scan", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
       }
+      .disabled(app.isBusy)
       .confirmationDialog("Delete this scan?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
         Button("Delete", role: .destructive) { Task { await app.delete(scan) } }
       }
@@ -86,17 +96,20 @@ struct ScanDetailScreen: View {
 
   @ToolbarContentBuilder private var bottomBar: some ToolbarContent {
     let pages = picked.map(scan.pages(in:)) ?? scan.pages
+    let isDisabled = pages.isEmpty || app.isBusy
     ToolbarItemGroup(placement: .bottomBar) {
       if picked != nil {
         // As words, three buttons do not fit at large text sizes, and Save PDF moves into an overflow menu.
-        Button("Filter", systemImage: "camera.filters") { app.openFilters(for: pages, in: scan) }.disabled(true)
+        Button("Filter", systemImage: "camera.filters") { app.openFilters(for: pages, in: scan) }
+          .disabled(isDisabled)
         Spacer()
       }
-      Button("Save JPEG") { app.saveJPEGs(of: pages, in: scan) }.disabled(true)
+      Button("Save JPEG") { Task { await app.saveJPEGs(of: pages, in: scan) } }
+        .disabled(isDisabled)
       Spacer()
-      Button("Save PDF") { app.savePDF(of: pages, in: scan) }
+      Button("Save PDF") { Task { await app.savePDF(of: pages, in: scan) } }
         .buttonStyle(.borderedProminent)
-        .disabled(true)
+        .disabled(isDisabled)
     }
   }
 }

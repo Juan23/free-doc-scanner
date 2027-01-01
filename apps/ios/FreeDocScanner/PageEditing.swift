@@ -184,7 +184,7 @@ final class PageEditing: Identifiable {
     self.preview = preview
     if let filter = unsaved[page] { preview.show(filter) }
     withObservationTracking {
-      _ = preview.thumbnails
+      _ = preview.hasEnded
     } onChange: {
       Task { @MainActor in self.analysisEnded(of: preview) }
     }
@@ -194,15 +194,5 @@ final class PageEditing: Identifiable {
     isAnalysing = false
     guard preview === self.preview else { return startPreview() }
     thumbnails = preview.thumbnails
-  }
-}
-
-private struct UnfilteredPagesError: LocalizedError {
-  let pages: [URL]
-  let scan: Scan
-
-  var errorDescription: String? {
-    let positions = pages.compactMap { scan.pages.firstIndex(of: $0) }
-    return positions.map { String(localized: "Page \($0 + 1)") }.formatted(.list(type: .and))
   }
 }

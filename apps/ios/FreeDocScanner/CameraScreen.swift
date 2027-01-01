@@ -142,13 +142,16 @@ struct CameraScreen: View {
       }
     }
     ToolbarItemGroup(placement: .bottomBar) {
-      Button("Retake") { Task { await capture.retake() } }.disabled(capture.isBusy)
-      Spacer()
-      Button("Next Page") { Task { await capture.acceptPage() } }.disabled(capture.isBusy)
-      Spacer()
-      Button("Finish", action: finish)
-        .buttonStyle(.borderedProminent)
-        .disabled(capture.isBusy)
+      // Limited, because iOS moves Finish into an overflow menu when the three names do not fit.
+      Group {
+        Button("Retake") { Task { await capture.retake() } }
+        Spacer()
+        Button("Next Page") { Task { await capture.acceptPage() } }
+        Spacer()
+        Button("Finish", action: finish).buttonStyle(.borderedProminent)
+      }
+      .disabled(capture.isBusy)
+      .dynamicTypeSize(...DynamicTypeSize.large)
     }
   }
 
@@ -302,18 +305,5 @@ private struct PageChooser: View {
           .foregroundStyle(.red)
       }
     }
-  }
-}
-
-struct ShownAfterOneSecond: ViewModifier {
-  @State private var isShown = false
-
-  func body(content: Content) -> some View {
-    content
-      .opacity(isShown ? 1 : 0)
-      .task {
-        try? await Task.sleep(for: .seconds(1))
-        isShown = true
-      }
   }
 }

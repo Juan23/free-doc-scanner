@@ -18,28 +18,28 @@ The iOS work is on `claude/project-thread-5i1o8o`. It continues `975bfee`, the l
 - Saved scans, drafts, filters and rotation in `apps/ios/Storage`.
 - The image work between storage and the engine: crop, filter, turn and small copies.
 - The Scans, Scan detail, Select pages and Manage Pages screens, with Rename and Delete, and the text catalog.
-- The code that makes PDFs and saves pages to Photos. Its buttons are still disabled.
+- Save PDF with the system file exporter, Save JPEG to Photos, and the sheet that filters several pages.
 - The camera and corner review screens, with the page chooser, Finish, Resume and Discard.
 - The camera in `PhoneCamera.swift`, behind the `Camera` protocol. The simulator uses `SavedPhotosCamera.swift`. The phone camera is only compiled, never run.
 
 **In work on the m1air**
 
-- The export buttons and the filter sheet.
-- After these: the page editor. Filter, Save and a tap on a page do nothing before then.
+- The page editor. A tap on a page does nothing before then.
 
-**Astra checks that can start now.** Each in the normal and the largest text size. The camera is always dark.
+**Astra checks that can start now.** Each in light, dark and the largest text size.
 
-- Camera: Scan from the list and Add Pages from a scan, shutter, torch and sound buttons, Close with Keep and with Discard.
-- Corner review: drag each corner with the magnifier, Retake, Next Page, Finish.
-- Page chooser: tap the small picture next to the shutter, change the corners of a page, retake a page, Cancel.
-- Resume: stop the app with pages in the camera, open it again, then Resume and Discard from the card on Scans.
-- Scans: a long name at the largest text size shows in full.
+- Save PDF: the file name, Save, Cancel and a swipe down. Then "PDF saved" shows above the toolbar.
+- Save JPEG: the first permission question, "Saved to Photos", and a refusal with Open Settings.
+- Select pages, then Filter: one page, several pages with the same filter and with different filters, the slider while it moves, Done, Cancel, a swipe down, Use for New Scans.
+- Corner review on a small iPhone with the largest text: Finish stays on the bottom bar.
+- Manage Pages on a small iPhone with the largest text: each label stays whole.
 
-Checked at `aa97ad0`: Scans, Scan detail, Select pages and Manage Pages. Still open there: iPad, a small iPhone, smooth movement, and light mode with large text.
+Checked at `aa97ad0` and `d07accc`: Scans, Scan detail, Select pages, Manage Pages, the camera, corner review, Resume and Discard. Still open there: iPad.
 
 **Not tested yet**
 
-- A real save to Photos and the file exporter.
+- The filter sheet on an iPad, where it can cover the live page.
+- An error inside the system file exporter: iOS does not report it to the app.
 - Peak memory and smooth scrolling.
 - iPad, and iOS versions before 27.
 

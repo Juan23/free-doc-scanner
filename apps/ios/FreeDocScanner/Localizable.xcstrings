@@ -53,6 +53,9 @@
     "Cancel" : {
 
     },
+    "Clean" : {
+
+    },
     "Close" : {
 
     },
@@ -98,7 +101,19 @@
     "Could not rotate page" : {
 
     },
+    "Could not save all pages" : {
+
+    },
+    "Could not save filter" : {
+
+    },
+    "Could not save JPEG" : {
+
+    },
     "Could not save pages" : {
+
+    },
+    "Could not save PDF" : {
 
     },
     "Could not take photo" : {
@@ -137,10 +152,35 @@
     "Filter" : {
 
     },
+    "Filter %lld Pages" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Filter %lld Page"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Filter %lld Pages"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Finding corners…" : {
 
     },
     "Finish" : {
+
+    },
+    "Grayscale" : {
 
     },
     "Hold still" : {
@@ -150,6 +190,9 @@
 
     },
     "Keep this scan for later?" : {
+
+    },
+    "Light" : {
 
     },
     "Manage Pages" : {
@@ -176,10 +219,16 @@
     "Next Page" : {
 
     },
+    "No access to Photos" : {
+
+    },
     "No camera found." : {
 
     },
     "No Scans" : {
+
+    },
+    "Normal" : {
 
     },
     "OK" : {
@@ -191,6 +240,9 @@
     "Opening camera…" : {
 
     },
+    "Original" : {
+
+    },
     "Page %lld" : {
 
     },
@@ -198,7 +250,7 @@
       "localizations" : {
         "en" : {
           "stringUnit" : {
-            "state" : "new",
+            "state" : "translated",
             "value" : "Page %1$lld of %2$lld"
           }
         }
@@ -208,6 +260,12 @@
 
     },
     "Pages already added to Scans stay there." : {
+
+    },
+    "PDF saved" : {
+
+    },
+    "Photos did not accept page %lld." : {
 
     },
     "Preparing pages…" : {
@@ -243,6 +301,19 @@
     "Save PDF" : {
 
     },
+    "Saved %lld of %lld pages." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved %1$lld of %2$lld pages."
+          }
+        }
+      }
+    },
+    "Saved to Photos" : {
+
+    },
     "Scan" : {
 
     },
@@ -265,6 +336,9 @@
 
     },
     "Strength" : {
+
+    },
+    "Strong" : {
 
     },
     "Take Photo" : {
@@ -310,6 +384,12 @@
 
     },
     "Unfinished Scan" : {
+
+    },
+    "Use for New Scans" : {
+
+    },
+    "Used for New Scans" : {
 
     },
     "Version" : {

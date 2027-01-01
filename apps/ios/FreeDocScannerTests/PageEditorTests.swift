@@ -1,6 +1,7 @@
 import Foundation
 import Storage
 import Testing
+import UIKit
 
 @testable import FreeDocScanner
 
@@ -73,6 +74,17 @@ final class PageEditorTests {
     try await waitUntil { !editing.canApplyToAll }
     #expect(try pages() == ["gray photo 1", "gray photo 2", "gray photo 3"])
     #expect(editing.scan.pages.map(app.version) == [1, 1, 1])
+  }
+
+  @Test func anUnreadablePageDoesNotStopThePreviewOfTheNext() async throws {
+    let photo = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 40)).jpegData(withCompressionQuality: 0.9) {
+      $0.fill(CGRect(x: 5, y: 5, width: 20, height: 30))
+    }
+    try photo.write(to: file("p2.jpg"))
+    let editing = try await openEditor(atPage: 1)
+
+    editing.turn(to: editing.scan.pages[1])
+    try await waitUntil { !editing.thumbnails.isEmpty }
   }
 
   private func openEditor(atPage number: Int) async throws -> PageEditing {

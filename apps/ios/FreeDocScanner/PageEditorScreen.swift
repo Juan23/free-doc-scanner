@@ -93,9 +93,9 @@ struct PageEditorScreen: View {
       // With the two save buttons, the bottom bar has no room for these.
       ToolbarItemGroup(placement: .topBarTrailing) { pageTools }
       ToolbarItemGroup(placement: .bottomBar) {
-        Button("Save JPEG") { close { $0.saveJPEGs(of: $1.pages, in: $1) } }.disabled(editing.isBusy)
+        Button("Save JPEG") { close { app, scan in Task { await app.saveJPEGs(of: scan.pages, in: scan) } } }.disabled(editing.isBusy)
         Spacer()
-        Button("Save PDF") { close { $0.savePDF(of: $1.pages, in: $1) } }
+        Button("Save PDF") { close { app, scan in Task { await app.savePDF(of: scan.pages, in: scan) } } }
           .buttonStyle(.borderedProminent)
           .disabled(editing.isBusy)
       }

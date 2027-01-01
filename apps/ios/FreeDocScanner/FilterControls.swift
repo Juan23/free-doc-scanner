@@ -9,7 +9,9 @@ import SwiftUI
 final class FilterPreview {
   /// Nil until the first draw is ready.
   private(set) var image: CGImage?
+  /// Stays empty when the page cannot be read.
   private(set) var thumbnails: [Filter.Kind: CGImage] = [:]
+  private(set) var hasEnded = false
 
   @ObservationIgnored private let draw: @Sendable (Filter) async -> CGImage?
   @ObservationIgnored private var newest: Filter?
@@ -21,7 +23,10 @@ final class FilterPreview {
   convenience init(page: URL, store: ScanStore, longSide: Int) {
     let analysis = Task { try await PreviewPage.analyse(store.heldPhoto(for: page), longSide: longSide) }
     self.init { filter in try? await analysis.value.draw(filter) }
-    Task { thumbnails = await (try? analysis.value.thumbnails()) ?? [:] }
+    Task {
+      thumbnails = await (try? analysis.value.thumbnails()) ?? [:]
+      hasEnded = true
+    }
   }
 
   /// Values that arrive during a draw wait, and only the newest of them is drawn.
@@ -106,11 +111,15 @@ struct FilterThumbnails: View {
   let images: [Filter.Kind: CGImage]
   /// Nil when nothing is chosen.
   @Binding var filter: Filter?
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    HStack(alignment: .top, spacing: 12) {
+    // Side by side, large names do not fit.
+    let choices = typeSize.isAccessibilitySize
+      ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+    choices {
       ForEach(Filter.Kind.choices, id: \.self) { kind in
-        Button { choose(kind) } label: { thumbnail(kind) }
+        Button { choose(kind) } label: { choice(kind) }
           .buttonStyle(.plain)
           .accessibilityAddTraits(filter?.kind == kind ? .isSelected : [])
       }
@@ -123,28 +132,31 @@ struct FilterThumbnails: View {
     filter = Filter(kind: kind, strength: 1)
   }
 
-  private func thumbnail(_ kind: Filter.Kind) -> some View {
-    let isChosen = filter?.kind == kind
-    return VStack(spacing: 6) {
-      Color.clear
-        .frame(width: 66, height: 88)
-        .background(.fill.tertiary)
-        .overlay {
-          if let image = images[kind] { Image(decorative: image, scale: 1).resizable().scaledToFill() }
-        }
-        .clipShape(.rect(cornerRadius: 8))
-        .padding(4)
-        .overlay {
-          if isChosen { RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 3) }
-        }
+  private func choice(_ kind: Filter.Kind) -> some View {
+    let isLarge = typeSize.isAccessibilitySize
+    let pictureAndName = isLarge ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 6))
+    return pictureAndName {
+      thumbnail(kind)
       Text(kind.name)
         .font(.subheadline)
-        .fontWeight(isChosen ? .semibold : .regular)
-        .lineLimit(1)
-        .minimumScaleFactor(0.5)
+        .fontWeight(filter?.kind == kind ? .semibold : .regular)
     }
-    .frame(maxWidth: .infinity)
+    .frame(maxWidth: .infinity, alignment: isLarge ? .leading : .center)
     .contentShape(.rect)
+  }
+
+  private func thumbnail(_ kind: Filter.Kind) -> some View {
+    Color.clear
+      .frame(width: 66, height: 88)
+      .background(.fill.tertiary)
+      .overlay {
+        if let image = images[kind] { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+      }
+      .clipShape(.rect(cornerRadius: 8))
+      .padding(4)
+      .overlay {
+        if filter?.kind == kind { RoundedRectangle(cornerRadius: 12).strokeBorder(.tint, lineWidth: 3) }
+      }
   }
 }
 
@@ -153,19 +165,39 @@ struct StrengthSlider: View {
   private static let snapDistance = 0.1
 
   @Binding var filter: Filter?
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    Slider(value: strength, in: 0...2) {
-      Text("Strength")
-    } minimumValueLabel: {
-      Text("Light")
-    } maximumValueLabel: {
-      Text("Strong")
+    Group {
+      if typeSize.isAccessibilitySize {
+        VStack(spacing: 0) {
+          Slider(value: strength, in: 0...2) { Text("Strength") }
+            .accessibilityValue(spokenStrength)
+          HStack {
+            Text("Light")
+            Spacer()
+            Text("Strong")
+          }
+          .accessibilityHidden(true)
+        }
+      } else {
+        Slider(value: strength, in: 0...2) {
+          Text("Strength")
+        } minimumValueLabel: {
+          Text("Light")
+        } maximumValueLabel: {
+          Text("Strong")
+        }
+        .accessibilityValue(spokenStrength)
+      }
     }
     .font(.subheadline)
-    .accessibilityValue(isNormal ? Text("Normal") : Text(strength.wrappedValue / 2, format: .percent.precision(.fractionLength(0))))
     .sensoryFeedback(.selection, trigger: isNormal) { _, isNormal in isNormal }
     .opacity(filter == nil || filter?.kind == .original ? 0 : 1)
+  }
+
+  private var spokenStrength: Text {
+    isNormal ? Text("Normal") : Text(strength.wrappedValue / 2, format: .percent.precision(.fractionLength(0)))
   }
 
   private var isNormal: Bool { filter?.strength == 1 }
