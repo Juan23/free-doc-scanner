@@ -553,6 +553,13 @@ it.each([0, 1])('stops reading quadrants as soon as one is sure of %i turns (not
   image.dispose();
 }, 30000);
 
+it('turns a page by the quadrant that agrees with a weak middle', () => {
+  const image = decode(quadrantPage(2));
+
+  expect(readUpright(image).turns).toBe(2);
+  image.dispose();
+}, 30000);
+
 // Small type needs the closer pass. Larger sizes exercise commas with about three times as much space after as before.
 it.each([18, 22, ...Array.from({ length: 14 }, (_, i) => 26 + 2 * i)])('turns a 3024 px letter in %i px type upright at every quarter turn', async (fontSize) => {
   const upright = largeLetter(0, fontSize);

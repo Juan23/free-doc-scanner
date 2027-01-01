@@ -10,6 +10,8 @@ The gate reads the same finder pixels, downsampled to at most 300 pixels on the 
 
 ## Real-photo trial
 
+The photos of this trial are lost.
+
 Local arm64 Mac, macOS 27.2.1, Node 26.9.0, Jest with CanvasKit, checkout based on `6466783`. The trial compared the two finder calls on each decoded photo. A miss here means maximum corresponding-corner error strictly above 2% of the photo diagonal. Normal bench has reference corners for six photos. The training trial excludes the private payroll photo and uses a uniform 2% threshold, so the torn receipt at 2.114% counts here.
 
 | Set | Photos | Annotated | Auto-accepted | Finder misses sent to review | Finder misses auto-accepted |
@@ -43,21 +45,4 @@ The crop pipeline produced byte-identical JPEGs for both modes on 13 distinct ph
 
 A physical comparison still needs paired five- and ten-page runs using the same phones, local development build, pages and settings for both modes. The [physical scan baseline](scan-baseline.md) defines the run setup and scoring. The comparison should include the opt-in tap, start-to-finish capture time, misses, clipped print and actual corner adjustments or retakes, including those made from the stack. The desktop replay covers finder and crop behaviour. Camera latency, durable publication, filtering, phone memory and the quality effect of skipped manual adjustments are pending.
 
-## Reproduce locally
-
-Use the [trial checkout](https://github.com/Juan23/free-doc-scanner/tree/ec1f8d88870a00fae2568d517eb0b7847d3db079) for these commands. The app on main keeps manual corner confirmation.
-
-
-The first command writes the per-photo decisions, timings and accepted overlays to a temporary directory. The second reads that trial and writes the accepted crops beside it. The focused test filters score only the intended inputs.
-
-```sh
-export SMARTDOC_FRAMED="$HOME/Datasets/free-doc-scanner/smartdoc-framed"
-export BENCH="$HOME/Datasets/free-doc-scanner/normal-bench"
-export TRAINING="$HOME/Datasets/free-doc-scanner/training-docs"
-export QUICK_SCAN_OUT="$(mktemp -d /tmp/quick-scan.XXXXXX)/trial.tsv"
-
-npx jest cropcore.test.ts --runInBand -t "trials Quick scan|can skip review|misses a real page edge"
-npx jest crop.test.ts --runInBand -t "replays five and ten"
-```
-
-In `trial.tsv`, the `Normal bench` rows are in replay order. A batch uses its first five or ten rows. For a batch of *n* pages and *k* accepts, capture takes *2n − k* taps plus one if the final page was auto-accepted. One more tap enables Quick scan for the session. The replay sums each mode's per-page wall times from `reviewPhoto` through crop writing to an in-memory file, alternating which mode goes first on each page. It logs the first-five and first-ten sums. Accepted overlay images show proposed corners in red and available reference corners in green. Accepted crop images use the `.crop.jpg` suffix. The photos and output stay local.
+The [trial checkout](https://github.com/Juan23/free-doc-scanner/tree/ec1f8d88870a00fae2568d517eb0b7847d3db079) holds the prototype and its tests. The app on main keeps manual corner confirmation.

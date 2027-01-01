@@ -6,7 +6,7 @@ This is a scanner app. Its user wants a scan: they put a page, a receipt, a form
 
 - Do not build or test for photos that a user who wants a scan does not take: a small page in a corner of the frame, a page partly outside the photo, a striped or checked tablecloth, objects in odd places next to the page. Leave such photos as the code handles them today.
 - Do not add grids of synthetic test cases (sizes times angles times backgrounds) for one rule. One test for each behaviour a real user needs.
-- Judge a change on real scans of normal pages: DocUNet and SmartDoc photos, and photos taken with the app. A change that helps only synthetic or odd photos is not worth its code.
+- Judge a change on real scans of normal pages: SmartDoc and CORD photos, and photos taken with the app. A change that helps only synthetic or odd photos is not worth its code.
 - When an edge-case rule costs scan or filter quality, speed or clear code, remove it rather than add another rule around it.
 - A review finding that only an odd or synthetic photo shows does not block: list it under "Not filed" in the pull request and move on.
 
@@ -82,7 +82,7 @@ engine/check.sh test && ENGINE=$PWD/engine/build/release/fds_cli npx jest engine
 
 - **Capture, page editing, storage or export.** Read [scan workflows](docs/scan-workflows.md) for camera and draft recovery, editor and selection behavior, scan files, and export naming, progress and retry behavior.
 - **Page detection or perspective.** Read [crop and perspective](docs/crop.md) for the finder, straightening, edge trim and real-photo checks.
-- **Automatic rotation.** Read [orientation](docs/orientation.md) for the reader's safeguards and DocUNet commands.
+- **Automatic rotation.** Read [orientation](docs/orientation.md) for the reader's safeguards and rotation commands.
 - **Clean, Grayscale or previews.** Read [filters](docs/filters.md) for paper and artwork handling, saved filters, previews and real-photo checks.
 - **Test fixtures or scoring.** Read [local test photos](docs/datasets.md#local-test-photos) before selecting inputs or writing outputs. For physical timing or scan quality measurements, follow the [phone baseline](docs/scan-baseline.md).
 
@@ -90,12 +90,13 @@ engine/check.sh test && ENGINE=$PWD/engine/build/release/fds_cli npx jest engine
 
 No accounts, network, cloud or analytics. Don't add any. Keep private photos and test datasets outside Git and the app bundle. Never open or display payroll-register.jpg.
 
-Local datasets are under `~/Datasets/free-doc-scanner/` on `devbox.local`. See the [training dataset safeguard](docs/datasets.md#training-crop-check) before running the training crop command.
+Local datasets are under `~/.local/share/private-data/Datasets/free-doc-scanner/` on `devbox.local`. See [local test photos](docs/datasets.md#local-test-photos) for the folders and commands.
 
-- Every crop change must pass the training corner check. All 12 photos must be within 2% of the photo diagonal, with the owner's 2.2% allowance for `cord-test-01.jpg`.
-- SmartDoc framed corners. At least 89 of 95 within 2% of the photo diagonal.
-- SmartDoc perspective. At least 367 of 588 within 2% of A4 and 561 within 5%.
-- DocUNet orientation. Zero false or wrong turns. Recover at least 24 of 90 turned copies for photos 1–15, 148 of 300 for photos 16–65, and 143 of 195 flat scan copies.
+Choose realistic documents only, framed as a person who wants a scan frames them.
+
+- Page corners. At least 63 of the 64 `normal-pages` photos within 2% of the photo diagonal. Every crop change must pass this.
+- SmartDoc perspective. At least 367 of 588 within 2% of A4 and 561 within 5% (`smartdoc-sample`).
+- Rotation. Zero false or wrong turns. Recover at least 61 of 90 turned copies of the 30 sharp photos (`smartdoc-models/03-captured-nexus`) and 72 of 90 of the 30 flat pages (`smartdoc-models/02-edited`).
 
 ## Rules
 

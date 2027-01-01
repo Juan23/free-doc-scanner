@@ -71,6 +71,12 @@ const PAGES: [string, (turns: number) => Uint8Array][] = [
 
     expect(bothReaders(image)).toEqual({ engine: 0, app: 0 });
   }, 60_000);
+
+  it('a weak middle that a quadrant confirms', () => {
+    const image = decode(quadrantPage(2));
+
+    expect(bothReaders(image)).toEqual({ engine: 2, app: 2 });
+  }, 60_000);
 });
 
 (ENGINE && PHOTOS ? describe : describe.skip)('the engine on the photos of PHOTOS', () => {
