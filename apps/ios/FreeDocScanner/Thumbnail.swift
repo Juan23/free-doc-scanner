@@ -55,11 +55,7 @@ private struct DecodedThumbnail: View {
   var body: some View {
     ZStack {
       if let image {
-        Image(decorative: image, scale: 1)
-          .resizable()
-          .scaledToFit()
-          .clipShape(.rect(cornerRadius: 4))
-          .shadow(radius: 2, y: 1)
+        PagePicture(image: image)
       } else if isUnreadable {
         Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary)
       }
@@ -80,6 +76,18 @@ private struct DecodedThumbnail: View {
 
   private static func key(_ source: ThumbnailSource) -> NSString {
     "\(source.pixels) \(source.version) \(source.page.path)" as NSString
+  }
+}
+
+struct PagePicture: View {
+  let image: CGImage
+
+  var body: some View {
+    Image(decorative: image, scale: 1)
+      .resizable()
+      .scaledToFit()
+      .clipShape(.rect(cornerRadius: 4))
+      .shadow(radius: 2, y: 1)
   }
 }
 

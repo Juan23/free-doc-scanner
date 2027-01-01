@@ -31,6 +31,12 @@ private struct RootScreen: View {
         }
     }
     .fullScreenCover(item: $app.capture) { CameraScreen(capture: $0) }
+    .fullScreenCover(item: $app.editing) {
+      app.onEditorClosed?()
+      app.onEditorClosed = nil
+    } content: {
+      PageEditorScreen(editing: $0)
+    }
     .alert(
       app.failure.map { Text($0.title) } ?? Text(verbatim: ""), isPresented: Binding { app.failure != nil } set: { if !$0 { app.failure = nil } },
       presenting: app.failure

@@ -31,8 +31,12 @@ struct EnginePageProcessor: PageProcessor {
   private func cleaned(_ file: Data, with filter: Filter) throws -> EngineImage {
     let photo = try EngineImage(decoding: file)
     return try CleanPage(analysing: photo)
-      .draw(photo, strength: filter.strength, tone: filter.kind == .gray ? .grayscale : .colour)
+      .draw(photo, strength: filter.strength, tone: filter.tone)
   }
+}
+
+extension Filter {
+  var tone: CleanTone { kind == .gray ? .grayscale : .colour }
 }
 
 /// `file` holds the bytes that `photo` was decoded from.

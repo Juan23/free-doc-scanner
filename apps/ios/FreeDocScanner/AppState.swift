@@ -28,6 +28,9 @@ final class AppState {
   var failure: Failure?
   /// The open camera screen.
   var capture: Capture?
+  /// The open page editor.
+  var editing: PageEditing?
+  var onEditorClosed: (() -> Void)?
   private(set) var unfinishedScan: UnfinishedScan?
   private(set) var isBusy = false
 

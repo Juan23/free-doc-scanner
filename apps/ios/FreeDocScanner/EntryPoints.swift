@@ -33,7 +33,7 @@ extension AppState {
     path = [.scan(scan.id)]
     self.capture = nil
     await readUnfinishedScan()
-    if !capture.draft.added, scan.pages.count == 1 { openEditor(at: scan.pages[0], in: scan) }
+    if !capture.draft.added, scan.pages.count == 1 { openEditor(at: scan.pages[0], in: scan, isNewScan: true) }
   }
 
   func discardCapture() async {
@@ -50,7 +50,10 @@ extension AppState {
     capture = nil
   }
 
-  func openEditor(at page: URL, in scan: Scan) {}
+  func openEditor(at page: URL, in scan: Scan, isNewScan: Bool = false) {
+    guard !isBusy else { return }
+    editing = PageEditing(at: page, in: scan, isNewScan: isNewScan, app: self)
+  }
 
   func openFilters(for pages: [URL], in scan: Scan) {}
 

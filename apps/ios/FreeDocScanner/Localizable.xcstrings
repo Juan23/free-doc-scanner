@@ -1,6 +1,9 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%lld of %lld" : {
+
+    },
     "%lld pages" : {
       "localizations" : {
         "en" : {
@@ -29,6 +32,15 @@
     "Add Pages" : {
 
     },
+    "After" : {
+
+    },
+    "Apply to All" : {
+
+    },
+    "Before" : {
+
+    },
     "Bottom left corner" : {
 
     },
@@ -42,6 +54,9 @@
 
     },
     "Close" : {
+
+    },
+    "Could not change filter" : {
 
     },
     "Could not delete page" : {
@@ -80,6 +95,9 @@
     "Could not resume scan" : {
 
     },
+    "Could not rotate page" : {
+
+    },
     "Could not save pages" : {
 
     },
@@ -111,6 +129,9 @@
 
     },
     "Discard the unfinished scan?" : {
+
+    },
+    "Done" : {
 
     },
     "Filter" : {
@@ -210,6 +231,9 @@
     "Retry" : {
 
     },
+    "Rotate" : {
+
+    },
     "Save" : {
 
     },
@@ -238,6 +262,9 @@
 
     },
     "Some pages are hidden because a rotation did not finish." : {
+
+    },
+    "Strength" : {
 
     },
     "Take Photo" : {
@@ -283,6 +310,9 @@
 
     },
     "Unfinished Scan" : {
+
+    },
+    "Version" : {
 
     }
   },

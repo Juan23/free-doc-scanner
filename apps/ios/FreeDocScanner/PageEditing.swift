@@ -1,0 +1,208 @@
+import Foundation
+import Observation
+import Storage
+import SwiftUI
+
+/// The open page editor. A chosen filter is drawn at once, and saved when the user leaves the page.
+@MainActor @Observable
+final class PageEditing: Identifiable {
+  struct Failure {
+    let title: LocalizedStringResource
+    let message: String
+    let retry: () -> Void
+  }
+
+  // Keeps small print readable when zoomed in, and is still fast enough to follow the slider.
+  private static let previewLongSide = 2048
+
+  let scan: Scan
+  /// A scan that was just made goes on to an export from here.
+  let isNewScan: Bool
+  private(set) var page: URL
+  var showsOriginal = false
+  var showsStrength = false
+  /// Nil until the page's photo is ready to draw with a filter.
+  private(set) var preview: FilterPreview?
+  /// The last page's pictures stay until the next page's are ready.
+  private(set) var thumbnails: [Filter.Kind: CGImage] = [:]
+  private(set) var isAnalysing = false
+  private(set) var isBusy = false
+  private(set) var pageProgress: (page: Int, total: Int)?
+  private(set) var timesAppliedToAll = 0
+  var failure: Failure?
+
+  private var saved: [URL: Filter] = [:]
+  private var unsaved: [URL: Filter] = [:]
+  private var originals: [URL: URL] = [:]
+  private var rotation = RotationSession()
+  private let app: AppState
+
+  init(at page: URL, in scan: Scan, isNewScan: Bool, app: AppState) {
+    self.page = page
+    self.scan = scan
+    self.isNewScan = isNewScan
+    self.app = app
+    startPreview()
+    Task { for page in scan.pages { await read(page) } }
+  }
+
+  /// The filter of the open page. Nil when none was ever recorded.
+  var filter: Filter? {
+    get { unsaved[page] ?? saved[page] }
+    set {
+      guard let newValue, newValue != filter else { return }
+      unsaved[page] = newValue == saved[page] ? nil : newValue
+      showsOriginal = false
+      preview?.show(newValue)
+    }
+  }
+
+  var hasUnsavedFilter: Bool { unsaved[page] != nil }
+
+  var hasStrength: Bool { filter.map { $0.kind != .original } ?? false }
+
+  var canApplyToAll: Bool { filter != nil && scan.pages.contains { (unsaved[$0] ?? saved[$0]) != filter } }
+
+  /// The untouched photo of the open page. Nil when the page itself is untouched.
+  var original: URL? { originals[page] }
+
+  func turn(to page: URL) {
+    guard page != self.page else { return }
+    self.page = page
+    showsOriginal = false
+    showsStrength = false
+    rotation = RotationSession()
+    startPreview()
+    Task { await saveFilters() }
+  }
+
+  func saveFilters() async {
+    await perform("Could not change filter") {}
+  }
+
+  func rotate() async {
+    await perform("Could not rotate page") { [self, page, rotation] in
+      // A turn that fails partway can have replaced a file.
+      defer {
+        for file in [page, originals[page]].compactMap({ $0 }) { app.pageChanged(file) }
+        if page == self.page { startPreview() }
+      }
+      try await app.store.rotate(page, in: rotation)
+    }
+  }
+
+  func applyToAll() async {
+    guard let filter else { return }
+    await perform("Could not change filter") { [self] in
+      pageProgress = (1, scan.pages.count)
+      defer { pageProgress = nil }
+      let failed = await apply(filter, to: scan.pages) { page, total in
+        Task { @MainActor in
+          if self.pageProgress != nil { self.pageProgress = (page, total) }
+        }
+      }
+      guard failed.isEmpty else { throw UnfilteredPagesError(pages: failed, scan: scan) }
+      timesAppliedToAll += 1
+    }
+  }
+
+  /// `export` runs when the editor is off the screen, so that its dialogs can open.
+  func close(then export: ((AppState, Scan) -> Void)? = nil) async {
+    await perform("Could not change filter") { [app, scan] in
+      app.onEditorClosed = export.map { export in { export(app, scan) } }
+      app.editing = nil
+    }
+  }
+
+  /// Saves the chosen filters first. Does nothing while other work runs, so a double tap acts once.
+  private func perform(_ failureTitle: LocalizedStringResource, _ work: @escaping () async throws -> Void) async {
+    guard !isBusy else { return }
+    isBusy = true
+    defer { isBusy = false }
+    for (page, filter) in unsaved where await !save(filter, to: page) {
+      let error = UnfilteredPagesError(pages: [page], scan: scan)
+      failure = Failure(title: "Could not change filter", message: error.localizedDescription) {
+        self.restore(filter, to: page)
+        Task { await self.perform(failureTitle, work) }
+      }
+      return
+    }
+    do {
+      try await work()
+    } catch {
+      failure = Failure(title: failureTitle, message: error.localizedDescription) {
+        Task { await self.perform(failureTitle, work) }
+      }
+    }
+  }
+
+  /// A filter that cannot be saved is given up, so that it never keeps the editor open.
+  private func save(_ filter: Filter, to page: URL) async -> Bool {
+    let isSaved = await apply(filter, to: [page]).isEmpty
+    // A newer choice can arrive during the save.
+    if unsaved[page] == filter {
+      unsaved[page] = nil
+      if !isSaved, page == self.page { startPreview() }
+    }
+    return isSaved
+  }
+
+  private func restore(_ filter: Filter, to page: URL) {
+    guard unsaved[page] == nil else { return }
+    unsaved[page] = filter
+    if page == self.page { preview?.show(filter) }
+  }
+
+  /// Returns the pages that failed.
+  private func apply(
+    _ filter: Filter, to pages: [URL], onPage: @escaping @Sendable (_ page: Int, _ total: Int) -> Void = { _, _ in }
+  ) async -> [URL] {
+    let (results, sender) = AsyncStream.makeStream(of: FilterResult.self)
+    _ = await app.store.apply(filter, to: pages, onPage: onPage) { sender.yield($0) }
+    sender.finish()
+    var failed: [URL] = []
+    for await result in results {
+      if result.written { app.pageChanged(result.page) }
+      if result.status == .failed { failed.append(result.page) }
+      await read(result.page)
+    }
+    return failed
+  }
+
+  private func read(_ page: URL) async {
+    saved[page] = await app.store.filter(of: page)
+    let held = await app.store.heldPhoto(for: page)
+    originals[page] = held == page ? nil : held
+  }
+
+  /// An analysis holds a full-size photo, so the next one waits for it.
+  private func startPreview() {
+    preview = nil
+    guard !isAnalysing else { return }
+    isAnalysing = true
+    let preview = FilterPreview(page: page, store: app.store, longSide: Self.previewLongSide)
+    self.preview = preview
+    if let filter = unsaved[page] { preview.show(filter) }
+    withObservationTracking {
+      _ = preview.thumbnails
+    } onChange: {
+      Task { @MainActor in self.analysisEnded(of: preview) }
+    }
+  }
+
+  private func analysisEnded(of preview: FilterPreview) {
+    isAnalysing = false
+    guard preview === self.preview else { return startPreview() }
+    thumbnails = preview.thumbnails
+  }
+}
+
+private struct UnfilteredPagesError: LocalizedError {
+  let pages: [URL]
+  let scan: Scan
+
+  var errorDescription: String? {
+    let positions = pages.compactMap { scan.pages.firstIndex(of: $0) }
+    return positions.map { String(localized: "Page \($0 + 1)") }.formatted(.list(type: .and))
+  }
+}
