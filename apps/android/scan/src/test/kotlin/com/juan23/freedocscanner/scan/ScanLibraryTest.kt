@@ -91,7 +91,7 @@ class ScanLibraryTest {
 
         val capture = assertNotNull(library.state.value.capture)
         assertEquals("100", capture.scanId)
-        assertEquals(3, capture.firstNumber)
+        assertEquals(3, capture.firstFileNumber)
         assertEquals(3, capture.positionOf(0))
     }
 

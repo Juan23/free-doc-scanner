@@ -39,13 +39,12 @@ class PageEditing(
     private val mutableThumbnails = MutableStateFlow<Map<File, Map<FilterKind, ImageBitmap>>>(emptyMap())
     private var drawingThumbnails: Job? = null
 
-    /** The space on screen for a page. */
     var pageSpace = IntSize.Zero
 
     val preview: StateFlow<PreviewPicture?> = live.picture
     val stored: StateFlow<Map<File, Stored>> = mutableStored.asStateFlow()
 
-    /** The pages seen last with each filter. */
+    /** The pages drawn last, with each filter. */
     val thumbnails: StateFlow<Map<File, Map<FilterKind, ImageBitmap>>> = mutableThumbnails.asStateFlow()
 
     suspend fun read(pages: List<File>) {
@@ -53,10 +52,10 @@ class PageEditing(
         mutableStored.update { it + read }
     }
 
-    /** Draws the thumbnails of [page], which [read] has read, unless they are there. */
+    /** Does nothing before [read], because the page itself can have a filter already. */
     fun showThumbnails(page: File, size: IntSize) {
         drawingThumbnails?.cancel()
-        if (page in mutableThumbnails.value) return
+        if (page in mutableThumbnails.value || page !in stored.value) return
         drawingThumbnails = viewModelScope.launch {
             val drawn = try {
                 withContext(worker) {

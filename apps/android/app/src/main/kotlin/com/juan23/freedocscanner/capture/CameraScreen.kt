@@ -65,13 +65,14 @@ import com.juan23.freedocscanner.scan.CapturedPage
 
 /**
  * The camera with our shutter. [viewfinder] draws the live picture, and only while [access] is granted.
- * Torch and shutter sound start off each time the camera opens.
  */
 @Composable
 fun CameraScreen(
     state: CaptureState<*>,
     access: CameraAccess,
     hasTorch: Boolean,
+    isTorchOn: Boolean,
+    isSoundOn: Boolean,
     onTakePhoto: () -> Unit,
     onTorchChange: (Boolean) -> Unit,
     onSoundChange: (Boolean) -> Unit,
@@ -82,8 +83,6 @@ fun CameraScreen(
     modifier: Modifier = Modifier,
     viewfinder: @Composable (Modifier) -> Unit,
 ) {
-    var isTorchOn by rememberSaveable { mutableStateOf(false) }
-    var isSoundOn by rememberSaveable { mutableStateOf(false) }
     var isChoosingPage by rememberSaveable { mutableStateOf(false) }
     val canUseCamera = access == CameraAccess.GRANTED
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
@@ -98,14 +97,8 @@ fun CameraScreen(
                         isTorchOn = isTorchOn,
                         isSoundOn = isSoundOn,
                         hasTorch = hasTorch && canUseCamera,
-                        onTorchChange = {
-                            isTorchOn = it
-                            onTorchChange(it)
-                        },
-                        onSoundChange = {
-                            isSoundOn = it
-                            onSoundChange(it)
-                        },
+                        onTorchChange = onTorchChange,
+                        onSoundChange = onSoundChange,
                         onClose = onClose,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )

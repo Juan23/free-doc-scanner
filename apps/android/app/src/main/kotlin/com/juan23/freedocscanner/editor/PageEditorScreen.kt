@@ -63,7 +63,7 @@ import com.juan23.freedocscanner.scan.FilterKind
 import java.io.File
 
 /**
- * A stored page as the editor shows it. [original] is its untouched photo when that differs from the page, and
+ * A stored page as the editor shows it. [original] is its untouched photo when the app keeps one, and
  * [filter] the filter that it has.
  */
 data class EditedPage(val file: File, val version: Int, val original: File?, val filter: Filter?)

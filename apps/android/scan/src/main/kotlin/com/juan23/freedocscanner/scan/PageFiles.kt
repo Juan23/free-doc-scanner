@@ -10,7 +10,7 @@ import java.io.IOException
 object PageFiles {
     private val PAGE_NAME = Regex("""(.*)p(\d+)\.jpg""")
 
-    /** The untouched photo, or null when the app has never changed the page. */
+    /** The untouched photo, or null when no filter has made the app keep one. */
     fun originalOf(page: File): File? = originalPath(page).takeIf(File::exists)
 
     /** The filter that the page was last given, or null when there is no readable record. */

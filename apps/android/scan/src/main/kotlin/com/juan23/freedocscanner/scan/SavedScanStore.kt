@@ -21,7 +21,7 @@ class SavedScanStore(private val root: File, private val now: () -> Long = Syste
         val folder = folder(id)
         if (!folder.isDirectory) return null
         val contents = ScanFolder.read(folder)
-        return StoredScan(scan(id, contents.numbers), hasHiddenPages = contents.unfinished.isNotEmpty())
+        return StoredScan(scan(id, contents.numbers), hasHiddenPages = contents.unfinishedRotations.isNotEmpty())
     }
 
     override fun folder(id: String) = File(root, id)
@@ -33,7 +33,7 @@ class SavedScanStore(private val root: File, private val now: () -> Long = Syste
 
     override fun nextPageNumber(id: String): Int {
         val contents = ScanFolder.read(folder(id))
-        return (contents.numbers + contents.removed + contents.unfinished).maxOrNull().let { (it ?: 0) + 1 }
+        return (contents.numbers + contents.removed + contents.unfinishedRotations).maxOrNull().let { (it ?: 0) + 1 }
     }
 
     override fun rename(id: String, name: String): Scan {
@@ -60,7 +60,7 @@ class SavedScanStore(private val root: File, private val now: () -> Long = Syste
     private fun edit(id: String, page: File, change: (ScanFolder, Int) -> PageOrder): Scan {
         val folder = folder(id)
         val contents = ScanFolder.read(folder)
-        if (contents.unfinished.isNotEmpty()) throw IOException("A rotation in scan $id is not finished")
+        if (contents.unfinishedRotations.isNotEmpty()) throw IOException("A rotation in scan $id is not finished")
         val number = contents.numbers.firstOrNull { pageFile(folder, it) == page } ?: throw IOException("${page.name} is gone")
         val order = change(contents, number)
         contents.publish(order)
@@ -98,8 +98,7 @@ private class ScanFolder(
     /** Page numbers in the order of the scan. */
     val numbers: List<Int>,
     val removed: Set<Int>,
-    /** Pages whose rotation could not be finished. */
-    val unfinished: Set<Int>,
+    val unfinishedRotations: Set<Int>,
     private val revisions: List<Pair<Int, File>>,
 ) {
     /** The new order is on the disk before any file that the old one needs goes away. */
@@ -127,14 +126,14 @@ private class ScanFolder(
             val saved = revisions.firstNotNullOfOrNull { (_, file) -> readOrder(file) } ?: PageOrder(emptyList(), emptyList())
             val removed = saved.removed.toSet()
             deleteRemoved(found, removed)
-            val unfinished = finishRotations(folder, found, removed)
-            val hidden = removed + unfinished
+            val unfinishedRotations = finishRotations(folder, found, removed)
+            val hidden = removed + unfinishedRotations
             finishReplacements(folder, hidden)
             val places = saved.order.withIndex().associate { (place, number) -> number to place }
             val numbers = folder.entries().mapNotNull { PAGE.matchEntire(it.name)?.groupValues?.get(1)?.toInt() }
                 .filter { it !in hidden }
                 .sortedWith(compareBy<Int> { places[it] ?: places.size }.thenBy { it })
-            return ScanFolder(folder, numbers, removed, unfinished, revisions)
+            return ScanFolder(folder, numbers, removed, unfinishedRotations, revisions)
         }
 
         /** Null when the file was cut off. */

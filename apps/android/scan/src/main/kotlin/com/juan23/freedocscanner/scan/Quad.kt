@@ -12,7 +12,7 @@ data class Quad(val corners: List<Point>) {
         require(corners.size == CORNERS) { "A page has $CORNERS corners, not ${corners.size}" }
     }
 
-    /** False for a page that is mirrored, twisted or flat. */
+    /** False for a page that is twisted or flat. */
     fun isConvex(): Boolean {
         val turns = corners.indices.map { i ->
             val (a, b, c) = List(3) { corners[(i + it) % CORNERS] }

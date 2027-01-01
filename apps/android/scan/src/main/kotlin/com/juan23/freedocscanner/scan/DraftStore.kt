@@ -100,7 +100,7 @@ private data class SavedDraft(
     constructor(draft: Draft) : this(
         revision = draft.revision,
         scanId = draft.scanId,
-        first = draft.firstNumber,
+        first = draft.firstFileNumber,
         firstPosition = draft.firstPosition,
         added = draft.addsToScan,
         pages = draft.pages.map { SavedPage(it.shot.name, it.corners.corners, it.output.name) },
@@ -114,7 +114,7 @@ private data class SavedDraft(
         return Draft(
             revision = revision,
             scanId = scanId,
-            firstNumber = first,
+            firstFileNumber = first,
             firstPosition = firstPosition ?: first,
             addsToScan = added,
             pages = pages.map { DraftPage(here(it.shot), Quad(it.corners), here(it.output)) },

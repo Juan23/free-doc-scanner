@@ -2,6 +2,10 @@ package com.juan23.freedocscanner.capture
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -49,13 +53,19 @@ class CaptureScreensTest {
 
     @Composable
     private fun Camera(state: CaptureState<*>, access: CameraAccess = CameraAccess.GRANTED) {
+        var isTorchOn by remember { mutableStateOf(false) }
         PhotoTheme {
             CameraScreen(
                 state,
                 access,
                 hasTorch = true,
+                isTorchOn = isTorchOn,
+                isSoundOn = false,
                 onTakePhoto = { events += "photo" },
-                onTorchChange = { events += "torch $it" },
+                onTorchChange = {
+                    isTorchOn = it
+                    events += "torch $it"
+                },
                 onSoundChange = { events += "sound $it" },
                 onReviewPage = { events += "review $it" },
                 onFinish = { events += "finish" },

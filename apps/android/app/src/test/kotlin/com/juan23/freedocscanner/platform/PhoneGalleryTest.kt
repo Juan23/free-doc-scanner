@@ -76,7 +76,7 @@ class PhoneGalleryTest {
         assertEquals(emptyList(), album.listFiles().orEmpty().toList())
     }
 
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION") // Android 9 and older keep the album in this folder.
     private val album
         get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Free Doc Scanner")
 }

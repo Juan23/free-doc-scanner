@@ -19,7 +19,7 @@ internal class DraftPublisher(private val scans: ScanStore, private val editor: 
         val unfiltered = mutableListOf<DraftPage>()
         for ((index, page) in draft.pages.withIndex()) {
             onPage(index + 1)
-            val saved = File(folder, "p${draft.firstNumber + index}.jpg")
+            val saved = File(folder, "p${draft.firstFileNumber + index}.jpg")
             try {
                 if (!saved.isFile) copy(page.output, saved)
             } catch (_: IOException) {

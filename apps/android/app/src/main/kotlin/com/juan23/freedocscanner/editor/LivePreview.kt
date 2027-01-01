@@ -93,7 +93,7 @@ class LivePreview(
         }
     }
 
-    /** Null when the page's photo is damaged. */
+    /** Null when the page cannot be drawn. */
     private suspend fun draw(request: Request): ImageBitmap? =
         try {
             val page = opened(request.subject)

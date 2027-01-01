@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.editor
 
 import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.ViewModelStore
 import com.juan23.freedocscanner.scan.DefaultFilter
 import com.juan23.freedocscanner.scan.DraftStore
 import com.juan23.freedocscanner.scan.Filter
@@ -120,6 +121,17 @@ class PageEditingTest {
         editing.apply(scan, scan.pages.take(1), scan.pages[0], grey)
         scope.runCurrent()
         assertNull(editing.stored.value.sharedFilter(scan.pages))
+    }
+
+    @Test
+    fun `a closed screen leaves no photo open`() {
+        val page = openScan().pages[0]
+        val screen = ViewModelStore().apply { put("editing", editing) }
+        editing.preview(page, grey)
+        scope.runCurrent()
+        assertEquals(listOf("o1.jpg"), previews.open)
+        screen.clear()
+        assertEquals(emptyList(), previews.open)
     }
 
     @Test

@@ -27,7 +27,7 @@ class CameraAccessTest {
     private val asked = mutableListOf<Any?>()
 
     /** The user who refuses each question. */
-    private val refusing = object : ActivityResultRegistryOwner {
+    private val userWhoRefuses = object : ActivityResultRegistryOwner {
         override val activityResultRegistry = object : ActivityResultRegistry() {
             override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
                 asked += input
@@ -39,7 +39,7 @@ class CameraAccessTest {
     private fun access(): CameraAccess? {
         var access: CameraAccess? = null
         rule.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides refusing) { access = rememberCameraAccess() }
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides userWhoRefuses) { access = rememberCameraAccess() }
         }
         rule.waitForIdle()
         return access

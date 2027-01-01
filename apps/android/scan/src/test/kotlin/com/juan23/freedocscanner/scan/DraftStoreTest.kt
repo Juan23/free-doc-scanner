@@ -123,7 +123,7 @@ class DraftStoreTest {
         val expected = Draft(
             revision = 3,
             scanId = "1699999999999",
-            firstNumber = 4,
+            firstFileNumber = 4,
             firstPosition = 4,
             addsToScan = true,
             pages = listOf(page),

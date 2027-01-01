@@ -85,7 +85,7 @@ private object PagePictures {
     }
 }
 
-/** The largest power of two that keeps one side at least as sharp as it is shown. */
+/** The largest power of two that keeps both sides at least as sharp as they are shown. */
 internal fun sampleSize(picture: IntSize, shown: IntSize): Int {
     var sample = 1
     while (picture.width / (sample * 2) >= shown.width && picture.height / (sample * 2) >= shown.height) sample *= 2

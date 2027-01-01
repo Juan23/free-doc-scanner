@@ -3,7 +3,7 @@ package com.juan23.freedocscanner
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.juan23.freedocscanner.capture.PHOTO_PREFIX
+import com.juan23.freedocscanner.capture.CACHED_PHOTO_PREFIX
 import com.juan23.freedocscanner.engine.AndroidPhoto
 import com.juan23.freedocscanner.engine.EnginePreviews
 import com.juan23.freedocscanner.engine.PhoneEngine
@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 
 /** Joins the library, the camera and the phone. It outlives a turn of the screen. */
 class AppModel(application: Application) : AndroidViewModel(application) {
-    // One lane, because two full-size photos at once can take more memory than a phone gives.
+    // One lane: two full-size photos at once can take too much memory, and reading a scan finishes interrupted writes.
     val worker = Dispatchers.IO.limitedParallelism(1)
     val previews = EnginePreviews()
     private val engine = PhoneEngine()
@@ -63,7 +63,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** The camera's files that no screen can reach after the system stopped the app. */
     private fun deleteLeftPhotos(cache: File) {
-        cache.listFiles { file -> file.name.startsWith(PHOTO_PREFIX) }?.forEach(File::delete)
+        cache.listFiles { file -> file.name.startsWith(CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
     }
 
     private suspend fun capture(draft: Draft) {

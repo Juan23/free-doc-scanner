@@ -3,6 +3,7 @@ package com.juan23.freedocscanner.library
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.juan23.freedocscanner.scan.Scan
+import java.time.Instant
 import java.util.TimeZone
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -18,8 +19,7 @@ class ScanTitleTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val zone = TimeZone.getDefault()
 
-    // 3 November 2020, 19:42 UTC.
-    private val id = "1604432520000"
+    private val id = Instant.parse("2020-11-03T19:42:00Z").toEpochMilli().toString()
 
     @BeforeTest fun useUtc() = TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
 

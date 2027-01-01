@@ -3,9 +3,11 @@ package com.juan23.freedocscanner.capture
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -23,6 +25,10 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
     val camera = remember { PhoneCamera(context) }
     DisposableEffect(camera) { onDispose(camera::close) }
     val hasTorch by camera.hasTorch.collectAsStateWithLifecycle()
+    var isTorchOn by rememberSaveable { mutableStateOf(false) }
+    var isSoundOn by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(camera, isTorchOn) { camera.setTorch(isTorchOn) }
+    LaunchedEffect(camera, isSoundOn) { camera.isShutterSoundOn = isSoundOn }
     val picture = remember(state.review?.photo) { state.review?.photo?.bitmap?.asImageBitmap() }
     val leaveOrGoBack = { if (!flow.back()) flow.leave() }
     BackHandler(onBack = leaveOrGoBack)
@@ -31,9 +37,11 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
         reviewPicture = picture,
         access = rememberCameraAccess(),
         hasTorch = hasTorch,
+        isTorchOn = isTorchOn,
+        isSoundOn = isSoundOn,
         onTakePhoto = { flow.takePhoto(camera::takePhoto) },
-        onTorchChange = camera::setTorch,
-        onSoundChange = { camera.isShutterSoundOn = it },
+        onTorchChange = { isTorchOn = it },
+        onSoundChange = { isSoundOn = it },
         onReviewPage = flow::reviewPage,
         onMoveCorner = flow::moveCorner,
         onRetake = flow::retake,

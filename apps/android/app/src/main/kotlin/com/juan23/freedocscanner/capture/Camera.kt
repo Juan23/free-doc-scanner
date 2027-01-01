@@ -44,8 +44,7 @@ interface Camera {
     fun setTorch(on: Boolean)
 }
 
-/** Starts the name of each photo in the cache folder. */
-internal const val PHOTO_PREFIX = "photo"
+internal const val CACHED_PHOTO_PREFIX = "photo"
 
 /** The back camera through CameraX. Call it on the main thread. */
 class PhoneCamera(context: Context) : Camera, AutoCloseable {
@@ -93,7 +92,7 @@ class PhoneCamera(context: Context) : Camera, AutoCloseable {
     override suspend fun takePhoto(): File {
         checkNotNull(open) { "The camera is not open" }
         capture.targetRotation = displayRotation()
-        val file = withContext(Dispatchers.IO) { File.createTempFile(PHOTO_PREFIX, ".jpg", context.cacheDir) }
+        val file = withContext(Dispatchers.IO) { File.createTempFile(CACHED_PHOTO_PREFIX, ".jpg", context.cacheDir) }
         try {
             capture.takePicture(
                 ImageCapture.OutputFileOptions.Builder(file).build(),

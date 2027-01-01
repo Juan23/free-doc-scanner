@@ -86,7 +86,7 @@ fun ScanDetailScreen(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    // Null outside a selection. Paths, because a saved state cannot hold a File on every Android version.
+    // Null outside a selection.
     var selectedPaths by rememberSaveable { mutableStateOf<Set<String>?>(null) }
     var isRenaming by rememberSaveable { mutableStateOf(false) }
     var isAskingToDelete by rememberSaveable { mutableStateOf(false) }

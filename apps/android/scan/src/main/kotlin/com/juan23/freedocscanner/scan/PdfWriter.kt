@@ -24,7 +24,7 @@ internal class PdfWriter(private val engine: ScanEngine<*>) {
     private fun PdfObjects.addPage(original: ByteArray, pagesId: Int): Int {
         val size = JpegSize.of(original)
         val paper = Paper.fitting(size)
-        val scale = min(paper.width / size.width, paper.height / size.height)
+        val scale = min(paper.widthInPoints / size.width, paper.heightInPoints / size.height)
         val width = size.width * scale
         val height = size.height * scale
         val jpeg = withoutExtraSharpness(original, size, width)
@@ -35,12 +35,12 @@ internal class PdfWriter(private val engine: ScanEngine<*>) {
                 "/BitsPerComponent 8 /ColorSpace /${if (image.isGray) "DeviceGray" else "DeviceRGB"} /Filter /DCTDecode",
             jpeg,
         )
-        val left = (paper.width - width) / 2
-        val bottom = (paper.height - height) / 2
+        val left = (paper.widthInPoints - width) / 2
+        val bottom = (paper.heightInPoints - height) / 2
         val drawing = "q\n${width.pdf} 0 0 ${height.pdf} ${left.pdf} ${bottom.pdf} cm\n/Im0 Do\nQ"
         val drawingId = addStream("", drawing.toByteArray(Charsets.US_ASCII))
         return add(
-            "<< /Type /Page /Parent $pagesId 0 R /MediaBox [0 0 ${paper.width.pdf} ${paper.height.pdf}] " +
+            "<< /Type /Page /Parent $pagesId 0 R /MediaBox [0 0 ${paper.widthInPoints.pdf} ${paper.heightInPoints.pdf}] " +
                 "/Resources << /XObject << /Im0 $imageId 0 R >> >> /Contents $drawingId 0 R >>",
         )
     }
@@ -63,8 +63,7 @@ internal class PdfWriter(private val engine: ScanEngine<*>) {
     }
 }
 
-/** In points. */
-private class Paper(val width: Double, val height: Double) {
+private class Paper(val widthInPoints: Double, val heightInPoints: Double) {
     companion object {
         private const val A4_SHORT = 595.28
         private const val A4_LONG = 841.89

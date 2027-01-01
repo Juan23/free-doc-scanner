@@ -9,8 +9,7 @@ data class DraftPage(val shot: File, val corners: Quad, val output: File)
 data class Draft(
     val revision: Int,
     val scanId: String,
-    /** The file number of the first new page. */
-    val firstNumber: Int,
+    val firstFileNumber: Int,
     /** The place of the first new page in the scan, from 1. */
     val firstPosition: Int,
     /** True when the pages go to a scan that existed before. */
@@ -24,7 +23,7 @@ data class Draft(
 
     companion object {
         fun forNewScan(id: String, filter: Filter) =
-            Draft(revision = 0, scanId = id, firstNumber = 1, firstPosition = 1, addsToScan = false, emptyList(), filter)
+            Draft(revision = 0, scanId = id, firstFileNumber = 1, firstPosition = 1, addsToScan = false, emptyList(), filter)
 
         fun addingTo(scan: Scan, nextPageNumber: Int, filter: Filter) =
             Draft(revision = 0, scan.id, nextPageNumber, scan.pages.size + 1, addsToScan = true, emptyList(), filter)

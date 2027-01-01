@@ -11,7 +11,6 @@ interface PdfTarget {
     fun delete()
 }
 
-/** The phone's gallery. */
 fun interface Gallery {
     /** Blocks until the picture is there, and throws when it is not. */
     fun add(jpeg: File, fileName: String)
