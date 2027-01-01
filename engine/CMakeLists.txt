@@ -17,8 +17,13 @@ add_library(fds_engine STATIC
   src/clean.cpp
   src/engine.cpp
   src/find_page.cpp
+  src/page_edges.cpp
+  src/page_outline.cpp
+  src/page_regions.cpp
   src/parallel.cpp
   src/resample.cpp
+  src/shaded_corner.cpp
+  src/small_photo.cpp
   src/straighten.cpp
   src/upright.cpp)
 target_include_directories(fds_engine PUBLIC include PRIVATE src)
