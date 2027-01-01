@@ -109,7 +109,13 @@ fun CaptureProblemDialog(
     val title: String
     var help: String? = null
     var action: Pair<Int, () -> Unit>? = null
+    var refusal: Pair<Int, () -> Unit> = R.string.problem_cancel to onDismiss
     when (problem) {
+        CaptureProblem.CameraNotOpened -> {
+            title = stringResource(R.string.problem_camera_not_opened)
+            action = R.string.problem_retry to onDismiss
+            refusal = R.string.camera_close to onClose
+        }
         CaptureProblem.PhotoNotTaken -> title = stringResource(R.string.problem_photo_not_taken)
         CaptureProblem.PageNotOpened -> title = stringResource(R.string.problem_page_not_opened)
         CaptureProblem.PageNotKept -> title = stringResource(R.string.problem_page_not_kept)
@@ -143,7 +149,7 @@ fun CaptureProblemDialog(
             TextButton(act) { Text(stringResource(label)) }
         },
         modifier = modifier,
-        dismissButton = if (action == null) null else ({ TextButton(onDismiss) { Text(stringResource(R.string.problem_cancel)) } }),
+        dismissButton = if (action == null) null else ({ TextButton(refusal.second) { Text(stringResource(refusal.first)) } }),
         title = { Text(title) },
         text = help?.let { { Text(it) } },
     )

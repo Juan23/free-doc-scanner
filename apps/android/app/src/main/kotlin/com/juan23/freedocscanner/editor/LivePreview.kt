@@ -71,7 +71,7 @@ class LivePreview(
 
     fun pageLoaded(page: File, version: Int) {
         val kept = keptVersion ?: return
-        if (page == picture.value?.page && version > kept) hide()
+        if (page == wanted?.subject?.page && version > kept) hide()
     }
 
     /** Takes the picture off the screen and frees the open page. Call it when the screen closes. */

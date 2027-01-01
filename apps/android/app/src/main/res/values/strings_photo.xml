@@ -40,6 +40,7 @@
     <string name="problem_ok">OK</string>
     <string name="problem_retry">Retry</string>
     <string name="problem_cancel">Cancel</string>
+    <string name="problem_camera_not_opened">Could not open the camera</string>
     <string name="problem_photo_not_taken">Could not take the photo</string>
     <string name="problem_page_not_opened">Could not open the page</string>
     <string name="problem_page_not_kept">Could not keep the page</string>

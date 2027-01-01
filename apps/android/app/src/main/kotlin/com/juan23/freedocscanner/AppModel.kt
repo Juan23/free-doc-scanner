@@ -3,6 +3,7 @@ package com.juan23.freedocscanner
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.juan23.freedocscanner.capture.PHOTO_PREFIX
 import com.juan23.freedocscanner.engine.AndroidPhoto
 import com.juan23.freedocscanner.engine.EnginePreviews
 import com.juan23.freedocscanner.engine.PhoneEngine
@@ -49,6 +50,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val saved: StateFlow<CaptureEnd.Saved?> = mutableSaved.asStateFlow()
 
     init {
+        viewModelScope.launch(worker) { deleteLeftPhotos(application.cacheDir) }
         library.load()
         viewModelScope.launch {
             library.state.map { it.capture }.distinctUntilChanged().collectLatest { draft -> if (draft != null) capture(draft) }
@@ -57,6 +59,11 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun savedScanShown() {
         mutableSaved.value = null
+    }
+
+    /** The camera's files that no screen can reach after the system stopped the app. */
+    private fun deleteLeftPhotos(cache: File) {
+        cache.listFiles { file -> file.name.startsWith(PHOTO_PREFIX) }?.forEach(File::delete)
     }
 
     private suspend fun capture(draft: Draft) {

@@ -130,6 +130,8 @@ class CaptureFlow<P : Photo>(
         }
     }
 
+    fun cameraNotOpened() = report(CaptureProblem.CameraNotOpened)
+
     fun dismissProblem() = mutableState.update { it.copy(problem = null) }
 
     private suspend fun openReview(file: File, index: Int, corners: (P) -> Quad) {

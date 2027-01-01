@@ -135,7 +135,7 @@ class ScanLibrary(
                 failed += scan.pages.indexOf(page) + 1
             }
         }
-        if (changed > 0) notify(Notice.PagesChanged(changed))
+        if (pages.size > 1 && changed > 0) notify(Notice.PagesChanged(changed))
         if (failed.isNotEmpty()) report(LibraryProblem.PagesNotFiltered(failed))
     }
 

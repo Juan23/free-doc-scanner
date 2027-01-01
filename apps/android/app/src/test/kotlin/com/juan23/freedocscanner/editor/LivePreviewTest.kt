@@ -154,7 +154,7 @@ class LivePreviewTest {
     private fun clean(strength: Double) = Filter(FilterKind.CLEAN, strength)
 }
 
-private class FakePreviews : FilterPreviews {
+internal class FakePreviews : FilterPreviews {
     val steps = mutableListOf<String>()
     val open = mutableListOf<String>()
     val damaged = mutableSetOf<File>()
@@ -183,7 +183,7 @@ private class FakePreviews : FilterPreviews {
     }
 }
 
-private class FakePicture(val name: String) : ImageBitmap {
+internal class FakePicture(val name: String) : ImageBitmap {
     override val width = 1
     override val height = 1
     override val colorSpace: ColorSpace = ColorSpaces.Srgb

@@ -274,4 +274,13 @@ class CaptureFlowTest {
         assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
         assertTrue(flow.state.value.canTakePhoto)
     }
+
+    @Test
+    fun `a camera that does not open is reported until the user tries again`() = runTest {
+        val flow = flow()
+        flow.cameraNotOpened()
+        assertEquals(CaptureProblem.CameraNotOpened, flow.state.value.problem)
+        flow.dismissProblem()
+        assertNull(flow.state.value.problem)
+    }
 }

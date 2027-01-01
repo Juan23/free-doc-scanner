@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Filter
@@ -43,6 +44,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 internal val Filter?.hasStrength: Boolean get() = this != null && kind != FilterKind.ORIGINAL
+
+internal val THUMBNAIL_SIZE = DpSize(width = 72.dp, height = 96.dp)
 
 private val FILTER_NAMES = listOf(
     FilterKind.ORIGINAL to R.string.filter_original,
@@ -83,7 +86,7 @@ internal fun FilterThumbnails(
             ) {
                 Box(
                     Modifier
-                        .size(width = 72.dp, height = 96.dp)
+                        .size(THUMBNAIL_SIZE)
                         .clip(shape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .border(BorderStroke(if (isSelected) 3.dp else 1.dp, edge), shape),

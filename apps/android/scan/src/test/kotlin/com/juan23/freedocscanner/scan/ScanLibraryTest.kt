@@ -219,6 +219,17 @@ class ScanLibraryTest {
     }
 
     @Test
+    fun `a filter on one page needs no notice, because the page shows it`() = runTest {
+        saveScan("100", "a")
+        val library = library()
+        library.applyFilter(library.only, library.only.pages, light)
+        advanceUntilIdle()
+
+        assertEquals("clean@0.0 a", library.only.pages.single().readText())
+        assertNull(library.state.value.notice)
+    }
+
+    @Test
     fun `each turn loads the picture again`() = runTest {
         saveScan("100", "a")
         val library = library()

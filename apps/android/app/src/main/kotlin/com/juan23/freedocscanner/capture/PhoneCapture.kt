@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.juan23.freedocscanner.engine.AndroidPhoto
 import com.juan23.freedocscanner.scan.CaptureFlow
+import com.juan23.freedocscanner.scan.CaptureProblem
 
 /** The capture screens on the phone's own camera. */
 @Composable
@@ -43,6 +44,9 @@ fun PhoneCapture(flow: CaptureFlow<AndroidPhoto>, modifier: Modifier = Modifier)
         onOpenSettings = { openAppSettings(context) },
         onDismissProblem = flow::dismissProblem,
         modifier = modifier,
-        viewfinder = { space -> PhoneCameraViewfinder(camera, onNotOpened = {}, space) },
+        viewfinder = { space ->
+            // Taken away while the problem shows, so that Retry opens the camera again.
+            if (state.problem != CaptureProblem.CameraNotOpened) PhoneCameraViewfinder(camera, flow::cameraNotOpened, space)
+        },
     )
 }

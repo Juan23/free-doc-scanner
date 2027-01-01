@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.theme
 
 import android.os.Build
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -9,8 +10,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 
 /** Follows the phone's light or dark setting. */
 @Composable
@@ -18,7 +21,26 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(appColors(isSystem
 
 /** Always dark, for the screens where the photo is the content. */
 @Composable
-fun PhotoTheme(content: @Composable () -> Unit) = MaterialTheme(appColors(isDark = true), content = content)
+fun PhotoTheme(content: @Composable () -> Unit) {
+    LightSystemBarIcons()
+    MaterialTheme(appColors(isDark = true), content = content)
+}
+
+/** Keeps the icons of the system bars readable on a dark screen when the phone is in light mode. */
+@Composable
+private fun LightSystemBarIcons() {
+    val window = LocalActivity.current?.window ?: return
+    DisposableEffect(window) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        val (statusBefore, navigationBefore) = bars.isAppearanceLightStatusBars to bars.isAppearanceLightNavigationBars
+        bars.isAppearanceLightStatusBars = false
+        bars.isAppearanceLightNavigationBars = false
+        onDispose {
+            bars.isAppearanceLightStatusBars = statusBefore
+            bars.isAppearanceLightNavigationBars = navigationBefore
+        }
+    }
+}
 
 @Composable
 private fun appColors(isDark: Boolean): ColorScheme = when {

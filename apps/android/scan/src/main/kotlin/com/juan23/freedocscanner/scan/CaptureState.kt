@@ -37,6 +37,7 @@ sealed interface CaptureActivity {
 
 /** Page numbers are places in the scan, from 1. */
 sealed interface CaptureProblem {
+    data object CameraNotOpened : CaptureProblem
     data object PhotoNotTaken : CaptureProblem
     data object PageNotOpened : CaptureProblem
     data object PageNotKept : CaptureProblem
