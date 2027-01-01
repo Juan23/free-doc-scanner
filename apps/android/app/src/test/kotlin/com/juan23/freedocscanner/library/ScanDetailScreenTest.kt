@@ -1,0 +1,127 @@
+package com.juan23.freedocscanner.library
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import com.juan23.freedocscanner.scan.Scan
+import com.juan23.freedocscanner.theme.AppTheme
+import java.io.File
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-420dpi")
+class ScanDetailScreenTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val events = mutableListOf<String>()
+    private val scan = Scan("1604432520000", "Taxes", listOf(File("p4.jpg"), File("p2.jpg"), File("p7.jpg")))
+
+    @BeforeTest fun prepare() = loadBufferClassesOnTestThread()
+
+    private fun names(pages: List<File>) = pages.joinToString(" ") { it.name }
+
+    private fun show() = rule.setContent {
+        AppTheme {
+            ScanDetailScreen(
+                scan = scan,
+                pageVersions = emptyMap(),
+                isBusy = false,
+                onBack = { events += "back" },
+                onOpenPage = { events += "open $it" },
+                onAddPages = { events += "add" },
+                onRename = { events += "rename $it" },
+                onManagePages = { events += "manage" },
+                onDeleteScan = { events += "delete" },
+                onFilterPages = { events += "filter ${names(it)}" },
+                onSaveJpeg = { events += "jpeg ${names(it)}" },
+                onSavePdf = { events += "pdf ${names(it)}" },
+            )
+        }
+    }
+
+    @Test fun `a tap on a page opens that page`() {
+        show()
+
+        rule.onNodeWithContentDescription("Page 2").performClick()
+
+        assertEquals(listOf("open 1"), events)
+    }
+
+    @Test fun `Save PDF takes every page when nothing is selected`() {
+        show()
+
+        rule.onNodeWithText("Save PDF").performClick()
+
+        assertEquals(listOf("pdf p4.jpg p2.jpg p7.jpg"), events)
+    }
+
+    @Test fun `a long press selects, and Filter takes the selected pages in the order of the scan`() {
+        show()
+
+        rule.onNodeWithContentDescription("Page 3").performTouchInput { longClick() }
+        rule.onNodeWithContentDescription("Page 1").performClick()
+        rule.onNodeWithText("2 selected").assertIsDisplayed()
+        rule.onNodeWithText("Filter").performClick()
+
+        assertEquals(listOf("filter p4.jpg p7.jpg"), events)
+    }
+
+    @Test fun `a second tap takes a page out of the selection`() {
+        show()
+
+        rule.onNodeWithText("Select").performClick()
+        rule.onNodeWithText("Select all").performClick()
+        rule.onNodeWithContentDescription("Page 2").performClick()
+        rule.onNodeWithText("Save JPEG").performClick()
+
+        assertEquals(listOf("jpeg p4.jpg p7.jpg"), events)
+    }
+
+    @Test fun `Back leaves the selection and stays on the scan`() {
+        show()
+        rule.onNodeWithText("Select").performClick()
+
+        // The selection must be on the screen before Back can leave it.
+        rule.waitForIdle()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithContentDescription("Page 1").performClick()
+
+        assertEquals(listOf("open 0"), events)
+    }
+
+    @Test fun `Rename saves the new name`() {
+        show()
+
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Rename").performClick()
+        rule.onNode(hasSetTextAction()).performTextReplacement("Taxes 2020")
+        rule.onNodeWithText("Save").performClick()
+
+        assertEquals(listOf("rename Taxes 2020"), events)
+    }
+
+    @Test fun `a scan is deleted only after a question`() {
+        show()
+
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Delete scan").performClick()
+        rule.onNodeWithText("Delete this scan?").assertIsDisplayed()
+        assertEquals(emptyList(), events)
+        rule.onNodeWithText("Delete").performClick()
+
+        assertEquals(listOf("delete"), events)
+    }
+}
