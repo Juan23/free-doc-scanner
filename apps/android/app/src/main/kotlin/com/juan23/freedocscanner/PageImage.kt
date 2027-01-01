@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -69,7 +70,12 @@ internal object PagePictures {
     /** Null when the file is missing or damaged. */
     fun load(file: File, version: Int, size: IntSize): ImageBitmap? {
         cached(file, version, size)?.let { return it }
-        return decode(file, size)?.also { cache.put(Key(file, version, size), it) }
+        val picture = try {
+            decode(file, size)
+        } catch (_: IOException) {
+            null
+        }
+        return picture?.also { cache.put(Key(file, version, size), it) }
     }
 
     private fun decode(file: File, size: IntSize): ImageBitmap? {

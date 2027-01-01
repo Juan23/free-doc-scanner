@@ -34,7 +34,7 @@ fun PhoneCapture(
     var isTorchOn by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(camera, isTorchOn) { camera.setTorch(isTorchOn) }
     LaunchedEffect(camera, isSoundOn) { camera.isShutterSoundOn = isSoundOn }
-    val picture = remember(state.review?.photo) { state.review?.photo?.bitmap?.asImageBitmap() }
+    val picture = remember(state.review?.photo) { state.review?.photo?.picture?.asImageBitmap() }
     val leaveOrGoBack = { if (!flow.back()) flow.leave() }
     BackHandler(onBack = leaveOrGoBack)
     CaptureScreen(

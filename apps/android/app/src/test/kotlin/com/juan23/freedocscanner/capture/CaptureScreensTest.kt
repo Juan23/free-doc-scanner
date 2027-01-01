@@ -6,7 +6,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
@@ -14,12 +17,14 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.toSize
 import com.juan23.freedocscanner.RecordedHaptics
 import com.juan23.freedocscanner.drawnPage
 import com.juan23.freedocscanner.scan.CaptureActivity
@@ -229,11 +234,11 @@ class CaptureScreensTest {
     private val corners = Quad(listOf(Point(100.0, 200.0), Point(900.0, 200.0), Point(900.0, 1800.0), Point(100.0, 1800.0)))
 
     @Composable
-    private fun Review(isBusy: Boolean = false) {
+    private fun Review(isBusy: Boolean = false, picture: ImageBitmap = ImageBitmap(100, 200)) {
         PhotoTheme {
             CornerReviewScreen(
                 Review(FakePhoto(1000, 2000), corners, position = 4),
-                ImageBitmap(100, 200),
+                picture,
                 isBusy,
                 onMoveCorner = { index, to -> events += "move $index to ${to.x.toInt()},${to.y.toInt()}" },
                 onRetake = { events += "retake" },
@@ -268,6 +273,21 @@ class CaptureScreensTest {
 
         assertTrue(events.isNotEmpty(), "no corner moved")
         assertEquals("move 0 to 150,300", events.last())
+    }
+
+    @Test
+    fun theMagnifierShowsTheCornerInASmallerCopyOfThePhoto() {
+        val copy = ImageBitmap(100, 200).apply { asAndroidBitmap().eraseColor(android.graphics.Color.RED) }
+        rule.setContent { Review(picture = copy) }
+        val photo = rule.onNodeWithContentDescription("Photo with the page outlined")
+        val node = photo.fetchSemanticsNode()
+        val corner = rule.onNodeWithContentDescription("Bottom right corner").fetchSemanticsNode().boundsInRoot.center - node.positionInRoot
+        val magnifier = magnifierCentre(corner, node.size.toSize(), diameter = 108f, fingerGap = 28f, edgeInset = 4f)
+
+        photo.performTouchInput { down(corner) }
+
+        val besideTheCrosshair = magnifier - Offset(10f, 10f)
+        assertEquals(1f, photo.captureToImage().toPixelMap()[besideTheCrosshair.x.toInt(), besideTheCrosshair.y.toInt()].red)
     }
 
     @Test

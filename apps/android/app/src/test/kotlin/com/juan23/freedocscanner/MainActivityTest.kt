@@ -1,6 +1,9 @@
 package com.juan23.freedocscanner
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.pm.ActivityInfo
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -26,6 +29,7 @@ import com.juan23.freedocscanner.scan.FilterKind
 import com.juan23.freedocscanner.scan.PageFiles
 import java.io.File
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import org.junit.Before
 import org.junit.Rule
@@ -45,6 +49,14 @@ class MainActivityTest {
 
     @Before fun prepare() {
         loadBufferClassesOnTestThread()
+    }
+
+    @Test
+    fun `the app never opens twice, because two copies overwrite the same draft`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val activity = context.packageManager.getActivityInfo(ComponentName(context, MainActivity::class.java), 0)
+
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, activity.launchMode)
     }
 
     @Test

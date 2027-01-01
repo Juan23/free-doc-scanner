@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.toIntSize
 import androidx.compose.ui.unit.toSize
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Point
@@ -72,7 +73,7 @@ import com.juan23.freedocscanner.scan.Review
 import kotlin.math.max
 import kotlin.math.min
 
-/** The photo with the page's corners to correct. [picture] is the whole photo of [review], upright. */
+/** The photo with the page's corners to correct. [picture] is the whole photo of [review], upright, at any size. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CornerReviewScreen(
@@ -214,7 +215,7 @@ private fun DrawScope.drawMagnifier(
         drawImage(
             picture,
             dstOffset = IntOffset((centre.x - corner.x * detail).toInt(), (centre.y - corner.y * detail).toInt()),
-            dstSize = IntSize((picture.width * detail).toInt(), (picture.height * detail).toInt()),
+            dstSize = (frame.size * MAGNIFIER_ZOOM).toIntSize(),
         )
         val arm = min(CROSSHAIR_ARM.toPx(), diameter / 4)
         for ((color, width) in listOf(shadow to 3.dp, line to 1.dp)) {

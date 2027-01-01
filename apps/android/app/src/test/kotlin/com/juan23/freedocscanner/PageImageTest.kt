@@ -11,8 +11,12 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -36,6 +40,17 @@ class PageImageTest {
         rule.waitUntil(5_000) { loaded.isNotEmpty() }
 
         assertEquals(3, loaded.first())
+    }
+
+    @Test
+    fun hasNoPictureWhenTheFileGoesAwayWhileItLoads() {
+        val page = object : File(drawnPage(folder.newFile("p1.jpg")).path) {
+            // EXIF is read after the picture's size, and asks for this path.
+            override fun getAbsolutePath(): String = super.getAbsolutePath().also { delete() }
+        }
+
+        assertNull(PagePictures.load(page, version = 0, IntSize(100, 100)))
+        assertFalse(page.exists())
     }
 
     @Test

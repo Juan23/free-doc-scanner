@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.engine
 
 import android.graphics.Bitmap
+import androidx.core.graphics.scale
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.Photo
 import com.juan23.freedocscanner.scan.Quad
@@ -36,10 +37,12 @@ class PhoneEngine : ScanEngine<AndroidPhoto> {
 
 /** [plainJpeg] is the photo's file when a page may be a copy of it. */
 class AndroidPhoto internal constructor(
-    /** For the screen, which may still draw it just after [close]. It is therefore never recycled. */
-    val bitmap: Bitmap,
+    private val bitmap: Bitmap,
     private val plainJpeg: ByteArray?,
 ) : Photo {
+    /** For the screen, which may still draw it just after [close]. It is therefore never recycled. */
+    val picture: Bitmap = bitmap.smallEnoughToDraw()
+
     @Volatile private var isClosed = false
 
     override val width: Int get() = bitmap.width
@@ -63,4 +66,13 @@ class AndroidPhoto internal constructor(
     override fun close() {
         isClosed = true
     }
+}
+
+/** Android stops an app that draws a bitmap above 100 MB, which is 25 million pixels. */
+private const val MAX_DRAWN_PIXELS = 25_000_000L
+
+private fun Bitmap.smallEnoughToDraw(): Bitmap {
+    var divisor = 1
+    while (width.toLong() * height / (divisor * divisor) > MAX_DRAWN_PIXELS) divisor *= 2
+    return if (divisor == 1) this else scale(width / divisor, height / divisor)
 }

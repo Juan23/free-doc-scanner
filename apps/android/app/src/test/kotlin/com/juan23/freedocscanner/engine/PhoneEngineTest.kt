@@ -91,7 +91,7 @@ class PhoneEngineTest {
 
         val shown = engine.open(photo).use {
             it.crop(wholePage, destination)
-            it.bitmap
+            it.picture
         }
 
         // The page has no EXIF, because PDF viewers ignore it.
@@ -99,6 +99,18 @@ class PhoneEngineTest {
             assertEquals(PAGE_WIDTH to PAGE_HEIGHT, picture.width to picture.height)
             assertColour(STAMP, picture.getPixel(110, 110))
         }
+    }
+
+    @Test
+    fun `shows a smaller copy of a photo that Android refuses to draw`() {
+        val photo = drawing(6000, 5000, PAPER) { fill(quad(0 to 0, 3000 to 0, 3000 to 5000, 0 to 5000), STAMP) }.saveTo(folder.newFile())
+
+        val opened = engine.open(photo)
+
+        assertEquals(6000 to 5000, opened.width to opened.height)
+        assertEquals(3000 to 2500, opened.picture.width to opened.picture.height)
+        assertColour(STAMP, opened.picture.getPixel(1400, 1250))
+        assertColour(PAPER, opened.picture.getPixel(1600, 1250))
     }
 
     @Test
