@@ -204,6 +204,18 @@ class ScanLibraryTest {
     }
 
     @Test
+    fun `deleting the only page in view keeps a page that an unfinished rotation hides`() = runTest {
+        val folder = saveScan("100", "a", "b")
+        File(folder, "p2.jpg.rotate").createNewFile()
+        val library = library()
+        library.deletePage(library.only, library.only.pages.single())
+        advanceUntilIdle()
+
+        assertEquals(LibraryProblem.PageNotDeleted, library.state.value.problem)
+        assertEquals("b", File(folder, "p2.jpg").readText())
+    }
+
+    @Test
     fun `a filter that fails on one page changes the others and names the page`() = runTest {
         saveScan("100", "a", "broken", "c")
         engine.broken += "broken"

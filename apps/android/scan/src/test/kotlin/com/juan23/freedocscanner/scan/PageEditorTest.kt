@@ -63,6 +63,19 @@ class PageEditorTest {
     }
 
     @Test
+    fun `a filter whose record cannot be written leaves the page as it was`() {
+        for (name in listOf("f1.json", "f1.json.part")) {
+            val blocked = File(folder.root, name).block()
+            assertFailsWith<IOException> { editor.applyFilter(page, grayscale) }
+            assertEquals("photo", page.readText(), name)
+            blocked.deleteRecursively()
+        }
+        editor.applyFilter(page, grayscale)
+        assertEquals("grayscale@1.0 photo", page.readText())
+        assertEquals(grayscale, PageFiles.filterOf(page))
+    }
+
+    @Test
     fun `turns add up from the first JPEG and four of them restore it`() {
         editor.applyFilter(page, light)
         val turns = Turns()
@@ -74,6 +87,29 @@ class PageEditorTest {
         repeat(2) { editor.rotate(page, turns) }
         assertEquals("clean@0.0 photo", page.readText())
         assertEquals("photo", original.readText())
+    }
+
+    @Test
+    fun `a turn after a filter turns the filtered page`() {
+        editor.applyFilter(page, light)
+        val turns = Turns()
+        editor.rotate(page, turns)
+        editor.applyFilter(page, grayscale)
+        editor.rotate(page, turns)
+
+        assertEquals("turn1 grayscale@1.0 turn1 photo", page.readText())
+        assertEquals("turn1 turn1 photo", original.readText())
+    }
+
+    @Test
+    fun `a turn also turns an original that was kept after the turn before`() {
+        val turns = Turns()
+        editor.rotate(page, turns)
+        editor.applyFilter(page, Filter(FilterKind.ORIGINAL))
+        editor.rotate(page, turns)
+
+        assertEquals("turn1 turn1 photo", page.readText())
+        assertEquals("turn1 turn1 photo", original.readText())
     }
 
     @Test

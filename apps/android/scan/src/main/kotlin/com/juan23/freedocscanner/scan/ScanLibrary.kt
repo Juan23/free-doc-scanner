@@ -106,8 +106,9 @@ class ScanLibrary(
 
     /** The last page takes its scan with it. */
     fun deletePage(scan: Scan, page: File) = changePages(scan, LibraryProblem.PageNotDeleted) {
-        if (scan.pages.size == 1) remove(scan)
-        else show(scan.id, withContext(worker) { scans.deletePage(scan.id, page) })
+        // The store knows of hidden pages, which must not go with the last page in view.
+        val left = withContext(worker) { scans.deletePage(scan.id, page) }
+        if (left.pages.isEmpty()) remove(scan) else show(scan.id, left)
     }
 
     fun delete(scan: Scan) = act(LibraryProblem.ScanNotDeleted) {

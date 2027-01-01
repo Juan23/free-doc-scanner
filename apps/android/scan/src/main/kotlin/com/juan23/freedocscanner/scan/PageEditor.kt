@@ -17,42 +17,40 @@ internal class PageEditor(private val engine: ScanEngine<*>) {
 
     /** Turns the page and its original a quarter turn clockwise, or finishes a turn that was interrupted. */
     fun rotate(page: File, turns: Turns) {
-        if (PageFiles.finishRotation(page)) {
-            turns.clear()
-            return
-        }
-        turns.next(page) { pageStart, originalStart, count ->
-            val turnedPage = turned(pageStart, count)
+        if (PageFiles.finishRotation(page)) return
+        turns.next(page) { start, count ->
+            val turnedPage = turned(start.page, count)
             val turnedOriginal =
-                if (originalStart contentEquals pageStart) turnedPage else originalStart?.let { turned(it, count) }
+                if (start.original contentEquals start.page) turnedPage else start.original?.let { turned(it, count) }
             PageFiles.replaceTurned(page, turnedPage, turnedOriginal)
+            PageJpegs(turnedPage, turnedOriginal)
         }
     }
 
     private fun turned(jpeg: ByteArray, count: Int) = if (count == 0) jpeg else engine.turn(jpeg, count)
 }
 
+internal class PageJpegs(val page: ByteArray, val original: ByteArray?) {
+    /** Stands for the bytes, which are too large to keep for a comparison. */
+    val fingerprint: List<Int?> get() = listOf(page.contentHashCode(), original?.contentHashCode())
+}
+
 /**
  * Turns in a row of one page. Each starts from the first JPEG, so they lose quality once and four restore it.
- * Use a new one after any other change of the page.
+ * After any other change of the page, the next turn starts from the changed page.
  */
 class Turns {
-    private class Start(val page: File, val pageJpeg: ByteArray, val originalJpeg: ByteArray?)
+    private class Row(val page: File, val start: PageJpegs, val count: Int, val published: List<Int?>)
 
-    private var start: Start? = null
-    private var count = 0
+    private var row: Row? = null
 
-    internal fun next(page: File, publish: (page: ByteArray, original: ByteArray?, count: Int) -> Unit) {
-        val from = start?.takeIf { it.page == page }
-            ?: Start(page, page.readBytes(), PageFiles.originalOf(page)?.readBytes())
-        val next = if (from === start) (count + 1) % FULL_CIRCLE else 1
-        publish(from.pageJpeg, from.originalJpeg, next)
-        start = from
-        count = next
-    }
-
-    internal fun clear() {
-        start = null
+    /** [publish] returns what it wrote. */
+    internal fun next(page: File, publish: (start: PageJpegs, count: Int) -> PageJpegs) {
+        val stored = PageJpegs(page.readBytes(), PageFiles.originalOf(page)?.readBytes())
+        val current = row?.takeIf { it.page == page && it.published == stored.fingerprint }
+        val start = current?.start ?: stored
+        val count = ((current?.count ?: 0) + 1) % FULL_CIRCLE
+        row = Row(page, start, count, publish(start, count).fingerprint)
     }
 
     private companion object {
