@@ -8,7 +8,9 @@ val uploadStore: String? = providers.gradleProperty("FDS_UPLOAD_STORE_FILE").orN
 
 android {
     namespace = "com.juan23.freedocscanner"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     ndkVersion = "27.1.12297006"
     defaultConfig {
         applicationId = "com.juan23.freedocscanner"

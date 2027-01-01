@@ -1,0 +1,60 @@
+package com.juan23.freedocscanner.editor
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w400dp-h800dp-160dpi")
+class ZoomablePageTest {
+    @get:Rule val rule = createComposeRule()
+
+    private var zoom by mutableStateOf(PageZoom())
+
+    private fun show() {
+        rule.setContent { ZoomablePage(zoom, { zoom = it }, Modifier.size(200.dp).testTag("page")) { Box(Modifier.size(200.dp)) } }
+    }
+
+    @Test
+    fun `a dragged page stays where the finger leaves it`() {
+        show()
+        rule.onNodeWithTag("page").performTouchInput { doubleClick() }
+        rule.onNodeWithTag("page").performTouchInput {
+            down(center)
+            moveBy(Offset(40f, 30f))
+            up()
+        }
+        assertEquals(PageZoom(PageZoom.DOUBLE_TAP_SCALE, Offset(40f, 30f)), zoom)
+    }
+
+    @Test
+    fun `a pinched page stays when the fingers lift one after the other`() {
+        show()
+        rule.onNodeWithTag("page").performTouchInput {
+            down(0, center - Offset(20f, 0f))
+            down(1, center + Offset(20f, 0f))
+            updatePointerTo(0, center - Offset(40f, 0f))
+            updatePointerTo(1, center + Offset(40f, 0f))
+            move()
+            up(0)
+            up(1)
+        }
+        assertEquals(PageZoom(2f, Offset.Zero), zoom)
+    }
+}

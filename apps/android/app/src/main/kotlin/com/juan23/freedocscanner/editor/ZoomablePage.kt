@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -42,8 +43,9 @@ internal fun ZoomablePage(
                     do {
                         val event = awaitPointerEvent()
                         val isPinch = event.changes.count { it.pressed } > 1
-                        if (isPinch || current.isZoomed) {
-                            val centroid = event.calculateCentroid(useCurrent = false)
+                        val centroid = event.calculateCentroid(useCurrent = false)
+                        // The event of the last finger that lifts has no centroid.
+                        if (centroid.isSpecified && (isPinch || current.isZoomed)) {
                             currentOnZoomChange(current.pinched(centroid, event.calculatePan(), event.calculateZoom(), size.toSize()))
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }

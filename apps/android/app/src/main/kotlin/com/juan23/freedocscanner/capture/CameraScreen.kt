@@ -214,7 +214,7 @@ private fun ShootingControls(
         )
     }
     val finish: @Composable () -> Unit = {
-        TextButton(onFinish, enabled = canChange && state.pages.isNotEmpty()) { Text(stringResource(R.string.camera_finish)) }
+        TextButton(onFinish, enabled = !state.isBusy && state.pages.isNotEmpty()) { Text(stringResource(R.string.camera_finish)) }
     }
     if (isWide) {
         val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Vertical)

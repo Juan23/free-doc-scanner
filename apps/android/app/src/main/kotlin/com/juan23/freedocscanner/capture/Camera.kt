@@ -3,6 +3,7 @@ package com.juan23.freedocscanner.capture
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.media.MediaActionSound
+import android.util.Size
 import android.view.Display
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.CameraSelector
@@ -46,6 +47,14 @@ interface Camera {
 
 internal const val CACHED_PHOTO_PREFIX = "photo"
 
+/** The [sizes] whose bitmap Android draws: it stops the app at 100 MB. The smallest when all are larger. */
+internal fun drawableSizes(sizes: List<Size>): List<Size> =
+    sizes.filter { it.pixels <= MAX_PIXELS }.ifEmpty { listOf(sizes.minBy { it.pixels }) }
+
+private val Size.pixels: Long get() = width.toLong() * height
+
+private const val MAX_PIXELS = 20_000_000L
+
 /** The back camera through CameraX. Call it on the main thread. */
 class PhoneCamera(context: Context) : Camera, AutoCloseable {
     private val context = context.applicationContext
@@ -56,7 +65,7 @@ class PhoneCamera(context: Context) : Camera, AutoCloseable {
         .setResolutionSelector(
             ResolutionSelector.Builder()
                 .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
-                .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+                .setResolutionFilter { sizes, _ -> drawableSizes(sizes) }
                 .build(),
         )
         .build()

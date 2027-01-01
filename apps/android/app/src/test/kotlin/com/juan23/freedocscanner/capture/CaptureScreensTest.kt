@@ -134,6 +134,15 @@ class CaptureScreensTest {
     }
 
     @Test
+    fun finishSavesAgainAfterAFailedSave() {
+        rule.setContent { Camera(CaptureState<Photo>(pages = pages(1), isSaving = true)) }
+
+        rule.onNodeWithText("Finish").performClick()
+
+        assertEquals(listOf("finish"), events)
+    }
+
+    @Test
     fun theTorchButtonSwitchesTheTorch() {
         rule.setContent { Camera(CaptureState<Photo>()) }
 

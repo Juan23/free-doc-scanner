@@ -54,12 +54,15 @@ fun PageImage(
     }
 }
 
-private object PagePictures {
+internal object PagePictures {
     private data class Key(val file: File, val version: Int, val size: IntSize)
 
     private val cache = object : LruCache<Key, ImageBitmap>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: Key, value: ImageBitmap) = value.width * value.height * 4
     }
+
+    /** Call it when the versions start from zero again. */
+    fun forget() = cache.evictAll()
 
     fun cached(file: File, version: Int, size: IntSize): ImageBitmap? = cache[Key(file, version, size)]
 

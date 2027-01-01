@@ -50,6 +50,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val saved: StateFlow<CaptureEnd.Saved?> = mutableSaved.asStateFlow()
 
     init {
+        // The process can outlive the last model, and the page versions of this one start from zero.
+        PagePictures.forget()
         viewModelScope.launch(worker) { deleteLeftPhotos(application.cacheDir) }
         library.load()
         viewModelScope.launch {
