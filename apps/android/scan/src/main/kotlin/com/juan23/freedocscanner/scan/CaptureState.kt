@@ -37,7 +37,11 @@ sealed interface CaptureActivity {
 
 /** Page numbers are places in the scan, from 1. */
 sealed interface CaptureProblem {
+    /** The camera must close and open again, because it keeps a photo that it never finished before each new one. */
+    val needsNewCamera: Boolean get() = this == CameraNotOpened || this == CameraNotAnswering
+
     data object CameraNotOpened : CaptureProblem
+    data object CameraNotAnswering : CaptureProblem
     data object PhotoNotTaken : CaptureProblem
     data object PageNotOpened : CaptureProblem
     data object PageNotKept : CaptureProblem

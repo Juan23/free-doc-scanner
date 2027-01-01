@@ -115,7 +115,8 @@ class CaptureFlowTest {
         val stuck = CompletableDeferred<File>()
         flow.takePhoto { stuck.await() }
         advanceTimeBy(11_000)
-        assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
+        assertEquals(CaptureProblem.CameraNotAnswering, flow.state.value.problem)
+        assertEquals(true, flow.state.value.problem?.needsNewCamera)
         assertTrue(flow.state.value.canTakePhoto)
 
         flow.takePhoto(camera("second"))

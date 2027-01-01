@@ -1,7 +1,6 @@
 package com.juan23.freedocscanner.scan
 
 import java.io.File
-import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -58,7 +57,7 @@ class CaptureFlow<P : Photo>(
     fun takePhoto(camera: suspend () -> File) {
         if (!state.value.canTakePhoto) return
         act(CaptureActivity.TakingPhoto, CaptureProblem.PhotoNotTaken) {
-            val file = withTimeoutOrNull(CAMERA_ANSWER_LIMIT) { camera() } ?: throw IOException("The camera did not answer")
+            val file = withTimeoutOrNull(CAMERA_ANSWER_LIMIT) { camera() } ?: return@act report(CaptureProblem.CameraNotAnswering)
             try {
                 show(CaptureActivity.FindingCorners)
                 openReview(file, retakenIndex ?: draft.pages.size) { photo -> photo.findPage() }

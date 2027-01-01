@@ -91,8 +91,11 @@ fun CaptureProblemDialog(
     var action: Pair<Int, () -> Unit>? = null
     var refusal: Pair<Int, () -> Unit> = R.string.problem_cancel to onDismiss
     when (problem) {
-        CaptureProblem.CameraNotOpened -> {
-            title = stringResource(R.string.problem_camera_not_opened)
+        CaptureProblem.CameraNotOpened, CaptureProblem.CameraNotAnswering -> {
+            title = stringResource(
+                if (problem == CaptureProblem.CameraNotOpened) R.string.problem_camera_not_opened
+                else R.string.problem_camera_not_answering,
+            )
             action = R.string.problem_retry to onDismiss
             refusal = R.string.camera_close to onClose
         }
