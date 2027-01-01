@@ -83,8 +83,8 @@ public final class ScanStore {
 
   // The limit counts UTF-16 units, so it can fall inside a surrogate pair.
   private static func storableName(_ value: String) -> String {
-    var units = value.trimmingCharacters(in: .whitespacesAndNewlines).utf16.prefix(Scan.maxNameLength)
+    var units = value.trimmedLikeJavaScript.utf16.prefix(Scan.maxNameLength)
     if let last = units.last, UTF16.isLeadSurrogate(last) { units.removeLast() }
-    return String(decoding: units, as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    return String(decoding: units, as: UTF16.self).trimmedLikeJavaScript
   }
 }

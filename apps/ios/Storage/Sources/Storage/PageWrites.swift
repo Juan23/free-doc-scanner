@@ -39,6 +39,29 @@ extension FileOperations {
     try publish(staged, over: page)
   }
 
+  /// Replaces a page and its original together.
+  func replaceTurned(_ page: URL, with jpeg: Data, original originalJPEG: Data) throws {
+    guard let original = page.original else { throw StorageError("not a stored page") }
+    let marker = page.staged(.rotate)
+    do {
+      try writeEncoded(originalJPEG, to: original.staged(.tmp))
+      try writeEncoded(jpeg, to: page.staged(.tmp))
+      // Recovery publishes both files once the marker exists, so it comes after the complete replacements.
+      try write(Data(), marker)
+    } catch {
+      if !fileExists(marker) {
+        for target in [original, page] { try? remove(target.staged(.tmp)) }
+      }
+      throw error
+    }
+    do {
+      try recoverRotation(of: page)
+    } catch {
+      // A half-turned pair cannot be undone, so a passing failure gets one more try.
+      try recoverRotation(of: page)
+    }
+  }
+
   /// Completes a turn whose two replacements were fully written before the marker.
   func recoverRotation(of page: URL) throws {
     let marker = page.staged(.rotate)

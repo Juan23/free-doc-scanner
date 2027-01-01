@@ -57,3 +57,15 @@ private struct DateParts {
     minute = parts.minute ?? 0
   }
 }
+
+extension String {
+  /// Trims what JavaScript's `trim` does, because the Expo app decided with it which stored names are blank.
+  var trimmedLikeJavaScript: String {
+    func isBlank(_ scalar: Unicode.Scalar) -> Bool {
+      scalar == "\u{FEFF}" || (scalar.properties.isWhitespace && scalar != "\u{85}")
+    }
+    let start = unicodeScalars.drop(while: isBlank)
+    guard let last = start.lastIndex(where: { !isBlank($0) }) else { return "" }
+    return String(start[...last])
+  }
+}

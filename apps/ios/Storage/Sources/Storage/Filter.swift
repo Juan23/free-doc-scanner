@@ -16,12 +16,14 @@ public struct Filter: Codable, Equatable, Sendable {
   }
 }
 
-/// The image work that storage needs. Both functions return a complete JPEG.
+/// The image work that storage needs. Each function returns a complete JPEG.
 public protocol PageProcessor: Sendable {
   /// `corners` run clockwise from the top left, in photo pixels.
   func crop(photo: URL, corners: [Point]) async throws -> Data
   /// Called for Clean and Grayscale only. Original is a file copy.
   func render(original: URL, filter: Filter) async throws -> Data
+  /// `clockwiseQuarterTurns` is 1 to 3.
+  func turn(jpeg: Data, clockwiseQuarterTurns: Int) async throws -> Data
 }
 
 public struct Point: Codable, Equatable, Sendable {

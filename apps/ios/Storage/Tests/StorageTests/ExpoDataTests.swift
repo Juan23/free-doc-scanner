@@ -96,6 +96,18 @@ struct ExpoDataTests {
     #expect(page.output.lastPathComponent == page.shot.lastPathComponent.replacing("-shot", with: "-p1"))
   }
 
+  /// JavaScript's trim removes U+FEFF and keeps U+200B and U+0085. Foundation does the opposite.
+  @Test(arguments: [("\u{FEFF}", nil), ("\u{200B}", "\u{200B}"), ("\u{FEFF} A\u{200B} ", "A\u{200B}"), ("\u{2028}\u{3000}\t", nil), ("\u{85}", "\u{85}")] as [(String, String?)])
+  func blankNamesAreTheOnesJavaScriptTrimsToNothing(typed: String, stored: String?) throws {
+    try box.putScan("5", "p1.jpg")
+    try box.put("scans/5/name.json", "\"\(typed)\"")
+    let scan = try #require(store.scan(id: "5"))
+    let date = Scan.defaultName(id: "5")
+    #expect(scan.name == (stored == nil ? date : typed))
+    #expect(try store.rename(scan, to: typed) == stored ?? date)
+    #expect(store.scan(id: "5")?.name == stored ?? date)
+  }
+
   @Test func writesEachPageFailureInTheAppsWords() {
     #expect(failureMessage(.prepare, pages: [2]) == "Could not prepare page 2.")
     #expect(failureMessage(.filter, pages: [1, 3]) == "Could not filter pages 1, 3.")
