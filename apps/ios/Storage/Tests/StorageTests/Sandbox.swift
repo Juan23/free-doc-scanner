@@ -119,4 +119,10 @@ final class FakeProcessor: PageProcessor, @unchecked Sendable {
     if failTurn(turns) { throw InjectedFailure() }
     return Data("turn\(clockwiseQuarterTurns)-".utf8) + jpeg
   }
+
+  func shrink(jpeg: Data, width: Int, height: Int) async throws -> Data { try blankJPEG(width, height) }
+}
+
+final class Recorder<Value>: @unchecked Sendable {
+  var values: [Value] = []
 }
