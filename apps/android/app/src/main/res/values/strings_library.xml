@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools" xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="library_scans">Scans</string>
+    <string name="library_scan">Scan</string>
+    <string name="library_no_scans">Scans stay on this phone.</string>
+    <plurals name="library_pages">
+        <item quantity="one"><xliff:g id="count">%d</xliff:g> page</item>
+        <item quantity="other"><xliff:g id="count">%d</xliff:g> pages</item>
+    </plurals>
+    <string name="library_hidden_pages">Some pages are hidden because a rotation did not finish.</string>
+    <string name="library_retry">Retry</string>
+    <string name="library_cancel">Cancel</string>
+    <string name="library_ok">OK</string>
+
+    <string name="library_unfinished">Unfinished scan</string>
+    <string name="library_unfinished_unreadable">Could not read the unfinished scan</string>
+    <string name="library_unfinished_target_deleted">The scan it adds to was deleted.</string>
+    <string name="library_resume">Resume</string>
+    <string name="library_discard">Discard</string>
+    <string name="library_discard_question">Discard the unfinished scan?</string>
+    <string name="library_discard_keeps_saved_pages">Pages already added to Scans stay there.</string>
+
+    <string name="library_back">Back</string>
+    <string name="library_select">Select</string>
+    <string name="library_more">More</string>
+    <string name="library_rename">Rename</string>
+    <string name="library_manage_pages">Manage pages</string>
+    <string name="library_delete_scan">Delete scan</string>
+    <string name="library_add_pages">Add pages</string>
+    <string name="library_save_jpeg">Save JPEG</string>
+    <string name="library_save_pdf">Save PDF</string>
+    <string name="library_filter">Filter</string>
+    <string name="library_close_selection">Close selection</string>
+    <!-- The same for one and for many. -->
+    <string name="library_selected" tools:ignore="PluralsCandidate"><xliff:g id="count">%d</xliff:g> selected</string>
+    <string name="library_select_all">Select all</string>
+    <string name="library_page">Page <xliff:g id="number">%d</xliff:g></string>
+
+    <string name="library_name">Name</string>
+    <string name="library_save">Save</string>
+
+    <string name="library_delete">Delete</string>
+    <string name="library_delete_scan_question">Delete this scan?</string>
+    <string name="library_delete_page_question">Delete page <xliff:g id="number">%d</xliff:g>?</string>
+    <string name="library_delete_last_page_question">Delete the last page?</string>
+    <string name="library_delete_last_page_detail">This also deletes the scan. Files that you saved stay.</string>
+    <string name="library_delete_keeps_saved_files">Files that you saved stay.</string>
+    <string name="library_delete_page">Delete page <xliff:g id="number">%d</xliff:g></string>
+    <string name="library_move_page">Move page <xliff:g id="number">%d</xliff:g></string>
+    <string name="library_move_up">Move up</string>
+    <string name="library_move_down">Move down</string>
+
+    <string name="library_working">Working</string>
+    <string name="library_filtering">Changing the filter</string>
+    <string name="library_writing_pdf">Making the PDF</string>
+    <string name="library_saving_jpeg">Saving to the gallery</string>
+    <string name="library_page_of">Page <xliff:g id="page">%1$d</xliff:g> of <xliff:g id="total">%2$d</xliff:g></string>
+
+    <plurals name="library_notice_pages_changed">
+        <item quantity="one"><xliff:g id="count">%d</xliff:g> page changed</item>
+        <item quantity="other"><xliff:g id="count">%d</xliff:g> pages changed</item>
+    </plurals>
+    <string name="library_notice_default_filter_saved">Saved for new scans</string>
+    <string name="library_notice_pdf_saved">PDF saved</string>
+    <plurals name="library_notice_jpegs_saved">
+        <item quantity="one"><xliff:g id="count">%d</xliff:g> JPEG saved to the gallery</item>
+        <item quantity="other"><xliff:g id="count">%d</xliff:g> JPEGs saved to the gallery</item>
+    </plurals>
+
+    <string name="library_problem_scans_not_loaded">Could not load the scans</string>
+    <string name="library_problem_scan_not_started">Could not start the scan</string>
+    <string name="library_problem_unfinished_first">Finish the unfinished scan first</string>
+    <string name="library_problem_resume_or_discard">Resume it or discard it. Then try again.</string>
+    <string name="library_problem_discard_first">It cannot be resumed. Discard it. Then try again.</string>
+    <string name="library_problem_not_discarded">Could not discard the unfinished scan</string>
+    <string name="library_problem_not_renamed">Could not rename the scan</string>
+    <string name="library_problem_page_not_moved">Could not move the page</string>
+    <string name="library_problem_page_not_deleted">Could not delete the page</string>
+    <string name="library_problem_scan_not_deleted">Could not delete the scan</string>
+    <string name="library_problem_page_not_rotated">Could not rotate the page</string>
+    <string name="library_problem_filter_not_changed">Could not change the filter</string>
+    <plurals name="library_problem_pages_not_filtered">
+        <item quantity="one">Could not change page <xliff:g id="pages">%s</xliff:g></item>
+        <item quantity="other">Could not change pages <xliff:g id="pages">%s</xliff:g></item>
+    </plurals>
+    <string name="library_problem_default_filter_not_saved">Could not save the filter for new scans</string>
+    <string name="library_problem_pdf_not_saved">Could not save the PDF</string>
+    <plurals name="library_problem_jpegs_not_saved">
+        <item quantity="one">Could not save <xliff:g id="count">%d</xliff:g> JPEG</item>
+        <item quantity="other">Could not save <xliff:g id="count">%d</xliff:g> JPEGs</item>
+    </plurals>
+    <plurals name="library_problem_jpegs_already_saved">
+        <item quantity="one"><xliff:g id="count">%d</xliff:g> page is in the gallery.</item>
+        <item quantity="other"><xliff:g id="count">%d</xliff:g> pages are in the gallery.</item>
+    </plurals>
+</resources>
