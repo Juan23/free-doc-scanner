@@ -26,11 +26,13 @@ final class PageEditorTests {
 
     try await waitUntil { self.app.version(of: editing.scan.pages[0]) == 1 }
     #expect(try pages() == ["gray photo 1", "photo 2", "photo 3"])
-    #expect(editing.filter == nil)
+    #expect(editing.filter == .original)
   }
 
   @Test func beforeShowsThePageUntilItsFirstFilterIsSaved() async throws {
     let editing = try await openEditor(atPage: 1)
+    try await waitUntil { editing.filter == .original }
+    editing.filter = .original
     #expect(editing.original == nil)
     editing.filter = Filter(kind: .gray, strength: 1)
     #expect(editing.original == editing.page)
@@ -46,7 +48,7 @@ final class PageEditorTests {
     await editing.close()
     #expect(app.editing === editing)
     #expect(editing.failure?.message == "Page 2")
-    #expect(editing.filter == nil)
+    #expect(editing.filter == .original)
     #expect(!editing.isBusy)
 
     try repairOriginal(ofPage: 2)

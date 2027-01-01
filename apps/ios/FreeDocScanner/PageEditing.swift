@@ -49,7 +49,7 @@ final class PageEditing: Identifiable {
     Task { for page in scan.pages { await read(page) } }
   }
 
-  /// The filter of the open page. Nil when none was ever recorded.
+  /// The filter of the open page. Nil when it is not read yet or not known.
   var filter: Filter? {
     get { unsaved[page] ?? saved[page] }
     set {
@@ -190,9 +190,11 @@ final class PageEditing: Identifiable {
   }
 
   private func read(_ page: URL) async {
-    saved[page] = await app.store.filter(of: page)
+    let filter = await app.store.filter(of: page)
     let held = await app.store.heldPhoto(for: page)
     originals[page] = held == page ? nil : held
+    // Without a stored photo, no filter ever changed the page.
+    saved[page] = filter ?? (held == page ? .original : nil)
   }
 
   /// An analysis holds a full-size photo, so it waits for the last one and for a save. Both start it when they end.
