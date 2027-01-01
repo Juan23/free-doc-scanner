@@ -15,6 +15,8 @@ android {
     defaultConfig {
         applicationId = "com.juan23.freedocscanner"
         minSdk = 24
+        // The owner approves each move to a newer behaviour of Android.
+        //noinspection OldTargetApi
         targetSdk = 36
         versionCode = 26
         versionName = "2.0.0"

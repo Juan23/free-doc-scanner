@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.juan23.freedocscanner.R
@@ -10,6 +11,7 @@ import com.juan23.freedocscanner.scan.UnfinishedScan
 
 /** The line that the snackbar shows. */
 @Composable
+@ReadOnlyComposable
 fun noticeText(notice: Notice): String = when (notice) {
     is Notice.PagesChanged -> pluralStringResource(R.plurals.library_notice_pages_changed, notice.count, notice.count)
     Notice.DefaultFilterSaved -> stringResource(R.string.library_notice_default_filter_saved)
@@ -18,6 +20,7 @@ fun noticeText(notice: Notice): String = when (notice) {
 }
 
 @Composable
+@ReadOnlyComposable
 internal fun problemTitle(problem: LibraryProblem): String = when (problem) {
     LibraryProblem.ScansNotLoaded -> stringResource(R.string.library_problem_scans_not_loaded)
     LibraryProblem.ScanNotStarted -> stringResource(R.string.library_problem_scan_not_started)
@@ -43,6 +46,7 @@ internal fun problemTitle(problem: LibraryProblem): String = when (problem) {
 
 /** Null when the title says everything. */
 @Composable
+@ReadOnlyComposable
 internal fun problemDetail(problem: LibraryProblem, unfinished: UnfinishedScan?): String? = when (problem) {
     LibraryProblem.UnfinishedScanFirst -> when (unfinished) {
         is UnfinishedScan.Ready -> stringResource(R.string.library_problem_resume_or_discard)

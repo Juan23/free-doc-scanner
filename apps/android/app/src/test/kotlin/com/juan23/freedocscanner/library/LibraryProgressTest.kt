@@ -1,6 +1,5 @@
 package com.juan23.freedocscanner.library
 
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
@@ -44,7 +43,7 @@ class LibraryProgressTest {
             AppTheme {
                 val hostState = remember { SnackbarHostState() }
                 NoticeSnackbar(notice, hostState) { shown++; notice = null }
-                Scaffold(snackbarHost = { SnackbarHost(hostState) }) {}
+                SnackbarHost(hostState)
             }
         }
 

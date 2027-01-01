@@ -10,6 +10,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -81,6 +82,7 @@ private fun pagesOf(activity: LibraryActivity): PageCount? = when (activity) {
 }
 
 @Composable
+@ReadOnlyComposable
 private fun activityTitle(activity: LibraryActivity): String = stringResource(
     when (activity) {
         LibraryActivity.Working -> R.string.library_working

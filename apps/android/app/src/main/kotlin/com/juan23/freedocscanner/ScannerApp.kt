@@ -3,6 +3,7 @@ package com.juan23.freedocscanner
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,7 +75,7 @@ fun ScannerApp(model: AppModel, modifier: Modifier = Modifier) {
 private fun Screens(
     model: AppModel,
     state: LibraryState,
-    places: MutableList<Place>,
+    places: Places,
     exports: Exports,
     modifier: Modifier = Modifier,
 ) {
@@ -82,9 +83,9 @@ private fun Screens(
     val snackbar = remember { SnackbarHostState() }
     NoticeSnackbar(state.notice, snackbar, library::dismissNotice)
     NavDisplay(
-        places,
+        places.open,
         modifier,
-        onBack = { places.close(places.last()) },
+        onBack = { places.close() },
         entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()),
         entryProvider = entryProvider {
             entry<Place.Scans> { place ->
@@ -125,7 +126,7 @@ private fun Screens(
 
 /** Closes the screens of a scan that is gone. Its last state stays while they move away. */
 @Composable
-private fun WithScan(state: LibraryState, place: Place.InScan, places: MutableList<Place>, content: @Composable (Scan) -> Unit) {
+private fun WithScan(state: LibraryState, place: Place.InScan, places: Places, content: @Composable (Scan) -> Unit) {
     val scan = state.scan(place.scanId)
     var last by remember { mutableStateOf(scan) }
     LaunchedEffect(scan, state.isLoading) {
@@ -140,6 +141,7 @@ private fun rememberEditing(model: AppModel): PageEditing =
     viewModel { PageEditing(model.library, model.worker, model.previews) }
 
 @Composable
+@ReadOnlyComposable
 private fun thumbnailPixels(): IntSize = with(LocalDensity.current) {
     IntSize(THUMBNAIL_SIZE.width.roundToPx(), THUMBNAIL_SIZE.height.roundToPx())
 }
@@ -150,7 +152,7 @@ private fun Detail(
     state: LibraryState,
     scan: Scan,
     place: Place.Detail,
-    places: MutableList<Place>,
+    places: Places,
     exports: Exports,
     snackbar: SnackbarHostState,
 ) {

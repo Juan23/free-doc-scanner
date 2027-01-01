@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.engine
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
 import com.juan23.freedocscanner.scan.Point
@@ -13,7 +14,7 @@ internal class Pixels(address: Long) : AutoCloseable {
     val height = NativeEngine.height(address)
 
     fun toBitmap(): Bitmap =
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+        createBitmap(width, height).also { bitmap ->
             bitmap.setHasAlpha(false)
             handle.use { bitmap.copyPixelsFromBuffer(NativeEngine.bytes(it)) }
         }

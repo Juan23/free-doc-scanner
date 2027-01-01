@@ -18,6 +18,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +158,7 @@ internal fun StrengthSlider(
 }
 
 @Composable
+@ReadOnlyComposable
 private fun strengthName(strength: Double): String {
     val names = listOf(R.string.strength_light, R.string.strength_normal, R.string.strength_strong)
     val below = stringResource(names[floor(strength).toInt()])

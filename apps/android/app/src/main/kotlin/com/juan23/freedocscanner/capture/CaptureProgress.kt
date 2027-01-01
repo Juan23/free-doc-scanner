@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,7 @@ fun CaptureProgress(activity: CaptureActivity?, modifier: Modifier = Modifier) {
 }
 
 @Composable
+@ReadOnlyComposable
 private fun progressText(activity: CaptureActivity): String = when (activity) {
     CaptureActivity.TakingPhoto -> stringResource(R.string.capture_taking_photo)
     CaptureActivity.FindingCorners -> stringResource(R.string.capture_finding_corners)
@@ -156,6 +158,7 @@ fun CaptureProblemDialog(
 }
 
 @Composable
+@ReadOnlyComposable
 private fun pagesText(plural: Int, pages: List<Int>, separator: String): String =
     pluralStringResource(plural, pages.size, pages.size, pages.joinToString(separator))
 

@@ -1,6 +1,8 @@
 package com.juan23.freedocscanner
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSerializable
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -30,26 +32,36 @@ sealed interface Place : NavKey {
     data class Editor(override val scanId: String, val firstPage: Int, val isNewScan: Boolean) : InScan
 }
 
+/** The open screens. The top one is last. */
+@Stable
+class Places(private val stack: NavBackStack<Place>) {
+    val open: List<Place> get() = stack
+
+    /** Does nothing when [from] is not the top screen any more, as after a double tap. */
+    fun open(from: Place, to: Place) {
+        if (stack.last() == from) stack.add(to)
+    }
+
+    fun close(place: Place = stack.last()) {
+        if (stack.size > 1 && stack.last() == place) stack.removeAt(stack.lastIndex)
+    }
+
+    fun closeScan(id: String) {
+        stack.removeAll { it is Place.InScan && it.scanId == id }
+    }
+
+    /** A new scan of one page opens in the page editor, above its detail screen. */
+    fun showSaved(saved: CaptureEnd.Saved) {
+        stack.retainAll { it == Place.Scans }
+        stack.add(Place.Detail(saved.scan.id))
+        if (!saved.addedToScan && saved.scan.pages.size == 1) {
+            stack.add(Place.Editor(saved.scan.id, firstPage = 0, isNewScan = true))
+        }
+    }
+}
+
 @Composable
-fun rememberPlaces(): NavBackStack<Place> =
-    rememberSerializable(serializer = NavBackStackSerializer(Place.serializer())) { NavBackStack(Place.Scans) }
-
-/** Does nothing when [from] is not the top screen any more, as after a double tap. */
-fun MutableList<Place>.open(from: Place, to: Place) {
-    if (last() == from) add(to)
-}
-
-fun MutableList<Place>.close(place: Place) {
-    if (size > 1 && last() == place) removeAt(lastIndex)
-}
-
-fun MutableList<Place>.closeScan(id: String) {
-    removeAll { it is Place.InScan && it.scanId == id }
-}
-
-/** A new scan of one page opens in the page editor, above its detail screen. */
-fun MutableList<Place>.showSaved(saved: CaptureEnd.Saved) {
-    retainAll { it == Place.Scans }
-    add(Place.Detail(saved.scan.id))
-    if (!saved.addedToScan && saved.scan.pages.size == 1) add(Place.Editor(saved.scan.id, firstPage = 0, isNewScan = true))
+fun rememberPlaces(): Places {
+    val stack = rememberSerializable(serializer = NavBackStackSerializer(Place.serializer())) { NavBackStack(Place.Scans) }
+    return remember(stack) { Places(stack) }
 }
