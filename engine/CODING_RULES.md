@@ -4,6 +4,8 @@ These rules cover the C++ in `engine/` only. They take the useful parts of NASA'
 
 `check.sh` gives the same answer on every machine: it pins the versions of clang-tidy and clang-format, and the fuzz run has a fixed seed and a fixed number of inputs.
 
+The coverage and fuzz checks need LLVM's own Clang. Apple's Clang has no fuzzer, and it counts branches differently. On a Mac without Homebrew's llvm, `check.sh` prints SKIP for those two, and they must pass on a Linux machine for the same commit. Each crash that the fuzz run finds becomes a normal test, which every machine runs.
+
 ## Checked by a tool
 
 | Rule | Enforced by |

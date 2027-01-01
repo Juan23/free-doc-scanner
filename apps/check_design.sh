@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# The design rules of DESIGN_RULES.md that a search can check. Runs on macOS and Linux.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+failed=0
+
+# ban <message> <pattern> <path that may break the rule, or -> <grep options and folder>...
+ban() {
+  local message=$1 pattern=$2 exempt=$3
+  shift 3
+  local found
+  found=$(grep -rnE --exclude-dir=build --exclude-dir=.build --exclude-dir=DerivedData "$pattern" "$@" |
+    grep -vE 'design-ok: .+' || true)
+  if [[ $exempt != - ]]; then found=$(grep -vE "^[^:]*$exempt" <<<"$found" || true); fi
+  if [[ -n $found ]]; then
+    printf '%s\n%s\n\n' "$message" "$found"
+    failed=1
+  fi
+}
+
+# need <message> <pattern> <grep options and folder>...
+need() {
+  local message=$1 pattern=$2
+  shift 2
+  if ! grep -rqE "$pattern" "$@"; then
+    printf '%s\n\n' "$message"
+    failed=1
+  fi
+}
+
+check_android() {
+  local kotlin=(--include='*.kt' android) manifest=(--include=AndroidManifest.xml android) gradle=(--include='*.kts' android)
+  local theme='/theme/'
+  ban "Take colours from MaterialTheme.colorScheme." \
+    '\bColor\((0x|red|[0-9])|\bColor\.(Black|White|Red|Green|Blue|Gray|LightGray|DarkGray|Yellow|Cyan|Magenta)\b' "$theme" "${kotlin[@]}"
+  ban "Take text sizes from MaterialTheme.typography." 'fontSize *=|[0-9]\.sp\b' "$theme" "${kotlin[@]}"
+  ban "Use Material 3, not Material 2." 'import androidx\.compose\.material\.[A-Z*]' - "${kotlin[@]}"
+  ban "Material 3 replaced this part: use a connected button group or a toolbar." \
+    '\b(SegmentedButton|SingleChoiceSegmentedButtonRow|MultiChoiceSegmentedButtonRow|BottomAppBar)\b' - "${kotlin[@]}"
+  ban "Use a snackbar." 'android\.widget\.Toast' - "${kotlin[@]}"
+  ban "Put the text in strings.xml." '(\bText\(|text *= *|contentDescription *= *)"[^"$]*[A-Za-z]' - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
+  ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
+  ban "Scans stay on the phone." 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)"( */>| *>|$)' - "${manifest[@]}"
+  ban "We have our own camera, which starts in manual." 'mlkit.*document-?scanner' - --include='*.kt' --include='*.kts' --include='*.toml' android
+  need "Set warningsAsErrors = true in the lint block." '^ *warningsAsErrors *= *true' "${gradle[@]}"
+  need "Set abortOnError = true in the lint block." '^ *abortOnError *= *true' "${gradle[@]}"
+  need "Set allWarningsAsErrors = true for Kotlin." '^ *allWarningsAsErrors(\.set\(true\)| *= *true)' "${gradle[@]}"
+}
+
+check_ios() {
+  local swift=(--include='*.swift' ios)
+  local theme='/Theme\.swift:'
+  ban "Take colours from the system." \
+    '\b(Color|UIColor)\((red|white|hue|displayP3|\.sRGB|\.displayP3)|#colorLiteral' "$theme" "${swift[@]}"
+  ban "Take text sizes from the system text styles." '\.system\(size:|UIFont\(.*size:|systemFont\(ofSize:' "$theme" "${swift[@]}"
+  ban "SwiftUI replaced this part: use NavigationStack, confirmationDialog or alert." \
+    '\b(NavigationView|ActionSheet|Alert)\b *[({]|\.actionSheet\(' - "${swift[@]}"
+  ban "The screen must turn and resize." 'UIScreen\.main' - "${swift[@]}"
+  ban "Scans stay on the phone." '\bURLSession\b|^ *import Network\b' - "${swift[@]}"
+  ban "We have our own camera, which starts in manual." 'VNDocumentCameraViewController' - "${swift[@]}"
+  need "Set SWIFT_TREAT_WARNINGS_AS_ERRORS to YES." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?YES' \
+    --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
+}
+
+for platform in android ios; do
+  if [[ -d $platform ]]; then
+    "check_$platform"
+  else
+    echo "skip  $platform: no apps/$platform folder"
+  fi
+done
+
+if [[ $failed -eq 0 ]]; then echo "pass  design"; fi
+exit "$failed"

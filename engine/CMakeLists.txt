@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.22)
 project(fds_engine LANGUAGES CXX)
+# Dates unpacked files today. CMake 3.24 warns when this is not set, and 3.22 does not know it.
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
 
 option(FDS_DEVELOP "Build the tests and the command-line tool" ${PROJECT_IS_TOP_LEVEL})
 set(FDS_SANITIZE "" CACHE STRING "Sanitizers that stop a run on the first error, such as address,undefined or thread")
@@ -53,7 +57,6 @@ if(FDS_DEVELOP)
   FetchContent_Declare(doctest
     URL https://github.com/doctest/doctest/archive/refs/tags/v2.4.12.tar.gz
     URL_HASH SHA256=73381c7aa4dee704bd935609668cf41880ea7f19fa0504a200e13b74999c2d70
-    DOWNLOAD_EXTRACT_TIMESTAMP ON
     SOURCE_SUBDIR none)
   FetchContent_MakeAvailable(doctest)
 

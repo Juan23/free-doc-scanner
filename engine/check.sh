@@ -8,12 +8,21 @@ readonly MIN_BRANCH_COVERAGE=90
 readonly FUZZ_INPUTS=5000
 readonly BANNED='\b(hypotf?|powf?|expf?|exp2|log|log2|log10|logf|sinf?|cosf?|tanf?|a(sin|cos|tan)2?|cbrt|lerp|rand|random_device|mt19937|unordered_(map|set)|system_clock|steady_clock)\b *[({<]'
 
-# Apple's Clang has no libFuzzer, so the fuzz run uses Homebrew's.
+readonly SKIPPED=77
+
 llvm_bin() {
   if [[ -x /opt/homebrew/opt/llvm/bin/clang++ ]]; then echo /opt/homebrew/opt/llvm/bin/; fi
 }
 LLVM="$(llvm_bin)"
 readonly LLVM
+
+# Apple's Clang has no libFuzzer, and it counts branches differently from LLVM's.
+needs_llvm_clang() {
+  if "${LLVM}clang++" --version | grep -q '^Apple'; then
+    echo "needs LLVM's Clang: run it on Linux, or install Homebrew's llvm"
+    return "$SKIPPED"
+  fi
+}
 
 build() {
   local name=$1
@@ -69,6 +78,7 @@ check_threads() {
 }
 
 check_coverage() {
+  needs_llvm_clang
   build coverage -DFDS_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug
   LLVM_PROFILE_FILE=build/coverage/tests.profraw build/coverage/fds_tests >/dev/null
   "${LLVM}llvm-profdata" merge -o build/coverage/tests.profdata build/coverage/tests.profraw
@@ -79,6 +89,7 @@ check_coverage() {
 }
 
 check_fuzz() {
+  needs_llvm_clang
   build fuzz -DFDS_FUZZ=ON -DFDS_SANITIZE=address,undefined -DFDS_DEVELOP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
   mkdir -p build/fuzz/crashes
   build/fuzz/fds_fuzz -seed=1 -runs="$FUZZ_INPUTS" -max_len=4096 -timeout=10 -artifact_prefix=build/fuzz/crashes/ \
@@ -97,8 +108,12 @@ main() {
   done
   local failed=0
   for i in "${!names[@]}"; do
-    if wait "${jobs[$i]}"; then
+    local result=0
+    wait "${jobs[$i]}" || result=$?
+    if [[ $result -eq 0 ]]; then
       echo "pass  ${names[$i]}"
+    elif [[ $result -eq $SKIPPED ]]; then
+      echo "SKIP  ${names[$i]}: $(cat "build/check-${names[$i]}.txt")"
     else
       failed=1
       echo "FAIL  ${names[$i]}"
