@@ -3,31 +3,49 @@
 The native rewrite continues in the cloud, on the fx505 (Android) and on the m1air (iOS). These steps need the MacBook Pro. Do them in this order. Delete each line when it is done, and delete this file when it is empty.
 
 1. **Engine quality limits.** The test photos are only in `~/Datasets/free-doc-scanner/` there. Run the engine against every limit in `AGENTS.md`, section "Test photos and acceptance gates": the training corner check, SmartDoc corners, SmartDoc perspective and DocUNet orientation. Also run `PHOTOS=<folder> ENGINE=$PWD/engine/build/release/fds_cli npx jest engine/parity`, which compares the engine with the current app on real photos. Never open or display `payroll-register.jpg`.
-2. **Merge review, tests and merge** of the engine pull request. The engine has no screen, so it needs no Astra check.
-3. **Astra checks** of each pull request that changes what a user sees or hears. Each pull request lists its screens, movements and sounds.
-4. **Merge review, tests and merge** of the Android and iOS pull requests.
-5. **Update test.** Install each new app over the current app and check that every saved scan and unfinished draft opens.
-6. **Releases**, Android first. Then delete the Expo app, after both new apps are live in the stores.
+2. **Astra checks** of each pull request that changes what a user sees or hears. Each pull request lists its screens, movements and sounds.
+3. **Merge review, tests and merge** of the Android and iOS pull requests.
+4. **Update test.** Install each new app over the current app and check that every saved scan and unfinished draft opens.
+5. **Releases**, Android first. Then delete the Expo app, after both new apps are live in the stores.
 
 ## iOS handoff
 
 The iOS work is on `claude/project-thread-5i1o8o`. It continues `975bfee`, the last push from the MacBook Pro.
 
-**Done**
+**Done and pushed**
 
-- The Xcode project, with the engine inside. The Swift wrapper passes its simulator tests.
+- The Xcode project, with the engine inside, and its Swift wrapper.
 - Saved scans, drafts, filters and rotation in `apps/ios/Storage`.
+- The image work between storage and the engine: crop, filter, turn and small copies.
+- The Scans, Scan detail, Select pages and Manage Pages screens, with Rename and Delete, and the text catalog.
+- Save PDF with the system file exporter, Save JPEG to Photos, and the sheet that filters several pages.
+- The camera and corner review screens, with the page chooser, Finish, Resume and Discard.
 - The camera in `PhoneCamera.swift`, behind the `Camera` protocol. The simulator uses `SavedPhotosCamera.swift`. The phone camera is only compiled, never run.
 
-**Left**
+**In work on the m1air**
 
-- The image work between storage and the engine (in progress).
-- All screens, the theme file, the text catalog, and the PDF and Photos export.
+- The page editor. A tap on a page does nothing before then.
 
-**Compare with the MacBook Pro.** These parts were written again on the m1air, because they were not in `975bfee`. If the MacBook Pro has its own copy, compare the two and keep the better one.
+**Astra checks that can start now.** Each in light, dark and the largest text size.
 
-- The camera protocol and its two versions.
-- Page rotation in `apps/ios/Storage`, and the trim rule for scan names.
+- Save PDF: the file name, Save, Cancel and a swipe down. Then "PDF saved" shows above the toolbar.
+- Save JPEG: the first permission question, "Saved to Photos", and a refusal with Open Settings.
+- Select pages, then Filter: one page, several pages with the same filter and with different filters, the slider while it moves, Done, Cancel, a swipe down, Use for New Scans.
+- Corner review on a small iPhone with the largest text: Finish stays on the bottom bar.
+- Manage Pages on a small iPhone with the largest text: each label stays whole.
+
+Checked at `aa97ad0` and `d07accc`: Scans, Scan detail, Select pages, Manage Pages, the camera, corner review, Resume and Discard. Still open there: iPad.
+
+**Not tested yet**
+
+- The filter sheet on an iPad, where it can cover the live page.
+- An error inside the system file exporter: iOS does not report it to the app.
+- Peak memory and smooth scrolling.
+- iPad, and iOS versions before 27.
+
+**Early camera draft.** `7e14d3d` on `claude/project-thread-o8md2i` holds an early camera draft and a handoff note. The code here replaces both. Do not merge them.
+
+**Review closely.** Nobody has compared `apps/ios/Storage` line by line with `scans.ts`, `draft.ts` and `clean.ts`.
 
 **Only an iPhone can prove**
 

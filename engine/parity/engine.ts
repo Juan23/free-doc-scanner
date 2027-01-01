@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -10,10 +10,6 @@ export const ENGINE = process.env.ENGINE;
 
 type Pixels = { width: number; height: number; rgba: Uint8Array };
 
-const folder = mkdtempSync(join(tmpdir(), 'engine-parity-'));
-const photoFile = join(folder, 'photo.raw');
-const outputFile = join(folder, 'output.raw');
-
 export function pixelsOf(image: SkImage): Pixels {
   const width = image.width();
   const height = image.height();
@@ -22,41 +18,52 @@ export function pixelsOf(image: SkImage): Pixels {
   return { width, height, rgba };
 }
 
-const run = (command: string, image: SkImage, ...args: (string | number)[]) => {
-  const { width, height, rgba } = pixelsOf(image);
-  const size = Buffer.alloc(8);
-  size.writeInt32LE(width, 0);
-  size.writeInt32LE(height, 4);
-  writeFileSync(photoFile, Buffer.concat([size, rgba]));
-  const text = execFileSync(ENGINE!, [command, photoFile, ...args.map(String)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  return text.trim().split(/\s+/).filter(Boolean).map(Number);
-};
+const numbersIn = (text: string) => text.trim().split(/\s+/).filter(Boolean).map(Number);
 
-function output(): Pixels {
-  const file = readFileSync(outputFile);
-  return { width: file.readInt32LE(0), height: file.readInt32LE(4), rgba: new Uint8Array(file.subarray(8)) };
+/** The photos are private, so their raw pixels leave the disk again with every call. */
+function inPrivateFolder<T>(image: SkImage, work: (photoFile: string, outputFile: string) => T): T {
+  const folder = mkdtempSync(join(tmpdir(), 'engine-parity-'));
+  try {
+    const { width, height, rgba } = pixelsOf(image);
+    const size = Buffer.alloc(8);
+    size.writeInt32LE(width, 0);
+    size.writeInt32LE(height, 4);
+    const photoFile = join(folder, 'photo.raw');
+    writeFileSync(photoFile, Buffer.concat([size, rgba]));
+    return work(photoFile, join(folder, 'output.raw'));
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
 }
+
+const call = (command: string, ...args: (string | number)[]) =>
+  numbersIn(execFileSync(ENGINE!, [command, ...args.map(String)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+
+const read = (command: string, image: SkImage) => inPrivateFolder(image, (photoFile) => call(command, photoFile));
+
+const draw = (command: string, image: SkImage, ...args: (string | number)[]) =>
+  inPrivateFolder(image, (photoFile, outputFile) => {
+    const numbers = call(command, photoFile, outputFile, ...args);
+    const file = readFileSync(outputFile);
+    const page: Pixels = { width: file.readInt32LE(0), height: file.readInt32LE(4), rgba: new Uint8Array(file.subarray(8)) };
+    return { numbers, page };
+  });
 
 /** x, y of each corner, clockwise from the top left. */
-export const engineFind = (image: SkImage) => run('find', image);
+export const engineFind = (image: SkImage) => read('find', image);
 
-export const engineUpright = (image: SkImage) => run('upright', image)[0];
+export const engineUpright = (image: SkImage) => read('upright', image)[0];
 
 export function engineCrop(image: SkImage, corners: { x: number; y: number }[]) {
-  const [turns] = run('crop', image, outputFile, ...corners.flatMap(({ x, y }) => [x, y]));
-  return { turns, page: output() };
+  const { numbers, page } = draw('crop', image, ...corners.flatMap(({ x, y }) => [x, y]));
+  return { turns: numbers[0], page };
 }
 
-export function engineClean(image: SkImage, strength: number, tone: 'colour' | 'gray') {
-  run('clean', image, outputFile, strength, tone);
-  return output();
-}
+export const engineClean = (image: SkImage, strength: number, tone: 'colour' | 'gray') => draw('clean', image, strength, tone).page;
 
 /** `mode` picks fewer mipmap levels than the two that the app's small copies blend. */
-export function engineShrink(image: SkImage, width: number, height: number, ...mode: ('none' | 'nearest')[]) {
-  run('shrink', image, outputFile, width, height, ...mode);
-  return output();
-}
+export const engineShrink = (image: SkImage, width: number, height: number, ...mode: ('none' | 'nearest')[]) =>
+  draw('shrink', image, width, height, ...mode).page;
 
 /** How far apart two images of one size are, in grey levels of 255. */
 export function difference(a: Pixels, b: Pixels) {

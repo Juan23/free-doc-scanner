@@ -74,10 +74,9 @@ const PAGES: [string, (turns: number) => Uint8Array][] = [
 });
 
 (ENGINE && PHOTOS ? describe : describe.skip)('the engine on the photos of PHOTOS', () => {
-  it('turns no page wrongly that the app leaves or turns upright', () => {
+  it('turns each page as the app does', () => {
     const files = (readdirSync(PHOTOS!) as string[]).filter(name => /\.(jpe?g|png)$/i.test(name)).sort();
     const disagreements: string[] = [];
-    const wrong: string[] = [];
     const upright = { engine: 0, app: 0 };
     for (const name of files) {
       const photo = decode(readFileSync(`${PHOTOS}/${name}`));
@@ -89,19 +88,16 @@ const PAGES: [string, (turns: number) => Uint8Array][] = [
         if (turns && engine === undo) upright.engine++;
         if (turns && app === undo) upright.app++;
         if (engine === app) continue;
-        const line = `${name} turned ${turns * 90}: engine ${engine}, app ${app}`;
-        disagreements.push(line);
-        if (engine !== 0 && engine !== undo) wrong.push(line);
+        disagreements.push(`${name} turned ${turns * 90}: engine ${engine}, app ${app}`);
       }
       photo.dispose();
     }
     console.log([
-      ...disagreements,
       `${files.length} photos, ${files.length * TURNS.length} readings, ${disagreements.length} disagreements`,
       `turned copies stood upright: engine ${upright.engine}, app ${upright.app} of ${files.length * 3}`,
     ].join('\n'));
 
     expect(files.length).toBeGreaterThan(0);
-    expect(wrong).toEqual([]);
+    expect(disagreements).toEqual([]);
   }, 1_800_000);
 });

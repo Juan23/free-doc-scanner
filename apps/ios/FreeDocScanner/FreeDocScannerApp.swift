@@ -34,7 +34,8 @@ private struct RootScreen: View {
           }
         }
     }
-    .modifier(AppDialogs(isFront: app.filtering == nil))
+    .fullScreenCover(item: $app.capture) { CameraScreen(capture: $0) }
+    .modifier(AppDialogs(isFront: app.filtering == nil && app.capture == nil))
   }
 }
 

@@ -57,11 +57,10 @@ struct ScanDetailScreen: View {
   }
 
   private var addPagesTile: some View {
-    Button { app.openCamera(addingTo: scan) } label: {
+    CameraButton(scan: scan) {
       Label("Add Pages", systemImage: "plus")
         .labelStyle(AddPagesLabelStyle())
     }
-    .disabled(true)
   }
 
   @ToolbarContentBuilder private var pageBar: some ToolbarContent {

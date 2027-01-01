@@ -19,14 +19,64 @@ ban() {
   fi
 }
 
-# need <message> <pattern> <grep options and folder>...
-need() {
-  local message=$1 pattern=$2
-  shift 2
-  if ! grep -rqE "$pattern" "$@"; then
-    printf '%s\n\n' "$message"
+ban_fixed_text() {
+  local found
+  found=$(python3 find_fixed_text.py android)
+  if [[ -n $found ]]; then
+    printf 'Put the text in strings.xml.\n%s\n\n' "$found"
     failed=1
   fi
+}
+
+# A library's manifest can add a permission, and only a removal in ours takes it out of the app.
+check_network_permission() {
+  local permission=$1 tags
+  tags=$(find android -name AndroidManifest.xml -not -path '*/build/*' -exec cat {} + | tr '\n' ' ' |
+    grep -oE "<uses-permission[^>]*android\.permission\.$permission\"[^>]*>" || true)
+  if [[ -z $tags ]] || grep -qv 'tools:node="remove"' <<<"$tags"; then
+    printf 'Scans stay on the phone: remove %s with tools:node="remove" in the manifest.\n\n' "$permission"
+    failed=1
+  fi
+}
+
+# The root file configures no module. Every module file needs the three settings.
+check_gradle_warnings() {
+  local file setting files
+  files=$(find android -mindepth 2 -name build.gradle.kts -not -path '*/build/*')
+  while IFS= read -r file; do
+    for setting in warningsAsErrors abortOnError allWarningsAsErrors; do
+      if ! grep -qsE "^ *$setting(\.set\(true\)| *= *true)" "$file"; then
+        printf 'Every warning is an error: set %s = true in %s.\n\n' "$setting" "$file"
+        failed=1
+      fi
+    done
+  done <<<"${files:-android/app/build.gradle.kts}"
+}
+
+# The setting on the project covers every target. A setting on one target leaves the others out.
+check_xcode_warnings() {
+  local file files missing
+  files=$(find ios -name project.pbxproj -not -path '*/build/*')
+  while IFS= read -r file; do
+    missing=$(awk '
+      / = \{$/ { object = $1 }
+      /isa = PBXProject;/ { project = 1 }
+      project && /buildConfigurationList = / { list = $3; project = 0 }
+      /isa = XCBuildConfiguration;/ { configuration = object }
+      /SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;/ { strict[configuration] = 1 }
+      /isa = XCConfigurationList;/ { ours = object == list }
+      /^[ \t]*\);$/ { ours = 0 }
+      ours && /^[ \t]*[0-9A-Fa-f]+ \/\* .* \*\/,$/ { names[$1] = $3 }
+      END {
+        for (id in names) { count++; if (!(id in strict)) print names[id] }
+        if (!count) print "every configuration"
+      }' "$file" 2>/dev/null || echo "every configuration")
+    if [[ -n $missing ]]; then
+      printf 'Every warning is an error: set SWIFT_TREAT_WARNINGS_AS_ERRORS = YES on the project, not on a target, for: %s. (%s)\n\n' \
+        "$(paste -s -d ' ' - <<<"$missing")" "$file"
+      failed=1
+    fi
+  done <<<"${files:-ios/project.pbxproj}"
 }
 
 check_android() {
@@ -39,13 +89,13 @@ check_android() {
   ban "Material 3 replaced this part: use a connected button group or a toolbar." \
     '\b(SegmentedButton|SingleChoiceSegmentedButtonRow|MultiChoiceSegmentedButtonRow|BottomAppBar)\b' - "${kotlin[@]}"
   ban "Use a snackbar." 'android\.widget\.Toast' - "${kotlin[@]}"
-  ban "Put the text in strings.xml." '(\bText\(|text *= *|contentDescription *= *)"[^"$]*[A-Za-z]' - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
+  ban_fixed_text
   ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
-  ban "Scans stay on the phone." 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)"' '.*tools:node="remove"' "${manifest[@]}"
+  check_network_permission INTERNET
+  check_network_permission ACCESS_NETWORK_STATE
   ban "We have our own camera, which starts in manual." 'mlkit.*document-?scanner' - --include='*.kt' --include='*.kts' --include='*.toml' android
-  need "Set warningsAsErrors = true in the lint block." '^ *warningsAsErrors *= *true' "${gradle[@]}"
-  need "Set abortOnError = true in the lint block." '^ *abortOnError *= *true' "${gradle[@]}"
-  need "Set allWarningsAsErrors = true for Kotlin." '^ *allWarningsAsErrors(\.set\(true\)| *= *true)' "${gradle[@]}"
+  ban "Every warning is an error." '(warningsAsErrors|abortOnError|allWarningsAsErrors)(\.set\(| *= *)false' - "${gradle[@]}"
+  check_gradle_warnings
 }
 
 check_ios() {
@@ -59,8 +109,13 @@ check_ios() {
   ban "The screen must turn and resize." 'UIScreen\.main' - "${swift[@]}"
   ban "Scans stay on the phone." '\bURLSession\b|^ *import Network\b' - "${swift[@]}"
   ban "We have our own camera, which starts in manual." 'VNDocumentCameraViewController' - "${swift[@]}"
-  need "Set SWIFT_TREAT_WARNINGS_AS_ERRORS to YES." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?YES' \
-    --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
+  if [[ -z $(find ios -name '*.xcstrings' -not -path '*/build/*' -not -path '*/DerivedData/*') ]]; then
+    printf 'Put the text in a string catalog (.xcstrings).\n\n'
+    failed=1
+  fi
+  ban "Every warning is an error." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?NO' - \
+    --include='*.pbxproj' --include='*.xcconfig' ios
+  check_xcode_warnings
 }
 
 for platform in android ios; do

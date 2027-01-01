@@ -34,6 +34,8 @@ final class AppState {
   var pdf: PDFFile?
   /// The filter sheet is open while this is set.
   var filtering: PageFiltering?
+  /// The open camera screen.
+  var capture: Capture?
   private(set) var unfinishedScan: UnfinishedScan?
   private(set) var isBusy = false
   private(set) var progress: PageProgress?
@@ -45,10 +47,15 @@ final class AppState {
   private var versions: [URL: Int] = [:]
   let store: ScanStore
   let exporter: Exporter
+  let newCamera: @MainActor () -> any Camera
 
-  init(store: ScanStore, exporter: Exporter = Exporter(processor: EnginePageProcessor())) {
+  init(
+    store: ScanStore, exporter: Exporter = Exporter(processor: EnginePageProcessor()),
+    newCamera: @escaping @MainActor () -> any Camera = makeCamera
+  ) {
     self.store = store
     self.exporter = exporter
+    self.newCamera = newCamera
   }
 
   func load() async {
@@ -189,7 +196,7 @@ final class AppState {
     }
   }
 
-  private func update(_ id: Scan.ID, to scan: Scan?) {
+  func update(_ id: Scan.ID, to scan: Scan?) {
     scans.removeAll { $0.id == id }
     guard let scan else { return }
     let created = Int(id) ?? 0

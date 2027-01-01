@@ -16,16 +16,16 @@ clang-tidy reads `src`, `include` and `tools`. The tests get the compiler's warn
 | A function has at most 60 lines | clang-tidy `readability-function-size` |
 | No endless loops | clang-tidy `bugprone-infinite-loop`; the fuzz run stops on a hang |
 | Few macros | clang-tidy `macro-usage` |
-| No `new`, `delete` or `malloc`; `std::vector` and `std::unique_ptr` own memory | clang-tidy `owning-memory`, `no-malloc` |
+| No `new`, `delete` or `malloc`; `std::vector` and `std::unique_ptr` own memory | clang-tidy `owning-memory`, `no-malloc`, `modernize-make-unique` |
 | No pointer arithmetic; `std::span` carries the length | clang-tidy `pro-bounds-pointer-arithmetic` |
 | Every variable starts with a value and is `const` unless it changes | clang-tidy `init-variables`, `pro-type-member-init`, `misc-const-correctness` |
 | No C-style casts; `reinterpret_cast` only with a written reason | clang-tidy `pro-type-*-cast`, `-Wold-style-cast` |
-| No changeable global state | clang-tidy `avoid-non-const-global-variables` |
+| No changeable global state | clang-tidy `avoid-non-const-global-variables`; `check.sh` bans `static` and `thread_local` in `src` |
 | No value loses size or sign without a cast | `-Wconversion`, `-Wsign-conversion`, clang-tidy `narrowing-conversions` |
 | A `switch` on an enum names every case | `-Wswitch-enum` |
-| No name hides another | `-Wshadow` |
+| No name hides another | `-Wshadow-all` |
 | Every warning is an error, also in `tools` and `tests` | `-Wall -Wextra -Wpedantic -Werror` |
-| No result is ignored | `[[nodiscard]]` on functions and on `Result`, `warn_unused_result` on the C interface, with `-Werror` |
+| No result is ignored | clang-tidy `bugprone-unused-return-value` for every function of the engine; `warn_unused_result` on the C interface, with `-Werror` |
 | The whole `bugprone`, `cert`, `clang-analyzer`, `concurrency` and `performance` groups pass | clang-tidy; `.clang-tidy` gives the reason for each check that is off |
 | A suppressed check names itself and gives a reason | `check.sh` searches for a `NOLINT` without both |
 | One format | clang-format |

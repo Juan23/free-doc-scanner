@@ -136,7 +136,7 @@ fds_status fds_clean_prepare(const fds_image* page, fds_clean** prepared) {
 fds_status fds_clean_draw(const fds_clean* prepared, const fds_image* source, double strength, fds_tone tone,
                           fds_bitmap** cleaned) {
   if (const fds_status status = checkImage(source); status != FDS_OK) return status;
-  if (prepared == nullptr || cleaned == nullptr || !std::isfinite(strength)) return FDS_INVALID_ARGUMENT;
+  if (prepared == nullptr || cleaned == nullptr || std::isnan(strength)) return FDS_INVALID_ARGUMENT;
   if (tone != FDS_COLOUR && tone != FDS_GRAYSCALE) return FDS_INVALID_ARGUMENT;
   return guarded([&] {
     const fds::Tone wanted = tone == FDS_GRAYSCALE ? fds::Tone::kGrayscale : fds::Tone::kColour;
