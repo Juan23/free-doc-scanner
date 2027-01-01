@@ -20,7 +20,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.IntSize
-import androidx.core.view.WindowCompat
+import androidx.core.graphics.Insets
+import androidx.core.graphics.get
+import androidx.core.graphics.luminance
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.drawToBitmap
 import com.juan23.freedocscanner.RecordedHaptics
 import com.juan23.freedocscanner.drawnPage
 import com.juan23.freedocscanner.scan.Filter
@@ -28,7 +33,6 @@ import com.juan23.freedocscanner.scan.FilterKind
 import com.juan23.freedocscanner.theme.AppTheme
 import com.juan23.freedocscanner.theme.PhotoTheme
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -241,23 +245,15 @@ class EditorScreensTest {
 
     @Test
     @Config(qualifiers = "w800dp-h360dp-land-notnight-160dpi")
-    fun theStatusIconsAreDarkOnALightSideSheet() {
+    fun theLightSideSheetStaysBelowTheWhiteStatusIcons() {
         rule.setContent { Sheet(pages(1).single()) }
+        val window = rule.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
+        val statusBar = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0)).build()
+        rule.runOnIdle { ViewCompat.dispatchApplyWindowInsets(window, statusBar) }
 
-        assertTrue(hasDarkStatusIcons())
-    }
-
-    @Test
-    @Config(qualifiers = "w800dp-h360dp-land-night-160dpi")
-    fun theStatusIconsAreLightOnADarkSideSheet() {
-        rule.setContent { Sheet(pages(1).single()) }
-
-        assertFalse(hasDarkStatusIcons())
-    }
-
-    private fun hasDarkStatusIcons(): Boolean = rule.runOnIdle {
-        val window = checkNotNull(ShadowDialog.getLatestDialog().window)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars
+        val picture = rule.runOnIdle { window.drawToBitmap() }
+        assertTrue(picture[780, 12].luminance < 0.2f, "the sheet is behind the status icons")
+        assertTrue(picture[780, 36].luminance > 0.8f, "no sheet under the status bar")
     }
 
     @Test

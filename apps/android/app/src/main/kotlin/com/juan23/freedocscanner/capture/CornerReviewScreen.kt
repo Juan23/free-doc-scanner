@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -160,19 +159,18 @@ private fun CornerEditor(
     onMoveCorner: (index: Int, to: Point) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var space by remember { mutableStateOf(IntSize.Zero) }
     var finger by remember { mutableStateOf<Offset?>(null) }
     var held by remember { mutableStateOf<Int?>(null) }
-    val photoSpace = photoSpace(space)
-    val frame = remember(review.photo.width, review.photo.height, photoSpace) {
-        PhotoFrame(review.photo.width, review.photo.height, photoSpace)
-    }
     val corners by rememberUpdatedState(review.corners)
     val currentOnMoveCorner by rememberUpdatedState(onMoveCorner)
     val haptics = LocalHapticFeedback.current
     val colors = MaterialTheme.colorScheme
     val description = stringResource(R.string.review_photo)
-    Box(modifier.onSizeChanged { space = it }, AbsoluteAlignment.TopLeft) {
+    BoxWithConstraints(modifier, AbsoluteAlignment.TopLeft) {
+        val photoSpace = photoSpace(IntSize(constraints.maxWidth, constraints.maxHeight))
+        val frame = remember(review.photo.width, review.photo.height, photoSpace) {
+            PhotoFrame(review.photo.width, review.photo.height, photoSpace)
+        }
         Canvas(
             Modifier
                 .fillMaxSize()
@@ -205,9 +203,12 @@ private fun CornerEditor(
                 close()
             }
             drawPath(outline, colors.primary.copy(alpha = OUTLINE_FILL_ALPHA))
+            // The dark edge shows the line on pale paper.
+            drawPath(outline, colors.scrim, style = Stroke(OUTLINE_WIDTH.toPx() * 2))
             drawPath(outline, colors.primary, style = Stroke(OUTLINE_WIDTH.toPx()))
             onScreen.forEach { corner ->
                 drawCircle(colors.onSurface, HANDLE_RADIUS.toPx(), corner)
+                drawCircle(colors.scrim, HANDLE_RADIUS.toPx(), corner, style = Stroke(OUTLINE_WIDTH.toPx() * 2))
                 drawCircle(colors.primary, HANDLE_RADIUS.toPx(), corner, style = Stroke(OUTLINE_WIDTH.toPx()))
             }
             val at = finger

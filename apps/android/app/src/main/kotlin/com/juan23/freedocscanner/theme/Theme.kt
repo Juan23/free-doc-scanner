@@ -12,12 +12,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 
 /** Follows the phone's light or dark setting. */
@@ -44,18 +40,6 @@ private fun LightSystemBarIcons() {
             bars.isAppearanceLightStatusBars = statusBefore
             bars.isAppearanceLightNavigationBars = navigationBefore
         }
-    }
-}
-
-/** Keeps the icons of the system bars readable on the surface of a dialog that fills the screen. Call it inside the dialog. */
-@Composable
-fun DialogSystemBarIcons() {
-    val window = (LocalView.current.parent as DialogWindowProvider).window
-    val isLight = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    SideEffect {
-        val bars = WindowCompat.getInsetsController(window, window.decorView)
-        bars.isAppearanceLightStatusBars = isLight
-        bars.isAppearanceLightNavigationBars = isLight
     }
 }
 

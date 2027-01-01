@@ -1,5 +1,7 @@
 package com.juan23.freedocscanner.editor
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -9,7 +11,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +24,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Our zoom: a pinch, a drag of the zoomed page, and a double tap. A drag of a page that is not zoomed
@@ -34,12 +42,21 @@ internal fun ZoomablePage(
     val current by rememberUpdatedState(zoom)
     val currentOnZoomChange by rememberUpdatedState(onZoomChange)
     val currentOnHoldChange by rememberUpdatedState(onHoldChange)
+    val scope = rememberCoroutineScope()
+    var movement by remember { mutableStateOf<Job?>(null) }
+    val moveTo = { end: PageZoom ->
+        val start = current
+        movement?.cancel()
+        movement = scope.launch {
+            animate(0f, 1f, animationSpec = tween(ZOOM_TIME_MS)) { fraction, _ -> currentOnZoomChange(start.towards(end, fraction)) }
+        }
+    }
     Box(
         modifier
             .clipToBounds()
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onDoubleTap = { currentOnZoomChange(current.doubleTapped(it, size.toSize())) },
+                    onDoubleTap = { moveTo(current.doubleTapped(it, size.toSize())) },
                     onLongPress = { currentOnHoldChange(true) },
                     onPress = {
                         try {
@@ -65,12 +82,14 @@ internal fun ZoomablePage(
                             // A tap and a hold allow the finger to shake.
                             isMoving = isMoving || isPinch || unseenPan.getDistance() > viewConfiguration.touchSlop
                             if (isMoving) {
+                                movement?.cancel()
                                 currentOnZoomChange(current.pinched(centroid, unseenPan, event.calculateZoom(), size.toSize()))
                                 unseenPan = Offset.Zero
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         }
                     } while (event.changes.any { it.pressed })
+                    if (isMoving && current != current.settled()) moveTo(current.settled())
                 }
             }
             .graphicsLayer {
@@ -81,3 +100,5 @@ internal fun ZoomablePage(
             },
     ) { content() }
 }
+
+private const val ZOOM_TIME_MS = 250

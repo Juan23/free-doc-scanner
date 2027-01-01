@@ -3,6 +3,8 @@ package com.juan23.freedocscanner.editor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.center
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.util.lerp
 
 /**
  * How far a page is zoomed in its space. [offset] moves the page's centre away from the centre of the space,
@@ -24,7 +26,15 @@ internal data class PageZoom(val scale: Float = 1f, val offset: Offset = Offset.
     fun doubleTapped(at: Offset, space: Size): PageZoom =
         if (isZoomed) PageZoom() else pinched(at, Offset.Zero, DOUBLE_TAP_SCALE, space)
 
+    /** Where the page rests once the fingers lift. Almost its own size counts as its own size, so that a swipe turns the page. */
+    fun settled(): PageZoom = if (scale < SMALLEST_ZOOM) PageZoom() else this
+
+    /** The zoom on the way to [end], which is there at a [fraction] of 1. */
+    fun towards(end: PageZoom, fraction: Float): PageZoom =
+        if (fraction == 1f) end else PageZoom(lerp(scale, end.scale, fraction), lerp(offset, end.offset, fraction))
+
     companion object {
+        private const val SMALLEST_ZOOM = 1.1f
         const val MAX_SCALE = 5f
         const val DOUBLE_TAP_SCALE = 2.5f
     }

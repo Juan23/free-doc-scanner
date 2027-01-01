@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -58,7 +59,6 @@ import com.juan23.freedocscanner.PageImage
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
-import com.juan23.freedocscanner.theme.DialogSystemBarIcons
 import java.io.File
 
 /**
@@ -157,7 +157,6 @@ private fun SideSheet(
     choices: @Composable () -> Unit,
     onDismiss: () -> Unit,
 ) = Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-    DialogSystemBarIcons()
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA))) {
         val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
         livePage(
@@ -168,7 +167,8 @@ private fun SideSheet(
                 .windowInsetsPadding(insets),
         )
         val shape = MaterialTheme.shapes.large.copy(topEnd = ZeroCornerSize, bottomEnd = ZeroCornerSize)
-        Surface(Modifier.fillMaxHeight(), shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        // The status icons stay on the dark scrim, because a light sheet would hide them.
+        Surface(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars), shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(
                 Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))

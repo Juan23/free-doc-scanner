@@ -49,7 +49,11 @@ class AndroidPhoto internal constructor(
     override val width: Int get() = bitmap.width
     override val height: Int get() = bitmap.height
 
-    override fun findPage(): Quad = withinMemory { pixels().use { it.findPage() } }
+    override fun findPage(): Quad {
+        // The screen shows the photo next, and a large one takes long to reach the graphics chip.
+        picture.prepareToDraw()
+        return withinMemory { pixels().use { it.findPage() } }
+    }
 
     override fun crop(corners: Quad, destination: File) = withinMemory {
         val page = pixels().use { it.cropPage(corners) }
