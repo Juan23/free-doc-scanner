@@ -171,6 +171,7 @@ private fun SideSheet(
         val shape = MaterialTheme.shapes.large.copy(topEnd = ZeroCornerSize, bottomEnd = ZeroCornerSize)
         // White status icons and navigation buttons stay on the dark scrim, because a light sheet would hide them.
         val systemButtons = WindowInsets.statusBars.union(WindowInsets.tappableElement)
+            .only(WindowInsetsSides.Vertical + WindowInsetsSides.End)
         Surface(Modifier.fillMaxHeight().windowInsetsPadding(systemButtons), shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(
                 Modifier

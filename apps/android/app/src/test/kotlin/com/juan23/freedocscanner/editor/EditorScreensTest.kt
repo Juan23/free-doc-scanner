@@ -273,6 +273,22 @@ class EditorScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w800dp-h360dp-land-160dpi")
+    fun navigationButtonsBesideThePageTakeNoRoomFromItTwice() {
+        var space = IntSize.Zero
+        rule.setContent { Sheet(pages(1).single()) { space = it } }
+        val window = rule.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
+        val widthBefore = rule.runOnIdle { space.width }
+        val buttons = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(48, 0, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.tappableElement(), Insets.of(48, 0, 0, 0))
+            .build()
+        rule.runOnIdle { ViewCompat.dispatchApplyWindowInsets(window, buttons) }
+
+        assertEquals(widthBefore - 48, rule.runOnIdle { space.width })
+    }
+
+    @Test
     fun theSheetFiltersWithTheLivePagesFilterShown() {
         val page = pages(1).single()
         rule.setContent { Sheet(page) }
