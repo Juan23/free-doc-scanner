@@ -12,7 +12,7 @@ The script checks guard against marks such as Hebrew yod that resemble punctuati
 
 The whole-page copy is at most 1000 px long. When it is inconclusive, the reader tries the middle half of the width and height at a scale of up to 2000 px. It skips the closer look when the whole page is at full size or script marks alone vetoed a turn. A weak central turn hint can lead to four quadrant readings. At least one sure quadrant must support the hint, and sure upright or conflicting results veto the turn.
 
-The [acceptance gates](../AGENTS.md#test-photos-and-acceptance-gates) give the floors and wrong-turn constraint. Use the [DocUNet commands](#reproduce-the-current-docunet-scores) below.
+The [acceptance gates](../AGENTS.md#test-photos-and-acceptance-gates) give the floors and wrong-turn constraint. Use the [commands](#score-rotation) below. The DocUNet, training and `smartdoc-framed` photos behind the results on this page are lost.
 
 ## Method
 
@@ -67,13 +67,12 @@ The named book controls are covers. This extra set has no separately labeled int
 
 Latency, peak memory and release package size remain unmeasured on iOS and Android. The prototype uses the existing pixel readings and adds no model, native module or image asset. The evaluated checkout ships the existing reader and retains manual Rotate.
 
-## Reproduce the current DocUNet scores
+## Score rotation
 
 ```sh
-data="$HOME/Datasets/free-doc-scanner"
-DOCUNET="$data/docunet-original" npx jest uprightphotos.test.ts --runInBand
-DOCUNET="$data/docunet-original" FIRST=16 LAST=65 npx jest uprightphotos.test.ts --runInBand
-SCANS="$data/docunet-scan" npx jest uprightphotos.test.ts --runInBand
+data="$HOME/.local/share/private-data/Datasets/free-doc-scanner"
+SHARP_PHOTOS="$data/smartdoc-models/03-captured-nexus" npx jest uprightphotos.test.ts --runInBand
+FLAT_PAGES="$data/smartdoc-models/02-edited" npx jest uprightphotos.test.ts --runInBand
 ```
 
-The existing test accepts `OUT` for per-case tab-separated results.
+The test accepts `OUT` for per-case tab-separated results.

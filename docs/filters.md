@@ -31,10 +31,10 @@ Filter these pages uses `sharedFilter` for the initial selection. A mixed set ha
 Read the [dataset safeguards](datasets.md#local-test-photos) before choosing inputs or writing filtered images.
 
 ```sh
-data="$HOME/Datasets/free-doc-scanner"
+data="$HOME/.local/share/private-data/Datasets/free-doc-scanner"
 CORD="$data/cord-test/images" npx jest colourphotos.test.ts -t "phone shadow"
-TRAINING="$data/training-docs" npx jest colourphotos.test.ts -t "keeps the cover"
-SMARTDOC_FRAMED="$data/smartdoc-framed" npx jest colourphotos.test.ts -t "faint dotted guides"
+COLOUR="$data/normal-receipts" npx jest colourphotos.test.ts -t "cropped background"
+NORMAL_PAGES="$data/normal-pages" npx jest colourphotos.test.ts -t "faint dotted guides"
 ```
 
-The receipt check measures bright paper and dark text in the phone shadow. The cover check selects only `book-cover` entries from the training manifest and checks colour, print and pale detail. The SmartDoc check measures faint dotted guides on a form. For batch checks and historical counts, see [local test photos](datasets.md#local-test-photos).
+The receipt check measures bright paper and dark text in the phone shadow. The second command checks that even areas stay even. The third measures faint dotted guides on a form. For the folders, see [local test photos](datasets.md#local-test-photos).
