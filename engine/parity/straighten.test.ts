@@ -147,7 +147,9 @@ const quad = (...at: number[]) => [0, 2, 4, 6].map((i) => ({ x: at[i], y: at[i +
 });
 
 const folder = process.env.PHOTOS;
-(ENGINE && folder ? it : it.skip)('prints the difference on each real photo', async () => {
+(ENGINE && folder ? it : it.skip)('straightens real photos as the app does', async () => {
+  const different: string[] = [];
+  let compared = 0;
   for (const name of readdirSync(folder!).filter((file) => /\.(jpe?g|png)$/i.test(file)).sort()) {
     const bytes = new Uint8Array(readFileSync(join(folder!, name)));
     const image = decodePage(bytes);
@@ -155,13 +157,18 @@ const folder = process.env.PHOTOS;
     if (corners[0].x === 0 && corners[0].y === 0 && corners[2].x === image.width() && corners[2].y === image.height()) {
       process.stdout.write(`${name}: no page found\n`);
     } else {
-      const { turns, page } = engineCrop(image, corners);
+      compared++;
       try {
-        describeGap(`${name} (${turns} turns)`, difference(page, await appCrop(bytes, corners)));
+        const { turns, page } = engineCrop(image, corners);
+        const gap = difference(page, await appCrop(bytes, corners));
+        describeGap(`${name} (${turns} turns)`, gap);
+        if (gap.mean >= 1 || gap.shareOver3 >= 0.005) different.push(`${name}: mean ${gap.mean}, over 3 levels ${gap.shareOver3}`);
       } catch (error) {
-        process.stdout.write(`${name}: ${String(error)}\n`);
+        different.push(`${name}: ${String(error)}`);
       }
     }
     image.dispose();
   }
+  expect(different).toEqual([]);
+  expect(compared).toBeGreaterThan(0);
 }, 3600000);

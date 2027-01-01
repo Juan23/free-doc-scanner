@@ -22,6 +22,8 @@ Both guides change several times a year. Before you build or change a screen, op
 
 A line that must break a rule ends with `design-ok:` and the reason.
 
+After a change to `check_design.sh`, run `check_design_test.sh`. It gives the script one good app and one app for each mistake.
+
 ## Checked in review
 
 Both apps:

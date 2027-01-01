@@ -19,13 +19,13 @@ ban() {
   fi
 }
 
-# Finds a Text( call whose string starts on the next line.
+# Finds a string that starts on the line after `Text(`, `text =` or `contentDescription =`.
 ban_split_text() {
   local message=$1 pattern=$2 found
   found=$(find android -name '*.kt' -not -path '*/build/*' -not -path '*/test/*' -not -path '*/androidTest/*' -exec awk '
       FNR == 1 { open = 0 }
       open { line = $0; sub(/^[ \t]*/, "", line); print FILENAME ":" FNR ":Text(" line }
-      { open = /(^|[^A-Za-z])Text\([ \t]*$/ }' {} + |
+      { open = /(^|[^A-Za-z])(Text\(|text *=|contentDescription *=)[ \t]*$/ }' {} + |
     grep -E "$pattern" | grep -vE 'design-ok: .+' || true)
   if [[ -n $found ]]; then
     printf '%s\n%s\n\n' "$message" "$found"
@@ -58,18 +58,29 @@ check_gradle_warnings() {
   done
 }
 
-# Each build configuration, such as Debug and Release, needs the setting on the project or on a target.
+# The setting on the project covers every target. A setting on one target leaves the others out.
 check_xcode_warnings() {
-  local missing
-  missing=$(find ios -name project.pbxproj -not -path '*/build/*' -exec cat {} + | awk '
-    /isa = XCBuildConfiguration;/ { inside = 1; strict = 0 }
-    inside && /SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;/ { strict = 1 }
-    inside && /^[ \t]*name = / { name = $3; sub(/;$/, "", name); all[name] = 1; if (strict) good[name] = 1; inside = 0 }
-    END { for (name in all) { count++; if (!(name in good)) print name }; if (!count) print "every configuration" }')
-  if [[ -n $missing ]]; then
-    printf 'Every warning is an error: set SWIFT_TREAT_WARNINGS_AS_ERRORS = YES for %s.\n\n' "$(tr '\n' ' ' <<<"$missing")"
-    failed=1
-  fi
+  local file files missing
+  files=$(find ios -name project.pbxproj -not -path '*/build/*')
+  for file in ${files:-ios/project.pbxproj}; do
+    missing=$(awk '
+      / = \{$/ { object = $1 }
+      /isa = PBXProject;/ { project = 1 }
+      project && /buildConfigurationList = / { list = $3; project = 0 }
+      /isa = XCBuildConfiguration;/ { configuration = object }
+      /SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;/ { strict[configuration] = 1 }
+      /isa = XCConfigurationList;/ { ours = object == list }
+      ours && /^[ \t]*[0-9A-Fa-f]+ \/\* .* \*\/,$/ { names[$1] = $3 }
+      END {
+        for (id in names) { count++; if (!(id in strict)) print names[id] }
+        if (!count) print "every configuration"
+      }' "$file" 2>/dev/null || echo "every configuration")
+    if [[ -n $missing ]]; then
+      printf 'Every warning is an error: set SWIFT_TREAT_WARNINGS_AS_ERRORS = YES on the project, not on a target, for: %s. (%s)\n\n' \
+        "$(paste -s -d ' ' - <<<"$missing")" "$file"
+      failed=1
+    fi
+  done
 }
 
 check_android() {
@@ -82,8 +93,8 @@ check_android() {
   ban "Material 3 replaced this part: use a connected button group or a toolbar." \
     '\b(SegmentedButton|SingleChoiceSegmentedButtonRow|MultiChoiceSegmentedButtonRow|BottomAppBar)\b' - "${kotlin[@]}"
   ban "Use a snackbar." 'android\.widget\.Toast' - "${kotlin[@]}"
-  # A string with a letter outside its $name and ${expression} parts.
-  local words='"(\$\{[^}"]*\}|\$[A-Za-z_][A-Za-z0-9_]*\b|\\.|[^"$\\A-Za-z])*[A-Za-z]'
+  # A string with a letter outside its $name and ${expression} parts, also as one branch of an if, a when or a ?:.
+  local words='(.*(\)|\belse|\?:|->) *)?"(\$\{[^}"]*\}|\$[A-Za-z_][A-Za-z0-9_]*\b|\\.|[^"$\\A-Za-z])*[A-Za-z]'
   ban "Put the text in strings.xml." "(\bText\(|\btext *= *|contentDescription *= *)$words" - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
   ban_split_text "Put the text in strings.xml." "^[^:]*:[0-9]+:Text\($words"
   ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
