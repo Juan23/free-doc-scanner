@@ -13,6 +13,7 @@ NAME = re.compile(r'\$[A-Za-z_]\w*')
 COMPARED_BEFORE = re.compile(r'(?:[=!]=|\bin)$')
 COMPARED_AFTER = re.compile(r'\s*(?:[=!]=|!?in\b)')
 BRANCH_CONDITION = re.compile(r'\s*(?:->|,)')
+VALUE_BLOCK = re.compile(r'\b(?:when|let|run|ifEmpty|ifBlank)$')
 CONTINUES = re.compile(r'\s*(?:\?:|\?\.|\.|else\b)')
 UNFINISHED = re.compile(r'(?:\?:|[=+(]|->|\belse)\s*$')
 SKIPPED_FOLDERS = {'build', '.build', 'test', 'androidTest'}
@@ -91,10 +92,12 @@ def without_strings(code):
     return ''.join(kept)
 
 
-def role_of_bracket(before, bracket):
+def role_of_bracket(before, bracket, after_condition):
     """What the bracket after the code `before` holds: a value of the expression, a condition or a call's arguments."""
-    if bracket == '{' or before.endswith('->') or re.search(r'\belse$', before):
+    if before.endswith('->') or re.search(r'\belse$', before):
         return 'value'
+    if bracket == '{':
+        return 'value' if after_condition or VALUE_BLOCK.search(before) else 'arguments'
     if re.search(r'\b(?:if|when)$', before):
         return 'condition'
     return 'arguments' if bracket == '[' or re.search(r'[\w>)\]]$', before) else 'value'
@@ -118,7 +121,8 @@ def fixed_texts(code, start, in_call=False):
             at = end
             continue
         if character in '([{':
-            brackets.append(role_of_bracket(before, character))
+            brackets.append(role_of_bracket(before, character, after_condition))
+            after_condition = False
         elif character in ')]}':
             if not brackets:
                 return
