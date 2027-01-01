@@ -1,0 +1,311 @@
+package com.juan23.freedocscanner.capture
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.toSize
+import com.juan23.freedocscanner.RecordedHaptics
+import com.juan23.freedocscanner.drawnPage
+import com.juan23.freedocscanner.scan.CaptureActivity
+import com.juan23.freedocscanner.scan.CaptureProblem
+import com.juan23.freedocscanner.scan.CaptureState
+import com.juan23.freedocscanner.scan.CapturedPage
+import com.juan23.freedocscanner.scan.Photo
+import com.juan23.freedocscanner.scan.Point
+import com.juan23.freedocscanner.scan.Quad
+import com.juan23.freedocscanner.scan.Review
+import com.juan23.freedocscanner.theme.PhotoTheme
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w400dp-h800dp-160dpi")
+class CaptureScreensTest {
+    @get:Rule val rule = createComposeRule()
+
+    @get:Rule val folder = TemporaryFolder()
+
+    private val events = mutableListOf<String>()
+
+    private fun pages(count: Int) = List(count) { CapturedPage(it + 1, drawnPage(folder.newFile("shot$it.jpg")), cropFailed = false) }
+
+    @Composable
+    private fun Camera(state: CaptureState<*>, access: CameraAccess = CameraAccess.GRANTED, isReady: Boolean = true) {
+        var isTorchOn by remember { mutableStateOf(false) }
+        PhotoTheme {
+            CameraScreen(
+                state,
+                access,
+                isCameraReady = isReady,
+                hasTorch = true,
+                isTorchOn = isTorchOn,
+                isSoundOn = false,
+                onTakePhoto = { events += "photo" },
+                onTorchChange = {
+                    isTorchOn = it
+                    events += "torch $it"
+                },
+                onSoundChange = { events += "sound $it" },
+                onReviewPage = { events += "review $it" },
+                onFinish = { events += "finish" },
+                onClose = { events += "close" },
+                onOpenSettings = { events += "settings" },
+            ) {}
+        }
+    }
+
+    @Test
+    fun theShutterWaitsWhileAPageIsCropped() {
+        rule.setContent { Camera(CaptureState<Photo>(isCropping = true)) }
+
+        rule.onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+    }
+
+    @Test
+    fun aCameraThatOpensSlowlyShowsSoAndHasNoShutterUntilItsPictureMoves() {
+        rule.mainClock.autoAdvance = false
+        var isReady by mutableStateOf(false)
+        rule.setContent { Camera(CaptureState<Photo>(), isReady = isReady) }
+
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithContentDescription("Opening camera").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNodeWithContentDescription("Opening camera").assertIsDisplayed()
+
+        isReady = true
+        rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithContentDescription("Opening camera").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Take photo").assertIsEnabled()
+    }
+
+    @Test
+    fun aRefusedCameraDoesNotLookLikeOneThatOpens() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { Camera(CaptureState<Photo>(), CameraAccess.REFUSED, isReady = false) }
+
+        rule.mainClock.advanceTimeBy(2_000)
+        rule.onNodeWithContentDescription("Opening camera").assertDoesNotExist()
+    }
+
+    @Test
+    fun theShutterTakesAPhotoWithItsHaptic() {
+        val haptics = RecordedHaptics()
+        rule.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides haptics) { Camera(CaptureState<Photo>()) }
+        }
+
+        rule.onNodeWithContentDescription("Take photo").performClick()
+
+        assertEquals(listOf("photo"), events)
+        assertEquals(listOf(HapticFeedbackType.ContextClick), haptics.given)
+    }
+
+    @Test
+    fun aRefusedCameraOffersSettingsAndNoShutter() {
+        rule.setContent { Camera(CaptureState<Photo>(), CameraAccess.REFUSED) }
+
+        rule.onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+        rule.onNodeWithText("Open Settings").performClick()
+
+        assertEquals(listOf("settings"), events)
+    }
+
+    @Test
+    fun theOnlyPageOpensForReviewAtOnce() {
+        val state = CaptureState<Photo>(pages = pages(1))
+        rule.setContent { Camera(state) }
+
+        rule.onNodeWithContentDescription("Review 1 page").performClick()
+
+        assertEquals(listOf("review 0"), events)
+    }
+
+    @Test
+    fun theUserPicksWhichOfSeveralPagesToReview() {
+        val state = CaptureState<Photo>(pages = pages(3))
+        rule.setContent { Camera(state) }
+
+        rule.onNodeWithContentDescription("Review 3 pages").performClick()
+        rule.onNodeWithContentDescription("Page 2").performClick()
+
+        assertEquals(listOf("review 1"), events)
+    }
+
+    @Test
+    fun finishNeedsAPage() {
+        rule.setContent { Camera(CaptureState<Photo>()) }
+
+        rule.onNodeWithText("Finish").assertIsNotEnabled()
+    }
+
+    @Test
+    fun finishSavesAgainAfterAFailedSave() {
+        rule.setContent { Camera(CaptureState<Photo>(pages = pages(1), isSaving = true)) }
+
+        rule.onNodeWithText("Finish").performClick()
+
+        assertEquals(listOf("finish"), events)
+    }
+
+    @Test
+    fun theTorchButtonSwitchesTheTorch() {
+        rule.setContent { Camera(CaptureState<Photo>()) }
+
+        rule.onNodeWithContentDescription("Torch").performClick()
+        rule.onNodeWithContentDescription("Torch").performClick()
+
+        assertEquals(listOf("torch true", "torch false"), events)
+    }
+
+    @Test
+    fun progressShowsOnlyAfterOneSecondWithThePageCount() {
+        rule.mainClock.autoAdvance = false
+        rule.setContent { PhotoTheme { CaptureProgress(CaptureActivity.SavingPage(2, 5)) } }
+
+        rule.mainClock.advanceTimeBy(900)
+        rule.onNodeWithText("Page 2 of 5").assertDoesNotExist()
+        rule.mainClock.advanceTimeBy(200)
+        rule.onNodeWithText("Page 2 of 5").assertExists()
+    }
+
+    @Test
+    fun aSaveProblemSaysWhichPagesFailedAndRetries() {
+        val problem = CaptureProblem.PagesNotSaved(unsaved = listOf(2, 3), unfiltered = listOf(5))
+        rule.setContent {
+            PhotoTheme { CaptureProblemDialog(problem, { events += "dismiss" }, { events += "retry" }, { events += "close" }) }
+        }
+
+        rule.onNodeWithText("Pages 2, 3 are not saved.\nPage 5 is saved without its filter.").assertExists()
+        rule.onNodeWithText("Retry").performClick()
+
+        assertEquals(listOf("retry"), events)
+    }
+
+    @Test
+    fun aProblemGivesTheRejectHaptic() {
+        val haptics = RecordedHaptics()
+        rule.setContent {
+            CompositionLocalProvider(LocalHapticFeedback provides haptics) {
+                CaptureHaptics(CaptureState<Photo>(problem = CaptureProblem.PhotoNotTaken))
+            }
+        }
+        rule.waitForIdle()
+
+        assertEquals(listOf(HapticFeedbackType.Reject), haptics.given)
+    }
+
+    private class FakePhoto(override val width: Int, override val height: Int) : Photo {
+        override fun findPage() = error("not used")
+
+        override fun crop(corners: Quad, destination: File) = error("not used")
+
+        override fun close() = Unit
+    }
+
+    private val corners = Quad(listOf(Point(100.0, 200.0), Point(900.0, 200.0), Point(900.0, 1800.0), Point(100.0, 1800.0)))
+
+    @Composable
+    private fun Review(isBusy: Boolean = false, picture: ImageBitmap = ImageBitmap(100, 200)) {
+        PhotoTheme {
+            CornerReviewScreen(
+                Review(FakePhoto(1000, 2000), corners, position = 4),
+                picture,
+                isBusy,
+                onMoveCorner = { index, to -> events += "move $index to ${to.x.toInt()},${to.y.toInt()}" },
+                onRetake = { events += "retake" },
+                onNextPage = { events += "next" },
+                onFinish = { events += "finish" },
+                onBack = { events += "back" },
+            )
+        }
+    }
+
+    @Test
+    fun aScreenReaderMovesACornerInSteps() {
+        rule.setContent { Review() }
+
+        val actions = rule.onNodeWithContentDescription("Bottom right corner").fetchSemanticsNode().config
+            .getOrNull(SemanticsActions.CustomActions).orEmpty()
+        assertTrue(actions.single { it.label == "Move up" }.action())
+        assertTrue(actions.single { it.label == "Move left" }.action())
+
+        assertEquals(listOf("move 2 to 900,1760", "move 2 to 860,1800"), events)
+    }
+
+    @Test
+    fun aDragFromACornerMovesThatCornerWithTheFinger() {
+        rule.setContent { Review() }
+        val photo = rule.onNodeWithContentDescription("Photo with the page outlined")
+        val bounds = photo.fetchSemanticsNode().size
+        val frame = PhotoFrame(1000, 2000, androidx.compose.ui.geometry.Size(bounds.width.toFloat(), bounds.height.toFloat()))
+        val grab = frame.onScreen(corners.corners[0])
+
+        photo.performTouchInput { swipe(grab, grab + androidx.compose.ui.geometry.Offset(frame.scale * 50, frame.scale * 100)) }
+
+        assertTrue(events.isNotEmpty(), "no corner moved")
+        assertEquals("move 0 to 150,300", events.last())
+    }
+
+    @Test
+    fun theMagnifierShowsTheCornerInASmallerCopyOfThePhoto() {
+        val copy = ImageBitmap(100, 200).apply { asAndroidBitmap().eraseColor(android.graphics.Color.RED) }
+        rule.setContent { Review(picture = copy) }
+        val photo = rule.onNodeWithContentDescription("Photo with the page outlined")
+        val node = photo.fetchSemanticsNode()
+        val corner = rule.onNodeWithContentDescription("Bottom right corner").fetchSemanticsNode().boundsInRoot.center - node.positionInRoot
+        val magnifier = magnifierCentre(corner, node.size.toSize(), diameter = 108f, fingerGap = 28f, edgeInset = 4f)
+
+        photo.performTouchInput { down(corner) }
+
+        val besideTheCrosshair = magnifier - Offset(10f, 10f)
+        assertEquals(1f, photo.captureToImage().toPixelMap()[besideTheCrosshair.x.toInt(), besideTheCrosshair.y.toInt()].red)
+    }
+
+    @Test
+    fun aBusyReviewTakesNoAction() {
+        rule.setContent { Review(isBusy = true) }
+
+        rule.onNodeWithText("Finish").assertIsNotEnabled()
+        rule.onNodeWithText("Retake").assertIsNotEnabled()
+    }
+
+    @Test
+    fun reviewOffersRetakeNextPageAndFinish() {
+        rule.setContent { Review() }
+
+        rule.onNodeWithText("Retake").assertIsEnabled().performClick()
+        rule.onNodeWithText("Next page").performClick()
+        rule.onNodeWithText("Finish").performClick()
+
+        assertEquals(listOf("retake", "next", "finish"), events)
+    }
+}

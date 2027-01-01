@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="camera_close">Close camera</string>
+    <string name="camera_take_photo">Take photo</string>
+    <string name="camera_torch">Torch</string>
+    <string name="camera_sound">Sound</string>
+    <string name="camera_finish">Finish</string>
+    <string name="camera_retaking">Retaking page %1$d</string>
+    <string name="camera_refused">The camera is off for this app.</string>
+    <string name="camera_opening">Opening camera</string>
+    <string name="camera_open_settings">Open Settings</string>
+    <plurals name="camera_review_pages">
+        <item quantity="one">Review %1$d page</item>
+        <item quantity="other">Review %1$d pages</item>
+    </plurals>
+    <string name="camera_choose_page">Review a page</string>
+    <string name="page_number">Page %1$d</string>
+    <string name="page_not_prepared">Page %1$d, not prepared</string>
+    <string name="page_of_pages">Page %1$d of %2$d</string>
+
+    <string name="review_back">Back to camera</string>
+    <string name="review_photo">Photo with the page outlined</string>
+    <string name="review_retake">Retake</string>
+    <string name="review_next_page">Next page</string>
+    <string name="review_finish">Finish</string>
+    <string name="review_corner_top_left">Top left corner</string>
+    <string name="review_corner_top_right">Top right corner</string>
+    <string name="review_corner_bottom_right">Bottom right corner</string>
+    <string name="review_corner_bottom_left">Bottom left corner</string>
+    <string name="review_move_up">Move up</string>
+    <string name="review_move_down">Move down</string>
+    <string name="review_move_left">Move left</string>
+    <string name="review_move_right">Move right</string>
+
+    <string name="capture_taking_photo">Hold still</string>
+    <string name="capture_finding_corners">Finding corners…</string>
+    <string name="capture_opening_page">Opening page…</string>
+    <string name="capture_preparing_pages">Preparing pages…</string>
+    <string name="capture_closing">Closing…</string>
+
+    <string name="problem_ok">OK</string>
+    <string name="problem_retry">Retry</string>
+    <string name="problem_cancel">Cancel</string>
+    <string name="problem_camera_not_opened">Could not open the camera</string>
+    <string name="problem_photo_not_taken">Could not take the photo</string>
+    <string name="problem_page_not_opened">Could not open the page</string>
+    <string name="problem_page_not_kept">Could not keep the page</string>
+    <string name="problem_scan_not_saved">Could not save the scan</string>
+    <plurals name="problem_pages_not_prepared">
+        <item quantity="one">Could not prepare page %2$s</item>
+        <item quantity="other">Could not prepare pages %2$s</item>
+    </plurals>
+    <string name="problem_pages_not_prepared_help">Retry, or take the photo again.</string>
+    <plurals name="problem_pages_unsaved">
+        <item quantity="one">Page %2$s is not saved.</item>
+        <item quantity="other">Pages %2$s are not saved.</item>
+    </plurals>
+    <plurals name="problem_pages_unfiltered">
+        <item quantity="one">Page %2$s is saved without its filter.</item>
+        <item quantity="other">Pages %2$s are saved without their filter.</item>
+    </plurals>
+    <string name="problem_target_deleted">The scan for these pages is deleted</string>
+    <string name="problem_target_deleted_help">Close the camera. The pages stay as an unfinished scan.</string>
+    <string name="page_list_separator" tools:ignore="TypographyOther">", "</string>
+
+    <string name="editor_close">Close</string>
+    <string name="editor_more">More</string>
+    <string name="editor_before">Before</string>
+    <string name="editor_after">After</string>
+    <string name="editor_rotate">Rotate</string>
+    <string name="editor_strength">Strength</string>
+    <plurals name="editor_apply_to_all">
+        <item quantity="one">Apply to %1$d page</item>
+        <item quantity="other">Apply to all %1$d pages</item>
+    </plurals>
+    <string name="editor_use_for_new_scans">Use for new scans</string>
+    <string name="editor_save_jpeg">Save JPEG</string>
+    <string name="editor_save_pdf">Save PDF</string>
+    <string name="filter_title">Filter</string>
+    <string name="filter_original">Original</string>
+    <string name="filter_clean">Clean</string>
+    <string name="filter_grayscale">Grayscale</string>
+    <string name="strength_light">Light</string>
+    <string name="strength_normal">Normal</string>
+    <string name="strength_strong">Strong</string>
+    <string name="strength_between">Between %1$s and %2$s</string>
+    <plurals name="filter_pages_title">
+        <item quantity="one">Filter %1$d page</item>
+        <item quantity="other">Filter %1$d pages</item>
+    </plurals>
+</resources>
