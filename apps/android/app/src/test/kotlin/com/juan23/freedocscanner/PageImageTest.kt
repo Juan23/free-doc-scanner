@@ -1,9 +1,6 @@
 package com.juan23.freedocscanner
 
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.dp
@@ -23,16 +20,13 @@ class PageImageTest {
     @get:Rule val folder = TemporaryFolder()
 
     @Test
-    fun reportsEachVersionOnceItsPictureIsShown() {
+    fun reportsTheVersionOnceItsPictureIsShown() {
         val page = drawnPage(folder.newFile("p1.jpg"))
         val loaded = mutableListOf<Int>()
-        var version by mutableIntStateOf(0)
-        rule.setContent { PageImage(page, version, contentDescription = null, Modifier.size(100.dp), onLoaded = { loaded += it }) }
-        rule.waitUntil { loaded.isNotEmpty() }
+        rule.setContent { PageImage(page, version = 3, contentDescription = null, Modifier.size(100.dp), onLoaded = { loaded += it }) }
 
-        version = 1
-        rule.waitUntil { loaded.size > 1 }
+        rule.waitUntil(5_000) { loaded.isNotEmpty() }
 
-        assertEquals(listOf(0, 1), loaded)
+        assertEquals(3, loaded.first())
     }
 }

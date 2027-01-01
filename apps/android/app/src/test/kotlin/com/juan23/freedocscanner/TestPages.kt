@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import java.io.File
@@ -17,5 +18,7 @@ internal fun drawnPage(file: File, width: Int = 600, height: Int = 800, paper: I
         y += height / 20f
     }
     file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+    // Robolectric's decoder aborts when its first use is on a background thread.
+    BitmapFactory.decodeFile(file.path)
     return file
 }
