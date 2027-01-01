@@ -38,7 +38,7 @@ final class AppState {
   var capture: Capture?
   /// The open page editor.
   var editing: PageEditing?
-  var onEditorClosed: (() -> Void)?
+  var onCoverClosed: (() -> Void)?
   private(set) var unfinishedScan: UnfinishedScan?
   private(set) var isBusy = false
   private(set) var progress: PageProgress?

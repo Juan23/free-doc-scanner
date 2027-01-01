@@ -32,9 +32,11 @@ extension AppState {
     UINotificationFeedbackGenerator().notificationOccurred(.success)
     update(scan.id, to: scan)
     path = [.scan(scan.id)]
+    if !capture.draft.added, scan.pages.count == 1 {
+      onCoverClosed = { self.openEditor(at: scan.pages[0], in: scan, isNewScan: true) }
+    }
     self.capture = nil
     await readUnfinishedScan()
-    if !capture.draft.added, scan.pages.count == 1 { openEditor(at: scan.pages[0], in: scan, isNewScan: true) }
   }
 
   func discardCapture() async {
@@ -49,6 +51,13 @@ extension AppState {
     await capture?.pause()
     await readUnfinishedScan()
     capture = nil
+  }
+
+  /// Opens what waited for a full-screen cover to leave the screen. iOS can drop a cover that opens before that.
+  func coverClosed() {
+    let next = onCoverClosed
+    onCoverClosed = nil
+    next?()
   }
 
   func openEditor(at page: URL, in scan: Scan, isNewScan: Bool = false) {

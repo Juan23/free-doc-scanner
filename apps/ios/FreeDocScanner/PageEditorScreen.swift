@@ -41,15 +41,9 @@ struct PageEditorScreen: View {
     }
     .sensoryFeedback(.error, trigger: editing.failure != nil) { $1 }
     .sensoryFeedback(.success, trigger: editing.timesAppliedToAll)
-    .onChange(of: scenePhase) { if scenePhase != .active { saveBeforeSuspension() } }
-  }
-
-  /// From the app switcher, iOS can stop the app without a move to the background.
-  private func saveBeforeSuspension() {
-    let time = UIApplication.shared.beginBackgroundTask()
-    Task {
-      await editing.saveFilters()
-      UIApplication.shared.endBackgroundTask(time)
+    .onChange(of: scenePhase) {
+      // From the app switcher, iOS can stop the app without a move to the background.
+      if scenePhase != .active { Task { await editing.saveFilters() } }
     }
   }
 

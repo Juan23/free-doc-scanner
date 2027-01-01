@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import Storage
 import SwiftUI
+import UIKit
 
 /// The open page editor. A chosen filter is drawn at once, and saved when the user leaves the page.
 @MainActor @Observable
@@ -25,7 +26,7 @@ final class PageEditing: Identifiable {
   private(set) var preview: FilterPreview?
   /// The last page's pictures stay until the next page's are ready.
   private(set) var thumbnails: [Filter.Kind: CGImage] = [:]
-  private(set) var isAnalysing = false
+  private var analysis: Task<Void, Never>?
   private(set) var isBusy = false
   private(set) var pageProgress: (page: Int, total: Int)?
   private(set) var timesAppliedToAll = 0
@@ -59,6 +60,8 @@ final class PageEditing: Identifiable {
     }
   }
 
+  var isAnalysing: Bool { analysis != nil }
+
   var hasUnsavedFilter: Bool { unsaved[page] != nil }
 
   var hasStrength: Bool { filter.map { $0.kind != .original } ?? false }
@@ -75,7 +78,7 @@ final class PageEditing: Identifiable {
     showsStrength = false
     rotation = RotationSession()
     startPreview()
-    Task { await saveFilters() }
+    if !unsaved.isEmpty { Task { await saveFilters() } }
   }
 
   func saveFilters() async {
@@ -90,6 +93,7 @@ final class PageEditing: Identifiable {
         for file in [page, originals[page]].compactMap({ $0 }) { app.pageChanged(file) }
         if page == self.page { startPreview() }
       }
+      await analysis?.value
       try await app.store.rotate(page, in: rotation)
     }
   }
@@ -112,7 +116,7 @@ final class PageEditing: Identifiable {
   /// `export` runs when the editor is off the screen, so that its dialogs can open.
   func close(then export: ((AppState, Scan) -> Void)? = nil) async {
     await perform("Could not change filter") { [app, scan] in
-      app.onEditorClosed = export.map { export in { export(app, scan) } }
+      app.onCoverClosed = export.map { export in { export(app, scan) } }
       app.editing = nil
     }
   }
@@ -121,11 +125,15 @@ final class PageEditing: Identifiable {
   private func perform(_ failureTitle: LocalizedStringResource, _ work: @escaping () async throws -> Void) async {
     guard !isBusy else { return }
     isBusy = true
+    let time = BackgroundTime()
+    defer { time.end() }
     await saveAndRun(failureTitle, work)
     isBusy = false
     if savesAgain {
       savesAgain = false
       await saveFilters()
+    } else if preview == nil, app.editing === self {
+      startPreview()
     }
   }
 
@@ -168,6 +176,7 @@ final class PageEditing: Identifiable {
   private func apply(
     _ filter: Filter, to pages: [URL], onPage: @escaping @Sendable (_ page: Int, _ total: Int) -> Void = { _, _ in }
   ) async -> [URL] {
+    await analysis?.value
     let (results, sender) = AsyncStream.makeStream(of: FilterResult.self)
     _ = await app.store.apply(filter, to: pages, onPage: onPage) { sender.yield($0) }
     sender.finish()
@@ -186,24 +195,33 @@ final class PageEditing: Identifiable {
     originals[page] = held == page ? nil : held
   }
 
-  /// An analysis holds a full-size photo, so the next one waits for it.
+  /// An analysis holds a full-size photo, so it waits for the last one and for a save. Both start it when they end.
   private func startPreview() {
     preview = nil
-    guard !isAnalysing else { return }
-    isAnalysing = true
+    guard !isAnalysing, !isBusy else { return }
     let preview = FilterPreview(page: page, store: app.store, longSide: Self.previewLongSide)
     self.preview = preview
     if let filter = unsaved[page] { preview.show(filter) }
-    withObservationTracking {
-      _ = preview.hasEnded
-    } onChange: {
-      Task { @MainActor in self.analysisEnded(of: preview) }
+    analysis = Task {
+      await preview.analysis?.value
+      analysis = nil
+      if preview === self.preview { thumbnails = preview.thumbnails } else { startPreview() }
     }
   }
+}
 
-  private func analysisEnded(of preview: FilterPreview) {
-    isAnalysing = false
-    guard preview === self.preview else { return startPreview() }
-    thumbnails = preview.thumbnails
+/// Asks iOS for time to end a save after the user leaves the app.
+@MainActor
+private final class BackgroundTime {
+  private var id = UIBackgroundTaskIdentifier.invalid
+
+  init() {
+    // iOS stops an app that keeps the time too long.
+    id = UIApplication.shared.beginBackgroundTask { [weak self] in self?.end() }
+  }
+
+  func end() {
+    UIApplication.shared.endBackgroundTask(id)
+    id = .invalid
   }
 }

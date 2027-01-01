@@ -44,6 +44,7 @@ extension AppState {
   func applyFilter(of filtering: PageFiltering) async {
     guard let filter = filtering.filter else { return }
     await perform("Could not change filter") {
+      await filtering.preview.analysis?.value
       let (results, sender) = AsyncStream.makeStream(of: FilterResult.self)
       _ = await store.apply(filter, to: filtering.pages, onPage: reportPages()) { sender.yield($0) }
       sender.finish()

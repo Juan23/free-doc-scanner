@@ -44,6 +44,17 @@ final class CaptureTests {
     #expect(app.path == app.scans.map { .scan($0.id) })
   }
 
+  @Test func theEditorOfANewPageOpensAfterTheCameraHasClosed() async throws {
+    try savePhotos(300)
+    let capture = try await openCamera()
+    await capture.takePhoto()
+    await app.finishCapture()
+    #expect(app.editing == nil)
+
+    app.coverClosed()
+    #expect(app.editing?.isNewScan == true)
+  }
+
   @Test func keptPagesResumeIntoTheScanTheyWereFor() async throws {
     try savePhotos(300, 310)
     try put("documents/scans/1000/p1.jpg", Data("x".utf8))

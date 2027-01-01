@@ -9,9 +9,10 @@ import UIKit
 final class PageEditorTests {
   private let documents = URL.temporaryDirectory.appending(path: UUID().uuidString)
   private let app: AppState
+  private let renders = Renders()
 
   init() throws {
-    app = AppState(store: ScanStore(documents: documents, processor: LabelProcessor()))
+    app = AppState(store: ScanStore(documents: documents, processor: LabelProcessor(renders: renders)))
     try FileManager.default.createDirectory(at: documents.appending(path: "scans/1000"), withIntermediateDirectories: true)
     for page in 1...3 { try Data("photo \(page)".utf8).write(to: file("p\(page).jpg")) }
   }
@@ -98,14 +99,32 @@ final class PageEditorTests {
   }
 
   @Test func anUnreadablePageDoesNotStopThePreviewOfTheNext() async throws {
-    let photo = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 40)).jpegData(withCompressionQuality: 0.9) {
-      $0.fill(CGRect(x: 5, y: 5, width: 20, height: 30))
-    }
-    try photo.write(to: file("p2.jpg"))
+    try writePhoto(toPage: 2)
     let editing = try await openEditor(atPage: 1)
 
     editing.turn(to: editing.scan.pages[1])
     try await waitUntil { !editing.thumbnails.isEmpty }
+  }
+
+  @Test func aSaveWaitsForTheAnalysisOfThePage() async throws {
+    for page in 1...2 { try writePhoto(toPage: page) }
+    let editing = try await openEditor(atPage: 1)
+    var wasAnalysing: [Bool] = []
+    renders.onStart = { wasAnalysing.append(editing.isAnalysing) }
+
+    editing.filter = Filter(kind: .gray, strength: 1)
+    await editing.saveFilters()
+    editing.filter = Filter(kind: .clean, strength: 1)
+    editing.turn(to: editing.scan.pages[1])
+    try await waitUntil { !editing.isBusy && wasAnalysing.count == 2 && !editing.thumbnails.isEmpty }
+    #expect(wasAnalysing == [false, false])
+  }
+
+  private func writePhoto(toPage number: Int) throws {
+    let photo = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400)).jpegData(withCompressionQuality: 0.9) {
+      $0.fill(CGRect(x: 50, y: 50, width: 200, height: 300))
+    }
+    try photo.write(to: file("p\(number).jpg"))
   }
 
   private func openEditor(atPage number: Int) async throws -> PageEditing {
@@ -136,11 +155,18 @@ final class PageEditorTests {
   }
 }
 
+@MainActor private final class Renders {
+  var onStart: @MainActor () -> Void = {}
+}
+
 /// Writes what was done to a page in front of its text.
 private struct LabelProcessor: PageProcessor {
+  let renders: Renders
+
   func crop(photo: URL, corners: [Point]) async throws -> Data { try Data(contentsOf: photo) }
   func render(original: URL, filter: Filter) async throws -> Data {
-    try Data("\(filter.kind.rawValue) ".utf8) + Data(contentsOf: original)
+    await renders.onStart()
+    return try Data("\(filter.kind.rawValue) ".utf8) + Data(contentsOf: original)
   }
   func turn(jpeg: Data, clockwiseQuarterTurns: Int) async throws -> Data {
     Data("turned \(clockwiseQuarterTurns) ".utf8) + jpeg

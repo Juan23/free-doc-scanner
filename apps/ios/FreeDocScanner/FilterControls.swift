@@ -11,8 +11,9 @@ final class FilterPreview {
   private(set) var image: CGImage?
   /// Stays empty when the page cannot be read.
   private(set) var thumbnails: [Filter.Kind: CGImage] = [:]
-  private(set) var hasEnded = false
 
+  /// Holds the full-size photo until it ends.
+  @ObservationIgnored private(set) var analysis: Task<Void, Never>?
   @ObservationIgnored private let draw: @Sendable (Filter) async -> CGImage?
   @ObservationIgnored private var newest: Filter?
   @ObservationIgnored private var isDrawing = false
@@ -21,12 +22,9 @@ final class FilterPreview {
 
   /// Analyses the page at once. `longSide` is the size of the draws, in pixels.
   convenience init(page: URL, store: ScanStore, longSide: Int) {
-    let analysis = Task { try await PreviewPage.analyse(store.heldPhoto(for: page), longSide: longSide) }
-    self.init { filter in try? await analysis.value.draw(filter) }
-    Task {
-      thumbnails = await (try? analysis.value.thumbnails()) ?? [:]
-      hasEnded = true
-    }
+    let analysed = Task { try await PreviewPage.analyse(store.heldPhoto(for: page), longSide: longSide) }
+    self.init { filter in try? await analysed.value.draw(filter) }
+    analysis = Task { thumbnails = await (try? analysed.value.thumbnails()) ?? [:] }
   }
 
   /// Values that arrive during a draw wait, and only the newest of them is drawn.

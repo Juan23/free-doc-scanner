@@ -34,13 +34,8 @@ private struct RootScreen: View {
           }
         }
     }
-    .fullScreenCover(item: $app.capture) { CameraScreen(capture: $0) }
-    .fullScreenCover(item: $app.editing) {
-      app.onEditorClosed?()
-      app.onEditorClosed = nil
-    } content: {
-      PageEditorScreen(editing: $0)
-    }
+    .fullScreenCover(item: $app.capture, onDismiss: app.coverClosed) { CameraScreen(capture: $0) }
+    .fullScreenCover(item: $app.editing, onDismiss: app.coverClosed) { PageEditorScreen(editing: $0) }
     .modifier(AppDialogs(isFront: app.filtering == nil && app.capture == nil && app.editing == nil))
   }
 }
