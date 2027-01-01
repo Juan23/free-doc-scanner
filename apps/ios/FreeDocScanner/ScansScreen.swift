@@ -35,7 +35,7 @@ struct ScansScreen: View {
       Group {
         switch app.history {
         case .loading:
-          DelayedProgress()
+          ProgressView().modifier(ShownAfterOneSecond())
         case .loaded:
           ContentUnavailableView("No Scans", systemImage: "doc", description: Text("Scans stay on this phone."))
         case .failed:
@@ -135,18 +135,5 @@ private struct NoticeRow<Actions: View>: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding()
     .background(.fill.tertiary, in: .rect(cornerRadius: 16))
-  }
-}
-
-private struct DelayedProgress: View {
-  @State private var isShown = false
-
-  var body: some View {
-    ProgressView()
-      .opacity(isShown ? 1 : 0)
-      .task {
-        try? await Task.sleep(for: .seconds(1))
-        isShown = true
-      }
   }
 }

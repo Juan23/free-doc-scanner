@@ -9,7 +9,11 @@ struct FreeDocScannerApp: App {
     WindowGroup {
       RootScreen()
         .environment(app)
-        .task { await app.load() }
+        .task {
+          // Here and not in `load`, which the user can repeat during an export.
+          await app.exporter.removeFiles()
+          await app.load()
+        }
     }
   }
 }
@@ -30,14 +34,7 @@ private struct RootScreen: View {
           }
         }
     }
-    .alert(
-      app.failure.map { Text($0.title) } ?? Text(verbatim: ""), isPresented: Binding { app.failure != nil } set: { if !$0 { app.failure = nil } },
-      presenting: app.failure
-    ) { _ in
-      Button("OK") {}
-    } message: {
-      Text($0.message)
-    }
+    .modifier(AppDialogs(isFront: app.filtering == nil))
   }
 }
 

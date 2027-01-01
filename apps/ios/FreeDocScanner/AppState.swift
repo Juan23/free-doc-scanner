@@ -22,21 +22,34 @@ final class AppState {
   struct Failure {
     let title: LocalizedStringResource
     let message: String
+    var retry: (() -> Void)?
   }
+
+  enum Notice { case pdfSaved, jpegsSaved, photosDenied }
 
   var path: [Route] = []
   var failure: Failure?
+  var notice: Notice?
+  /// The system file exporter is open while this is set.
+  var pdf: PDFFile?
+  /// The filter sheet is open while this is set.
+  var filtering: PageFiltering?
   private(set) var unfinishedScan: UnfinishedScan?
   private(set) var isBusy = false
+  private(set) var progress: PageProgress?
 
   private(set) var scans: [Scan] = []
   private(set) var history = History.loading
   private(set) var hasPendingRotation = false
 
   private var versions: [URL: Int] = [:]
-  private let store: ScanStore
+  let store: ScanStore
+  let exporter: Exporter
 
-  init(store: ScanStore) { self.store = store }
+  init(store: ScanStore, exporter: Exporter = Exporter(processor: EnginePageProcessor())) {
+    self.store = store
+    self.exporter = exporter
+  }
 
   func load() async {
     history = .loading
@@ -151,14 +164,28 @@ final class AppState {
   }
 
   /// Does nothing while other work runs, so a double tap acts once.
-  private func perform(_ failureTitle: LocalizedStringResource, _ work: () async throws -> Void) async {
+  func perform(
+    _ failureTitle: LocalizedStringResource, _ work: () async throws -> Void, retry: (() -> Void)? = nil
+  ) async {
     guard !isBusy else { return }
     isBusy = true
-    defer { isBusy = false }
+    defer {
+      isBusy = false
+      progress = nil
+    }
     do {
       try await work()
     } catch {
-      failure = Failure(title: failureTitle, message: error.localizedDescription)
+      failure = Failure(title: failureTitle, message: error.localizedDescription, retry: retry)
+    }
+  }
+
+  /// Shows the progress of the work that `perform` runs.
+  func reportPages() -> @Sendable (_ page: Int, _ total: Int) -> Void {
+    let progress = PageProgress()
+    self.progress = progress
+    return { page, total in
+      Task { @MainActor in (progress.page, progress.total) = (page, total) }
     }
   }
 
