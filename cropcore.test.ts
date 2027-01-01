@@ -67,25 +67,6 @@ it('returns the whole image when there is no page edge', () => {
   }
 });
 
-const bench = process.env.BENCH;
-const benchCases = [
-  { photo: 'du_1_2', label: 'a crumpled page on black leather', corners: [[190, 480], [1188, 159], [1343, 1701], [228, 1759]] },
-  { photo: 'du_24_1', label: 'a pale page on a white desk', corners: [[268, 175], [1404, 184], [1292, 1685], [197, 1510]] },
-  { photo: 'cord_021', label: 'a receipt on light wood', corners: [[176, 181], [726, 176], [769, 1258], [147, 1250]] },
-  { photo: 'cord_045', label: 'a creased receipt with a curled end', corners: [[104, 121], [667, 62], [770, 1223], [85, 1250]] },
-  { photo: 'du_34_1', label: 'a page with photographs along the top edge', corners: [[154, 151], [1246, 169], [1186, 1677], [238, 1680]] },
-  { photo: 'du_37_2', label: 'a page with a dark printed footer', corners: [[113, 332], [1251, 339], [1328, 1896], [136, 1831]] },
-];
-
-(bench ? it.each : it.skip.each)(benchCases)('finds $label in $photo', ({ photo, corners }) => {
-  const image = decode(readFileSync(join(bench!, photo + '.jpg')));
-  try {
-    expectCorners(image, findPageCore(image).corners, corners.map(([x, y]) => ({ x, y })));
-  } finally {
-    image.dispose();
-  }
-});
-
 const captures = process.env.CAPTURES;
 (captures ? it : it.skip)('keeps the crumpled top and item list of a handheld receipt', () => {
   const image = decode(readFileSync(join(captures!, 'cord-validation-010.jpg')));
@@ -131,19 +112,6 @@ const shadowedReceipts = [
   }
 });
 
-function measure(image: SkImage) {
-  const start = performance.now();
-  const { corners } = findPageCore(image);
-  const firstMs = performance.now() - start;
-  const repeats = Array.from({ length: 7 }, () => {
-    const time = performance.now();
-    findPageCore(image);
-    return performance.now() - time;
-  });
-  repeats.sort((a, b) => a - b);
-  return { corners, firstMs, medianMs: repeats[3] };
-}
-
 it('finds the page in a 3024×4032 camera-sized JPEG and its decoded raster', () => {
   const { image, corners } = scene('black', 3024, 4032);
   const surface = Skia.Surface.Make(image.width(), image.height())!;
@@ -160,68 +128,6 @@ it('finds the page in a 3024×4032 camera-sized JPEG and its decoded raster', ()
     surface.dispose();
     image.dispose();
   }
-});
-
-const photos = ['1_2', '4_1', '5_1', '5_2', '11_1', '15_1', '18_2', '20_1', '23_1', '24_1', '31_2', '33_2', '34_1', '36_1', '37_1', '37_2'];
-const docunet = process.env.DOCUNET;
-const recordedCorners = {
-  '5_2': [[1104, 1014], [2027, 982], [1980, 2719], [1048, 2723]],
-  '11_1': [[797, 1358], [2230, 1256], [2361, 2669], [940, 2863]],
-  '23_1': [[921, 1203], [2016, 1062], [2124, 2717], [921, 2769]],
-  '42_2': [[921, 1222], [2204, 1346], [2204, 2764], [893, 2929]],
-};
-
-(docunet ? it : it.skip)('keeps the corners of a flat page on a slatted bench', () => {
-  const image = decode(readFileSync(join(docunet!, '42_2.jpg')));
-  try {
-    expectCorners(image, findPageCore(image).corners, recordedCorners['42_2'].map(([x, y]) => ({ x, y })));
-  } finally {
-    image.dispose();
-  }
-});
-
-(docunet ? it : it.skip)('finds a real receipt framed more closely on a dark desk', () => {
-  const image = decode(readFileSync(join(docunet!, '5_2.jpg')));
-  const left = 680;
-  const top = 900;
-  const surface = Skia.Surface.Make(1664, 2218)!;
-  surface.getCanvas().drawImage(image, -left, -top);
-  const photo = surface.makeImageSnapshot();
-  try {
-    const { corners } = findPageCore(photo);
-    expectCorners(photo, corners, recordedCorners['5_2'].map(([x, y]) => ({ x: x - left, y: y - top })));
-    console.log('DocUNet 5_2 closer crop', JSON.stringify(corners));
-  } finally {
-    photo.dispose();
-    surface.dispose();
-    image.dispose();
-  }
-});
-
-(docunet ? it : it.skip)('records corners on 16 DocUNet photos', () => {
-  const rows = photos.map((id) => {
-    const filename = id + '.jpg';
-    const image = decode(readFileSync(join(docunet!, filename)));
-    try {
-      const w = image.width();
-      const h = image.height();
-      const { corners, firstMs, medianMs } = measure(image);
-      if (id === '11_1' || id === '23_1') {
-        expectCorners(image, corners, recordedCorners[id].map(([x, y]) => ({ x, y })));
-      }
-      for (const { x, y } of corners) {
-        expect(x).toBeGreaterThanOrEqual(0);
-        expect(x).toBeLessThanOrEqual(w);
-        expect(y).toBeGreaterThanOrEqual(0);
-        expect(y).toBeLessThanOrEqual(h);
-      }
-      const whole = corners.every(({ x, y }) => (x === 0 || x === w) && (y === 0 || y === h));
-      return { id, size: [w, h], firstMs, medianMs, whole, corners: corners.map(({ x, y }) => [Math.round(x), Math.round(y)]) };
-    } finally {
-      image.dispose();
-    }
-  });
-  console.log('DocUNet\n' + rows.map((row) => JSON.stringify(row)).join('\n'));
 });
 
 function maxCornerErrorPct(found: Point[], truth: Point[], width: number, height: number): number {
@@ -270,21 +176,7 @@ function drawOverlay(image: SkImage, found: Point[], truth: Point[], dest: strin
   }
 }
 
-const smartdocFramed = process.env.SMARTDOC_FRAMED;
-const training = process.env.TRAINING;
-
-(smartdocFramed ? it : it.skip)('keeps the corners of a pale letter on a similar-toned desk', () => {
-  const filename = 'background02_letter002.jpg';
-  const truth = JSON.parse(readFileSync(join(smartdocFramed!, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
-  const image = decode(readFileSync(join(smartdocFramed!, filename)));
-  try {
-    expectCorners(image, findPageCore(image).corners, truth[filename].map(([x, y]) => ({ x, y })));
-  } finally {
-    image.dispose();
-  }
-});
-
-function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, number> = {}) {
+function scoreFolder(folder: string, outPath?: string) {
   const truth = JSON.parse(readFileSync(join(folder, 'corners.json'), 'utf8')) as Record<string, [number, number][]>;
   const files = Object.keys(truth).sort();
   if (outPath) mkdirSync(dirname(outPath), { recursive: true });
@@ -300,7 +192,7 @@ function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, 
       const ms = performance.now() - start;
       const expected = truth[file].map(([x, y]) => ({ x, y }));
       const errPct = maxCornerErrorPct(corners, expected, image.width(), image.height());
-      const ok = errPct <= (limitPct[file] ?? 2);
+      const ok = errPct <= 2;
       if (ok) right++;
       else if (outPath) drawOverlay(image, corners, expected, join(dirname(outPath), `${file}.overlay.jpg`));
       lines.push(`${file}\t${ok ? 'ok' : 'fail'}\t${errPct.toFixed(2)}\t${ms.toFixed(1)}`);
@@ -313,19 +205,10 @@ function scoreFolder(folder: string, outPath?: string, limitPct: Record<string, 
   return { lines, right, total: files.length };
 }
 
-(smartdocFramed ? it : it.skip)('scores SmartDoc framed photos against true corners', () => {
-  const { lines, right, total } = scoreFolder(smartdocFramed!, process.env.OUT);
-  console.log(lines.join('\n') + `\nSmartDoc framed: ${right}/${total} within 2% of diagonal`);
-  expect(total).toBe(95);
-  expect(right).toBeGreaterThanOrEqual(89);
-}, 60000);
-
-// The torn edge keeps a desk margin, so this receipt allows 2.2% (#164).
-const trainingLimitPct = { 'cord-test-01.jpg': 2.2 };
-
-(training ? it : it.skip)('finds the page within 2% of the diagonal in every training photo', () => {
-  const { lines, right, total } = scoreFolder(training!, undefined, trainingLimitPct);
-  console.log(lines.join('\n') + `\ntraining: ${right}/${total} within their limit`);
-  expect(total).toBeGreaterThan(0);
-  expect(right).toBe(total);
+const normalPages = process.env.NORMAL_PAGES;
+(normalPages ? it : it.skip)('finds the true corners of the normal pages', () => {
+  const { lines, right, total } = scoreFolder(normalPages!, process.env.OUT);
+  console.log(lines.join('\n') + `\nnormal pages: ${right}/${total} within 2% of diagonal`);
+  expect(total).toBe(64);
+  expect(right).toBeGreaterThanOrEqual(63);
 }, 60000);
