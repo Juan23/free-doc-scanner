@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.juan23.freedocscanner.engine.AndroidPhoto
 import com.juan23.freedocscanner.scan.CaptureFlow
@@ -45,6 +47,7 @@ fun PhoneCapture(
             onDispose(flow::cameraClosed)
         }
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (activity?.isChangingConfigurations != true) flow.appLeft() }
     val picture = remember(state.review?.photo) { state.review?.photo?.picture?.asImageBitmap() }
     val leaveOrGoBack = { if (!flow.back()) flow.leave() }
     BackHandler(onBack = leaveOrGoBack)

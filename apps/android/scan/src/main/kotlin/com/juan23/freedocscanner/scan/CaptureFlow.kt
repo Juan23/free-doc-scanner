@@ -8,11 +8,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -52,6 +55,7 @@ class CaptureFlow<P : Photo>(
 
     /** Takes a photo with the camera that is open now. */
     private val openCamera = MutableStateFlow<(suspend () -> File)?>(null)
+    private val departures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     init {
         showPages()
@@ -68,6 +72,11 @@ class CaptureFlow<P : Photo>(
 
     fun cameraClosed() {
         openCamera.value = null
+    }
+
+    /** The app takes no photo by itself when the user comes back. */
+    fun appLeft() {
+        departures.tryEmit(Unit)
     }
 
     /**
@@ -91,9 +100,11 @@ class CaptureFlow<P : Photo>(
 
     private suspend fun photoDespiteTurn(camera: suspend () -> File): File = try {
         camera()
-    } catch (_: PhotoLostToTurn) {
+    } catch (lost: PhotoLostToTurn) {
         // The closed camera can still be the open one here, because the photo is lost before its screen goes.
-        openCamera.filterNotNull().first { it !== camera }()
+        val nextCamera = openCamera.filter { it != null && it !== camera }
+        val next = merge(nextCamera, departures.map { null }).first() ?: throw lost
+        next()
     }
 
     /** Opens corner review for an accepted page. */

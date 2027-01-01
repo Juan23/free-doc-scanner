@@ -148,6 +148,22 @@ class CaptureFlowTest {
     }
 
     @Test
+    fun `a photo lost to a turn is not taken again after the user left the app`() = runTest {
+        val flow = flow()
+        flow.takePhoto { throw PhotoLostToTurn(IOException()) }
+        runCurrent()
+        flow.appLeft()
+        runCurrent()
+        flow.cameraOpened(camera("by itself"))
+        advanceUntilIdle()
+
+        assertNull(flow.state.value.review)
+        assertFalse(File(phone.root, "camera-by itself.jpg").exists())
+        assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
+        assertTrue(flow.state.value.canTakePhoto)
+    }
+
+    @Test
     fun `a photo lost to two turns is reported`() = runTest {
         val flow = flow()
         flow.takePhoto { throw PhotoLostToTurn(IOException()) }
