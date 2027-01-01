@@ -1,9 +1,16 @@
 package com.juan23.freedocscanner.scan
 
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import javax.imageio.ImageIO
 
 internal val PAGE = Quad(listOf(Point(0.0, 0.0), Point(20.0, 0.0), Point(20.0, 30.0), Point(0.0, 30.0)))
+
+/** A black picture. */
+internal fun jpegOf(width: Int, height: Int, type: Int = BufferedImage.TYPE_INT_RGB): ByteArray =
+    ByteArrayOutputStream().also { ImageIO.write(BufferedImage(width, height, type), "jpg", it) }.toByteArray()
 
 /** Files hold text in place of pictures, and each engine step adds its name to the text. */
 internal class FakeEngine : ScanEngine<FakeEngine.FakePhoto> {
@@ -23,7 +30,8 @@ internal class FakeEngine : ScanEngine<FakeEngine.FakePhoto> {
     override fun turn(jpeg: ByteArray, clockwiseQuarterTurns: Int): ByteArray =
         "turn$clockwiseQuarterTurns ${work("turn", jpeg.decodeToString())}".toByteArray()
 
-    override fun shrink(jpeg: ByteArray, width: Int, height: Int): ByteArray = error("Not used")
+    override fun shrink(jpeg: ByteArray, width: Int, height: Int): ByteArray =
+        jpegOf(width, height).also { steps += "shrink ${width}x$height" }
 
     private fun work(step: String, content: String): String {
         beforeStep("$step $content")
