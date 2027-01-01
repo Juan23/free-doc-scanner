@@ -83,6 +83,31 @@ const wholePhoto: Quad = [
   { x: 0, y: H },
 ];
 
+it('reviews and saves a photo with one decode and the same page bytes as cropPage', async () => {
+  const uri = 'file:///cache/photo.jpg';
+  const expected = 'file:///cache/expected.jpg';
+  const actual = 'file:///cache/actual.jpg';
+  mockFiles.set(uri, photo(tilted, 'rgb(92,70,52)'));
+  const { corners } = await findPage(uri);
+  await cropPage(uri, corners, expected);
+
+  const decode = jest.spyOn(Skia.Image, 'MakeImageFromEncoded');
+  try {
+    const reviewed = await reviewPhoto(uri);
+    try {
+      expect(reviewed.corners).toEqual(corners);
+      await reviewed.crop(reviewed.corners, actual);
+    } finally {
+      reviewed.dispose();
+    }
+    expect(decode).toHaveBeenCalledTimes(1);
+  } finally {
+    decode.mockRestore();
+  }
+
+  expect(mockFiles.get(actual)).toEqual(mockFiles.get(expected));
+}, 30000);
+
 it('rejects cropping a reviewed photo after use or disposal', async () => {
   const uri = 'file:///cache/photo.jpg';
   const dest = 'file:///cache/page.jpg';

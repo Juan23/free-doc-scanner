@@ -6,7 +6,7 @@ This is a scanner app. Its user wants a scan: they put a page, a receipt, a form
 
 - Do not build or test for photos that a user who wants a scan does not take: a small page in a corner of the frame, a page partly outside the photo, a striped or checked tablecloth, objects in odd places next to the page. Leave such photos as the code handles them today.
 - Do not add grids of synthetic test cases (sizes times angles times backgrounds) for one rule. One test for each behaviour a real user needs.
-- Judge a change on real scans of normal pages: DocUNet and SmartDoc photos, and photos taken with the app. A change that helps only synthetic or odd photos is not worth its code.
+- Judge a change on real scans of normal pages: SmartDoc and CORD photos, and photos taken with the app. A change that helps only synthetic or odd photos is not worth its code.
 - When an edge-case rule costs scan or filter quality, speed or clear code, remove it rather than add another rule around it.
 - A review finding that only an odd or synthetic photo shows does not block: list it under "Not filed" in the pull request and move on.
 

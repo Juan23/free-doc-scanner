@@ -127,6 +127,29 @@ it('keeps a saturated green receipt green and even, with dark text', () => {
   }
 });
 
+it('keeps a strongly coloured cover coloured and the faint lines in its white box', () => {
+  const photo = drawnPhoto(360, 480, (canvas, kit) => {
+    canvas.clear(kit.Color(96, 52, 168));
+    const paint = new kit.Paint();
+    paint.setColor(kit.Color(238, 238, 238));
+    canvas.drawRect(kit.XYWHRect(60, 200, 240, 120), paint);
+    paint.setColor(kit.Color(205, 205, 205));
+    canvas.drawRect(kit.XYWHRect(80, 260, 200, 3), paint);
+    paint.delete();
+  });
+  try {
+    cleaned(photo, output => {
+      const [red, green, blue] = pixel(output, 180, 100);
+      expect(blue - red).toBeGreaterThan(60);
+      expect(red - green).toBeGreaterThan(20);
+      expect(Math.min(...pixel(output, 180, 220))).toBeGreaterThanOrEqual(250);
+      expect(Math.max(...pixel(output, 180, 261).slice(0, 3))).toBeLessThan(245);
+    });
+  } finally {
+    photo.dispose();
+  }
+});
+
 it('whitens white paper under warm or cool light and keeps its text dark', () => {
   for (const light of [[236, 200, 160], [180, 203, 238]]) {
     const photo = drawnPhoto(360, 480, (canvas, kit) => {
