@@ -17,9 +17,12 @@ add_library(fds_engine STATIC
   src/clean.cpp
   src/engine.cpp
   src/find_page.cpp
+  src/ink.cpp
   src/parallel.cpp
+  src/reading.cpp
   src/resample.cpp
   src/straighten.cpp
+  src/strokes.cpp
   src/upright.cpp)
 target_include_directories(fds_engine PUBLIC include PRIVATE src)
 target_compile_features(fds_engine PUBLIC cxx_std_20)
