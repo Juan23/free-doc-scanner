@@ -8,6 +8,9 @@ from pathlib import Path
 
 START = re.compile(r'\bText\(|\b(?:text|contentDescription)\s*=(?!=)')
 NAME = re.compile(r'\$[A-Za-z_]\w*')
+COMPARED_BEFORE = re.compile(r'(?:[=!]=|\bin)$')
+COMPARED_AFTER = re.compile(r'\s*(?:[=!]=|!?in\b)')
+BRANCH_CONDITION = re.compile(r'\s*(?:->|,)')
 CONTINUES = re.compile(r'\s*(?:\?:|\?\.|\.|else\b)')
 UNFINISHED = re.compile(r'(?:\?:|[=+(]|->|\belse)\s*$')
 SKIPPED_FOLDERS = {'build', '.build', 'test', 'androidTest'}
@@ -74,6 +77,17 @@ def without_comments(code):
     return ''.join(kept)
 
 
+def without_strings(code):
+    """The code with a space in place of each character of a string."""
+    kept = []
+    at = 0
+    while at < len(code):
+        end = end_of_string(code, at)[0] if code[at] == '"' else at + 1
+        kept.append(re.sub(r'[^\n]', ' ', code[at:end]) if code[at] == '"' else code[at])
+        at = end
+    return ''.join(kept)
+
+
 def role_of_bracket(before, bracket):
     """What the bracket after the code `before` holds: a value of the expression, a condition or a call's arguments."""
     if bracket == '{' or before.endswith('->') or re.search(r'\belse$', before):
@@ -93,8 +107,9 @@ def fixed_texts(code, start):
         before = code[start:at].rstrip()
         if character == '"':
             end, words = end_of_string(code, at)
-            is_branch_condition = brackets and re.match(r'\s*(?:->|,)', code[end:])
-            if words and not is_branch_condition and all(role == 'value' for role in brackets):
+            is_condition = (COMPARED_BEFORE.search(before) or COMPARED_AFTER.match(code, end)
+                            or brackets and BRANCH_CONDITION.match(code, end))
+            if words and not is_condition and all(role == 'value' for role in brackets):
                 yield at
             after_condition = False
             at = end
@@ -122,7 +137,7 @@ def main(folder):
         source = path.read_text(encoding='utf-8')
         code = without_comments(source)
         lines = source.split('\n')
-        numbers = {code.count('\n', 0, at) for start in START.finditer(code) for at in fixed_texts(code, start.end())}
+        numbers = {code.count('\n', 0, at) for start in START.finditer(without_strings(code)) for at in fixed_texts(code, start.end())}
         for number in sorted(numbers):
             if not re.search(r'design-ok: .+', lines[number]):
                 print(f'{path}:{number + 1}:{lines[number].strip()}')

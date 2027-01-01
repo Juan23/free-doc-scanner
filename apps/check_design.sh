@@ -43,21 +43,21 @@ check_network_permission() {
 check_gradle_warnings() {
   local file setting files
   files=$(find android -mindepth 2 -name build.gradle.kts -not -path '*/build/*')
-  for file in ${files:-android/app/build.gradle.kts}; do
+  while IFS= read -r file; do
     for setting in warningsAsErrors abortOnError allWarningsAsErrors; do
       if ! grep -qsE "^ *$setting(\.set\(true\)| *= *true)" "$file"; then
         printf 'Every warning is an error: set %s = true in %s.\n\n' "$setting" "$file"
         failed=1
       fi
     done
-  done
+  done <<<"${files:-android/app/build.gradle.kts}"
 }
 
 # The setting on the project covers every target. A setting on one target leaves the others out.
 check_xcode_warnings() {
   local file files missing
   files=$(find ios -name project.pbxproj -not -path '*/build/*')
-  for file in ${files:-ios/project.pbxproj}; do
+  while IFS= read -r file; do
     missing=$(awk '
       / = \{$/ { object = $1 }
       /isa = PBXProject;/ { project = 1 }
@@ -76,7 +76,7 @@ check_xcode_warnings() {
         "$(paste -s -d ' ' - <<<"$missing")" "$file"
       failed=1
     fi
-  done
+  done <<<"${files:-ios/project.pbxproj}"
 }
 
 check_android() {

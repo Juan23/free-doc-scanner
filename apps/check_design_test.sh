@@ -28,7 +28,15 @@ Text(
     },
 )
 val text = stringResource(R.string.scans)
-log("Not on the screen")
+Text(pages.first { it.id == "cover" }.title)
+Text(
+    when {
+        "dark" == mode && on -> stringResource(R.string.dark)
+        mode in "light" && on -> stringResource(R.string.light)
+        else -> "$count"
+    },
+)
+log("Not on the screen, text=$count")
 // Text("Save")
 Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.save), Modifier.testTag("save"))
 Text(
@@ -75,6 +83,11 @@ refuses() {
 
 good_app
 expect passes "a good app"
+
+good_app
+mv "$sample/ios/App.xcodeproj" "$sample/ios/Doc Scanner.xcodeproj"
+mv "$sample/android/app" "$sample/android/doc scanner"
+expect passes "a good app with a space in its folders"
 
 readonly SCREEN=android/app/Scans.kt MANIFEST=android/app/AndroidManifest.xml SWIFT=ios/Scans.swift
 refuses $SCREEN 'Text("Save")'
