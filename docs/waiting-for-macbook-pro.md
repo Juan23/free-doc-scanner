@@ -42,10 +42,9 @@ The iOS work is on `claude/project-thread-5i1o8o`. It continues `975bfee`, the l
 - Peak memory and smooth scrolling.
 - iPad, and iOS versions before 27.
 
-**Compare with the MacBook Pro.** These parts were written again on the m1air, because they were not in `975bfee`. If the MacBook Pro has its own copy, compare the two and keep the better one.
+**Early camera draft.** `7e14d3d` on `claude/project-thread-o8md2i` holds an early camera draft and a handoff note. The code here replaces both. Do not merge them.
 
-- The camera protocol and its two versions.
-- Page rotation in `apps/ios/Storage`, and the trim rule for scan names.
+**Review closely.** Nobody has compared `apps/ios/Storage` line by line with `scans.ts`, `draft.ts` and `clean.ts`.
 
 **Only an iPhone can prove**
 
