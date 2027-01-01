@@ -29,6 +29,7 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.juan23.freedocscanner.scan.PhotoLostToTurn
 import java.io.File
 import java.io.IOException
 import kotlin.time.Duration.Companion.seconds
@@ -55,6 +56,15 @@ interface Camera {
     suspend fun takePhoto(): File
 
     fun setTorch(on: Boolean)
+}
+
+/** [isTurning] tells whether the screen is made again, which closes the camera and stops its photo. */
+internal suspend fun Camera.takePhoto(isTurning: () -> Boolean): File = try {
+    takePhoto()
+} catch (error: CancellationException) {
+    throw error
+} catch (error: Exception) {
+    throw if (isTurning()) PhotoLostToTurn(error) else error
 }
 
 internal const val CACHED_PHOTO_PREFIX = "photo"

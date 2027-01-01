@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -29,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,9 +57,10 @@ import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.LibraryState
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.scan.UnfinishedScan
-import kotlinx.coroutines.delay
+import com.juan23.freedocscanner.shownAfterDelay
+import com.juan23.freedocscanner.theme.isTurnedPhone
+import com.juan23.freedocscanner.theme.isWideWindow
 
-private const val LOADING_DELAY_MS = 1_000L
 
 /** The saved scans, newest first. [onDiscard] runs after the user has confirmed. */
 @Composable
@@ -71,7 +74,9 @@ fun ScansScreen(
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val isTurned = isTurnedPhone()
+    val scrollBehavior =
+        if (isTurned) TopAppBarDefaults.pinnedScrollBehavior() else TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val gridState = rememberLazyGridState()
     val isAtTop by remember { derivedStateOf { !gridState.canScrollBackward } }
     OnNewTopItem(state) {
@@ -82,10 +87,9 @@ fun ScansScreen(
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
-            LargeFlexibleTopAppBar(
-                title = { Text(stringResource(R.string.library_scans)) },
-                scrollBehavior = scrollBehavior,
-            )
+            val title: @Composable () -> Unit = { Text(stringResource(R.string.library_scans)) }
+            if (isTurned) TopAppBar(title, scrollBehavior = scrollBehavior)
+            else LargeFlexibleTopAppBar(title, scrollBehavior = scrollBehavior)
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
@@ -211,10 +215,22 @@ private fun MessageCard(
     actions: @Composable () -> Unit,
 ) {
     OutlinedCard(modifier.widthIn(max = MESSAGE_MAX_WIDTH).fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium)
-            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+        val text: @Composable (Modifier) -> Unit = { space ->
+            Column(space, Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (isWideWindow()) {
+            Row(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                text(Modifier.weight(1f))
+                actions()
+            }
+        } else {
+            Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+                text(Modifier)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { actions() }
+            }
         }
     }
 }
@@ -222,11 +238,7 @@ private fun MessageCard(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Loading(modifier: Modifier = Modifier) {
-    var isShown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(LOADING_DELAY_MS)
-        isShown = true
-    }
+    val isShown = shownAfterDelay(Unit) != null
     Box(modifier.fillMaxWidth().padding(vertical = EMPTY_STATE_MARGIN), contentAlignment = Alignment.Center) {
         if (isShown) LoadingIndicator()
     }

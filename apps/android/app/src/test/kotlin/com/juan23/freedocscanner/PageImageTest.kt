@@ -54,6 +54,12 @@ class PageImageTest {
     }
 
     @Test
+    fun aLongPageIsNeverTooLargeToDraw() {
+        assertEquals(2, sampleSize(IntSize(4000, 6900), shown = IntSize(2100, 2100)))
+        assertEquals(1, sampleSize(IntSize(3000, 4000), shown = IntSize(2100, 2100)))
+    }
+
+    @Test
     fun showsTheChangedFileAfterTheAppStartsAgain() {
         val page = drawnPage(folder.newFile("p1.jpg"), paper = 0xFFFFFFFF.toInt())
         var start by mutableStateOf(1)

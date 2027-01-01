@@ -3,9 +3,9 @@ package com.juan23.freedocscanner.editor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
@@ -20,10 +20,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.IntSize
+import androidx.core.graphics.Insets
+import androidx.core.graphics.get
+import androidx.core.graphics.luminance
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.drawToBitmap
 import com.juan23.freedocscanner.RecordedHaptics
 import com.juan23.freedocscanner.drawnPage
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
+import com.juan23.freedocscanner.theme.AppTheme
 import com.juan23.freedocscanner.theme.PhotoTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -33,6 +40,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w400dp-h800dp-160dpi")
@@ -205,7 +213,7 @@ class EditorScreensTest {
     }
 
     @Composable
-    private fun Sheet(page: EditedPage, onPageSpaceChange: (IntSize) -> Unit = {}) = PhotoTheme {
+    private fun Sheet(page: EditedPage, onPageSpaceChange: (IntSize) -> Unit = {}) = AppTheme {
         FilterPagesSheet(
             page,
             pageCount = 3,
@@ -233,6 +241,51 @@ class EditorScreensTest {
         rule.onNodeWithText("Original").performClick()
         rule.onNodeWithContentDescription("Close").performClick()
         assertEquals(listOf("filter original 1.0", "dismiss"), events)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-notnight-160dpi")
+    fun theLightSideSheetStaysBelowTheWhiteStatusIcons() {
+        rule.setContent { Sheet(pages(1).single()) }
+        val window = rule.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
+        val statusBar = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0)).build()
+        rule.runOnIdle { ViewCompat.dispatchApplyWindowInsets(window, statusBar) }
+
+        val picture = rule.runOnIdle { window.drawToBitmap() }
+        assertTrue(picture[780, 12].luminance < 0.2f, "the sheet is behind the status icons")
+        assertTrue(picture[780, 36].luminance > 0.8f, "no sheet under the status bar")
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-notnight-160dpi")
+    fun theLightSideSheetStaysBesideTheWhiteNavigationButtons() {
+        rule.setContent { Sheet(pages(1).single()) }
+        val window = rule.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
+        val buttons = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 48, 0))
+            .setInsets(WindowInsetsCompat.Type.tappableElement(), Insets.of(0, 0, 48, 0))
+            .build()
+        rule.runOnIdle { ViewCompat.dispatchApplyWindowInsets(window, buttons) }
+
+        val picture = rule.runOnIdle { window.drawToBitmap() }
+        assertTrue(picture[776, 180].luminance < 0.2f, "the sheet is behind the navigation buttons")
+        assertTrue(picture[744, 340].luminance > 0.8f, "no sheet beside the navigation buttons")
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-160dpi")
+    fun navigationButtonsBesideThePageTakeNoRoomFromItTwice() {
+        var space = IntSize.Zero
+        rule.setContent { Sheet(pages(1).single()) { space = it } }
+        val window = rule.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
+        val widthBefore = rule.runOnIdle { space.width }
+        val buttons = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(48, 0, 0, 0))
+            .setInsets(WindowInsetsCompat.Type.tappableElement(), Insets.of(48, 0, 0, 0))
+            .build()
+        rule.runOnIdle { ViewCompat.dispatchApplyWindowInsets(window, buttons) }
+
+        assertEquals(widthBefore - 48, rule.runOnIdle { space.width })
     }
 
     @Test

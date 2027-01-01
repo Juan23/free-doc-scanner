@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -36,6 +37,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.scan.UnfinishedScan
+import com.juan23.freedocscanner.theme.isTurnedPhone
+import kotlinx.coroutines.flow.first
 
 /** Asks before the unfinished scan is discarded, because a discard has no undo. */
 @Composable
@@ -112,8 +115,7 @@ private fun QuestionDialog(
 fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val state = rememberTextFieldState(name, TextRange(0, name.length))
     val focus = remember { FocusRequester() }
-    val windowSize = LocalWindowInfo.current.containerDpSize
-    val isShort = windowSize.height < SHORT_WINDOW && windowSize.width > windowSize.height
+    val isTurned = isTurnedPhone()
     val onSave = { onDismiss(); onRename(state.text.toString()) }
     val field: @Composable (Modifier) -> Unit = { space ->
         OutlinedTextField(
@@ -125,13 +127,19 @@ fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit
             onKeyboardAction = { onSave() },
             lineLimits = TextFieldLineLimits.SingleLine,
         )
+        val window = LocalWindowInfo.current
+        // Android opens the keyboard only for a window that has the focus.
+        LaunchedEffect(window) {
+            snapshotFlow { window.isWindowFocused }.first { it }
+            focus.requestFocus()
+        }
     }
     val save: @Composable () -> Unit = { TextButton(onSave) { Text(stringResource(R.string.library_save)) } }
     val cancel: @Composable () -> Unit = { TextButton(onDismiss) { Text(stringResource(R.string.library_cancel)) } }
     // The dialog fills the window, because only then does it learn how much of it the keyboard covers.
     val aboveKeyboard = modifier.fillMaxHeight().safeDrawingPadding().padding(horizontal = 24.dp).wrapContentHeight()
     val window = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
-    if (isShort) {
+    if (isTurned) {
         BasicAlertDialog(onDismiss, aboveKeyboard, window) {
             Surface(shape = AlertDialogDefaults.shape, color = AlertDialogDefaults.containerColor) {
                 Row(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
@@ -152,8 +160,4 @@ fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit
             properties = window,
         )
     }
-    LaunchedEffect(isShort) { focus.requestFocus() }
 }
-
-/** Material's limit for a window of compact height. */
-private val SHORT_WINDOW = 480.dp

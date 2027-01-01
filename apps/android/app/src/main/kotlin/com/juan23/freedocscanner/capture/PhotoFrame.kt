@@ -1,18 +1,19 @@
 package com.juan23.freedocscanner.capture
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.juan23.freedocscanner.scan.Point
 import com.juan23.freedocscanner.scan.Quad
 import kotlin.math.min
 
-/** Where the whole photo sits in the [space] of corner review. Screen lengths are in pixels. */
-internal class PhotoFrame(photoWidth: Int, photoHeight: Int, space: Size) {
+/** Where the whole photo sits in the [space] that corner review gives it. Screen lengths are in pixels. */
+internal class PhotoFrame(photoWidth: Int, photoHeight: Int, space: Rect) {
     val scale: Float = min(space.width / photoWidth, space.height / photoHeight).coerceAtLeast(0f)
 
     val size: Size = Size(photoWidth * scale, photoHeight * scale)
 
-    val topLeft: Offset = Offset((space.width - size.width) / 2, (space.height - size.height) / 2)
+    val topLeft: Offset = space.center - Offset(size.width, size.height) / 2f
 
     fun onScreen(point: Point): Offset = topLeft + Offset(point.x.toFloat(), point.y.toFloat()) * scale
 

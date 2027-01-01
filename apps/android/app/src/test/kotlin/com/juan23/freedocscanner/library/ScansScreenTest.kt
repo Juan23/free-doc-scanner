@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -16,6 +17,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.juan23.freedocscanner.scan.Draft
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
@@ -26,6 +29,7 @@ import com.juan23.freedocscanner.theme.AppTheme
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -86,6 +90,24 @@ class ScansScreenTest {
         rule.onNodeWithText("Resume").performClick()
 
         assertEquals(listOf("resume"), events)
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-160dpi")
+    fun `a turned phone shows the scans under an unfinished scan`() {
+        show(many.copy(unfinished = ready))
+
+        val firstScan = rule.onNodeWithText("Scan 0").getBoundsInRoot()
+        assertTrue(firstScan.top < 411.dp / 2, "the first scan is at $firstScan")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h340dp-land-160dpi", fontScale = 2f)
+    fun `the unfinished card keeps its text readable in a small window with large text`() {
+        show(LibraryState(isLoading = false, unfinished = ready))
+
+        val text = rule.onNodeWithText("Unfinished scan").getBoundsInRoot()
+        assertTrue(text.width > 150.dp, "the text is at $text")
     }
 
     @Test fun `an unfinished scan is discarded only after a question`() {

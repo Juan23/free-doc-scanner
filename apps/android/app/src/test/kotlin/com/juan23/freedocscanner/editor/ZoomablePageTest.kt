@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -57,6 +58,59 @@ class ZoomablePageTest {
             up(1)
         }
         assertEquals(PageZoom(2f, Offset.Zero), zoom)
+    }
+
+    @Test
+    fun `a page pinched back to almost its own size fits its space again`() {
+        zoom = PageZoom(2f, Offset(30f, 0f))
+        show()
+        rule.onNodeWithTag("page").performTouchInput {
+            down(0, center - Offset(52f, 0f))
+            down(1, center + Offset(52f, 0f))
+            updatePointerTo(0, center - Offset(28f, 0f))
+            updatePointerTo(1, center + Offset(28f, 0f))
+            move()
+        }
+        rule.runOnIdle { assertEquals(1.08f, zoom.scale, absoluteTolerance = 0.01f) }
+
+        rule.onNodeWithTag("page").performTouchInput {
+            up(0)
+            up(1)
+        }
+        rule.runOnIdle { assertEquals(PageZoom(), zoom) }
+    }
+
+    @Test
+    fun `the last step of a pinch counts when the fingers lift in the same frame`() {
+        zoom = PageZoom(2f)
+        show()
+        rule.onNodeWithTag("page").performTouchInput {
+            down(0, center - Offset(52f, 0f))
+            down(1, center + Offset(52f, 0f))
+            updatePointerTo(0, center - Offset(40f, 0f))
+            updatePointerTo(1, center + Offset(40f, 0f))
+            move()
+            updatePointerTo(0, center - Offset(28f, 0f))
+            updatePointerTo(1, center + Offset(28f, 0f))
+            move()
+            up(0)
+            up(1)
+        }
+        rule.runOnIdle { assertEquals(PageZoom(), zoom) }
+    }
+
+    @Test
+    fun `a double tap moves to the new size`() {
+        show()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("page").performTouchInput { doubleClick() }
+
+        val sizes = List(30) {
+            rule.mainClock.advanceTimeByFrame()
+            zoom.scale
+        }
+        assertTrue(sizes.any { it > 1f && it < PageZoom.DOUBLE_TAP_SCALE }, "sizes $sizes")
+        assertEquals(PageZoom.DOUBLE_TAP_SCALE, sizes.last())
     }
 
     @Test
@@ -105,6 +159,6 @@ class ZoomablePageTest {
                 advanceEventTime(100)
             }
         }
-        assertEquals(PageZoom(), zoom)
+        rule.runOnIdle { assertEquals(PageZoom(), zoom) }
     }
 }

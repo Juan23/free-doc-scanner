@@ -14,7 +14,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -105,6 +107,70 @@ class CaptureFlowTest {
         flow.nextPage()
         advanceUntilIdle()
         assertEquals(listOf(false), readyDuringCrop)
+        assertTrue(flow.state.value.canTakePhoto)
+    }
+
+    @Test
+    fun `a camera that does not answer is reported, and its late photo is not added`() = runTest {
+        val flow = flow()
+        val stuck = CompletableDeferred<File>()
+        flow.takePhoto { stuck.await() }
+        advanceTimeBy(11_000)
+        assertEquals(CaptureProblem.CameraNotAnswering, flow.state.value.problem)
+        assertEquals(true, flow.state.value.problem?.needsNewCamera)
+        assertTrue(flow.state.value.canTakePhoto)
+
+        flow.takePhoto(camera("second"))
+        stuck.complete(photo("late"))
+        advanceUntilIdle()
+        assertEquals("second", flow.state.value.review?.photo?.content)
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(1, savedPages().size)
+    }
+
+    @Test
+    fun `a photo lost to a turn is taken again by the camera that opens after it, one time`() = runTest {
+        val flow = flow()
+        val closed = suspend { throw PhotoLostToTurn(IOException()) }
+        flow.cameraOpened(closed)
+        flow.takePhoto(closed)
+        runCurrent()
+        assertEquals(CaptureActivity.TakingPhoto, flow.state.value.activity)
+
+        flow.cameraClosed()
+        flow.cameraOpened(camera("after the turn"))
+        advanceUntilIdle()
+        assertEquals("after the turn", flow.state.value.review?.photo?.content)
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(listOf("clean@1.0 crop after the turn"), savedPages())
+    }
+
+    @Test
+    fun `a photo lost to a turn is not taken again after the user left the app`() = runTest {
+        val flow = flow()
+        flow.takePhoto { throw PhotoLostToTurn(IOException()) }
+        runCurrent()
+        flow.appLeft()
+        runCurrent()
+        flow.cameraOpened(camera("by itself"))
+        advanceUntilIdle()
+
+        assertNull(flow.state.value.review)
+        assertFalse(File(phone.root, "camera-by itself.jpg").exists())
+        assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
+        assertTrue(flow.state.value.canTakePhoto)
+    }
+
+    @Test
+    fun `a photo lost to two turns is reported`() = runTest {
+        val flow = flow()
+        flow.takePhoto { throw PhotoLostToTurn(IOException()) }
+        flow.cameraOpened { throw PhotoLostToTurn(IOException()) }
+        advanceTimeBy(1_000)
+
+        assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
         assertTrue(flow.state.value.canTakePhoto)
     }
 
