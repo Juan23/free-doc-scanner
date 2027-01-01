@@ -9,7 +9,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,20 +25,24 @@ fun rememberCameraAccess(): CameraAccess {
     val context = LocalContext.current
     var isGranted by remember { mutableStateOf(context.hasCamera()) }
     var isAnswered by rememberSaveable { mutableStateOf(false) }
-    var isAsking by rememberSaveable { mutableStateOf(false) }
-    val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        isGranted = granted
+    var isAsked by rememberSaveable { mutableStateOf(false) }
+    val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answers ->
+        val answer = answers[Manifest.permission.CAMERA]
+        isGranted = answer == true
         isAnswered = true
-    }
-    LaunchedEffect(Unit) {
-        if (isGranted || isAsking) return@LaunchedEffect
-        isAsking = true
-        question.launch(Manifest.permission.CAMERA)
+        // Without an answer, the user left the question with the Home button. It comes again when they are back.
+        isAsked = answer != null
     }
     LifecycleResumeEffect(Unit) {
         isGranted = context.hasCamera()
-        // The answer itself is lost when the system stops the app while it asks.
-        if (isAsking) isAnswered = true
+        if (isGranted || isAsked) {
+            // The answer itself is lost when the system stops the app while it asks.
+            isAnswered = true
+        } else {
+            isAsked = true
+            isAnswered = false
+            question.launch(arrayOf(Manifest.permission.CAMERA))
+        }
         onPauseOrDispose {}
     }
     return when {
