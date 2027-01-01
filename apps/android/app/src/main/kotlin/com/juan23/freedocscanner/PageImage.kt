@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 /**
  * A page or a photo, decoded at about the size that it is shown. Give it a fixed size.
  * [version] comes from `LibraryState.pageVersions` and makes a changed file load again.
+ * [onLoaded] gets the version whose picture is now on the screen.
  */
 @Composable
 fun PageImage(
@@ -37,11 +39,16 @@ fun PageImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
     alignment: Alignment = Alignment.Center,
+    onLoaded: (version: Int) -> Unit = {},
 ) {
     var size by remember { mutableStateOf(IntSize.Zero) }
+    val currentOnLoaded by rememberUpdatedState(onLoaded)
     Box(modifier.onSizeChanged { size = it }) {
         val picture by produceState(PagePictures.cached(file, version, size), file, version, size) {
-            if (size != IntSize.Zero) value = withContext(Dispatchers.IO) { PagePictures.load(file, version, size) } ?: value
+            if (size == IntSize.Zero) return@produceState
+            val loaded = withContext(Dispatchers.IO) { PagePictures.load(file, version, size) } ?: return@produceState
+            value = loaded
+            currentOnLoaded(version)
         }
         picture?.let { Image(it, contentDescription, Modifier.fillMaxSize(), alignment, contentScale) }
     }
