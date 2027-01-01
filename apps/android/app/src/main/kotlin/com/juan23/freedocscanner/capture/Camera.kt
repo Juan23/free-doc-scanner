@@ -7,6 +7,7 @@ import android.util.Size
 import android.view.Display
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.core.SurfaceRequest
@@ -21,16 +22,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.asFlow
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import java.io.File
+import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 /** The phone's camera, as far as the capture screens need it. The shutter is always the user's. */
@@ -54,6 +65,16 @@ internal fun drawableSizes(sizes: List<Size>): List<Size> =
 private val Size.pixels: Long get() = width.toLong() * height
 
 private const val MAX_PIXELS = 20_000_000L
+
+/** CameraX keeps trying without an error while another app has the camera. True in the flow means open. */
+internal suspend fun Flow<Boolean>.failWhenClosedTooLong() = distinctUntilChanged().collectLatest { isOpen ->
+    if (!isOpen) {
+        delay(OPENING_TIME)
+        throw IOException("The camera did not open")
+    }
+}
+
+private val OPENING_TIME = 5.seconds
 
 /** The back camera through CameraX. Call it on the main thread. */
 class PhoneCamera(context: Context) : Camera, AutoCloseable {
@@ -90,6 +111,9 @@ class PhoneCamera(context: Context) : Camera, AutoCloseable {
             open = camera
             mutableHasTorch.value = camera.cameraInfo.hasFlashUnit()
             camera.cameraControl.enableTorch(isTorchOn)
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                camera.cameraInfo.cameraState.asFlow().map { it.type == CameraState.Type.OPEN }.failWhenClosedTooLong()
+            }
             awaitCancellation()
         } finally {
             open = null

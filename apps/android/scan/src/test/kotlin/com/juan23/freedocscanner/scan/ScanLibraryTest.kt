@@ -136,6 +136,20 @@ class ScanLibraryTest {
     }
 
     @Test
+    fun `leaving the camera shows the pages that a failed save already added`() = runTest {
+        saveScan("100", "a")
+        draftAddingTo("100")
+        val library = library()
+        library.resume()
+        advanceUntilIdle()
+        File(scans.folder("100"), "p9.jpg").writeText("added")
+        library.captureEnded(CaptureEnd.Left)
+        advanceUntilIdle()
+
+        assertEquals(listOf("a", "added"), library.only.pages.map(File::readText))
+    }
+
+    @Test
     fun `an unreadable or orphaned unfinished scan can only be discarded`() = runTest {
         draftAddingTo("100")
         val library = library()

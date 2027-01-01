@@ -77,9 +77,14 @@ class ScanLibrary(
     }
 
     fun captureEnded(end: CaptureEnd) {
+        val left = state.value.capture?.takeIf { end == CaptureEnd.Left }
         mutableState.update { it.copy(capture = null) }
         if (end is CaptureEnd.Saved) show(end.scan.id, end.scan)
-        act(LibraryProblem.ScansNotLoaded) { readUnfinished() }
+        act(LibraryProblem.ScansNotLoaded) {
+            readUnfinished()
+            // A save that stopped partway can have added pages already.
+            left?.let { readAgain(it.scanId) }
+        }
     }
 
     fun discardUnfinished() = act(LibraryProblem.NotDiscarded) {

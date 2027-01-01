@@ -86,6 +86,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.core:core:1.20.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
+    implementation("androidx.lifecycle:lifecycle-livedata:2.11.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:2.11.1")
@@ -95,5 +96,6 @@ dependencies {
     testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
     testImplementation(kotlin("test-junit"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
