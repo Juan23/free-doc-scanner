@@ -86,6 +86,16 @@ class CameraAccessTest {
     }
 
     @Test
+    fun asksAgainAfterAPermissionForThisTimeOnly() {
+        answer = mapOf(Manifest.permission.CAMERA to true)
+        openScreen()
+        app.denyPermissions(Manifest.permission.CAMERA)
+        leaveAndComeBack()
+
+        assertEquals(2, asked.size)
+    }
+
+    @Test
     fun aGrantedCameraNeedsNoQuestion() {
         app.grantPermissions(Manifest.permission.CAMERA)
 

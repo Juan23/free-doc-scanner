@@ -44,8 +44,7 @@ internal fun ZoomablePage(
     val currentOnHoldChange by rememberUpdatedState(onHoldChange)
     val scope = rememberCoroutineScope()
     var movement by remember { mutableStateOf<Job?>(null) }
-    val moveTo = { end: PageZoom ->
-        val start = current
+    val moveSmoothly = { start: PageZoom, end: PageZoom ->
         movement?.cancel()
         movement = scope.launch {
             animate(0f, 1f, animationSpec = tween(ZOOM_TIME_MS)) { fraction, _ -> currentOnZoomChange(start.towards(end, fraction)) }
@@ -56,7 +55,7 @@ internal fun ZoomablePage(
             .clipToBounds()
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onDoubleTap = { moveTo(current.doubleTapped(it, size.toSize())) },
+                    onDoubleTap = { moveSmoothly(current, current.doubleTapped(it, size.toSize())) },
                     onLongPress = { currentOnHoldChange(true) },
                     onPress = {
                         try {
@@ -70,26 +69,27 @@ internal fun ZoomablePage(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    var isMoving = false
+                    // The zoom that this gesture gave last, because [current] follows only with the next frame.
+                    var moved: PageZoom? = null
                     var unseenPan = Offset.Zero
                     do {
                         val event = awaitPointerEvent()
                         val isPinch = event.changes.count { it.pressed } > 1
                         val centroid = event.calculateCentroid(useCurrent = false)
                         // The event of the last finger that lifts has no centroid.
-                        if (centroid.isSpecified && (isPinch || current.isZoomed)) {
+                        if (centroid.isSpecified && (isPinch || (moved ?: current).isZoomed)) {
                             unseenPan += event.calculatePan()
                             // A tap and a hold allow the finger to shake.
-                            isMoving = isMoving || isPinch || unseenPan.getDistance() > viewConfiguration.touchSlop
-                            if (isMoving) {
+                            if (moved != null || isPinch || unseenPan.getDistance() > viewConfiguration.touchSlop) {
                                 movement?.cancel()
-                                currentOnZoomChange(current.pinched(centroid, unseenPan, event.calculateZoom(), size.toSize()))
+                                moved = (moved ?: current).pinched(centroid, unseenPan, event.calculateZoom(), size.toSize())
+                                currentOnZoomChange(moved)
                                 unseenPan = Offset.Zero
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
                         }
                     } while (event.changes.any { it.pressed })
-                    if (isMoving && current != current.settled()) moveTo(current.settled())
+                    moved?.let { if (it != it.settled()) moveSmoothly(it, it.settled()) }
                 }
             }
             .graphicsLayer {

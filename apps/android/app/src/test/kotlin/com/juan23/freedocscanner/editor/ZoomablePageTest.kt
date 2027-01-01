@@ -81,6 +81,25 @@ class ZoomablePageTest {
     }
 
     @Test
+    fun `the last step of a pinch counts when the fingers lift in the same frame`() {
+        zoom = PageZoom(2f)
+        show()
+        rule.onNodeWithTag("page").performTouchInput {
+            down(0, center - Offset(52f, 0f))
+            down(1, center + Offset(52f, 0f))
+            updatePointerTo(0, center - Offset(40f, 0f))
+            updatePointerTo(1, center + Offset(40f, 0f))
+            move()
+            updatePointerTo(0, center - Offset(28f, 0f))
+            updatePointerTo(1, center + Offset(28f, 0f))
+            move()
+            up(0)
+            up(1)
+        }
+        rule.runOnIdle { assertEquals(PageZoom(), zoom) }
+    }
+
+    @Test
     fun `a double tap moves to the new size`() {
         show()
         rule.mainClock.autoAdvance = false

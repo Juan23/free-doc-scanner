@@ -30,8 +30,8 @@ fun rememberCameraAccess(): CameraAccess {
         val answer = answers[Manifest.permission.CAMERA]
         isGranted = answer == true
         isAnswered = true
-        // Without an answer, the user left the question with the Home button. It comes again when they are back.
-        isAsked = answer != null
+        // Only a refusal ends the questions: Home closes one without an answer, and a permission can be for one time.
+        isAsked = answer == false
     }
     LifecycleResumeEffect(Unit) {
         isGranted = context.hasCamera()
