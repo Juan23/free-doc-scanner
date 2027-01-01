@@ -73,7 +73,7 @@ Manual capture is the default on both phones.
 | **Filter several pages** | Modal bottom sheet with a drag handle, filter thumbnails and slider, live page above it. In a wide window: modal side sheet, live page beside it | Sheet at medium height with a grabber, filter thumbnails and slider, live page above it |
 | **Page editor** | Full-screen dark page, top app bar with Close and More, `HorizontalPager` with our zoom, connected button group Before / After, icon buttons for Rotate, Strength and Apply to all, filter thumbnails, slider | Full-screen cover, paged scroll view with our zoom, segmented control Before / After, bottom toolbar: Rotate, Strength, Apply to All; filter thumbnails, slider, Done (prominent) |
 | **Manage pages** | List with drag handles and a delete icon on each row | `List` in edit mode: drag to move, swipe or tap to delete |
-| **Rename** | Dialog with one text field, Cancel and Save. In a short window the buttons are beside the field | Alert with one text field, Cancel and Save |
+| **Rename** | Dialog with one text field, Cancel and Save. On a turned phone the buttons are beside the field. A tap beside the dialog keeps it open, so a typed name is not lost | Alert with one text field, Cancel and Save |
 | **Delete a page or a scan** | Dialog: "Delete this scan?", Cancel, Delete | Confirmation dialog with a destructive Delete and Cancel |
 | **Save PDF** | System "Save to" screen (`CreateDocument`) | System file exporter |
 | **Save JPEG** | Gallery through `MediaStore` | Photos with add-only access |
@@ -96,6 +96,6 @@ Add `.md` to an Apple address, or `.md.txt` to a `developer.android.com` address
 
 Apple, under `https://developer.apple.com/design/human-interface-guidelines/`: `designing-for-ios`, `layout`, `toolbars`, `collections`, `buttons`, `menus`, `sheets`, `action-sheets`, `alerts`, `sliders`, `segmented-controls`, `progress-indicators`, `loading`, `feedback`, `playing-haptics`, `privacy`, `camera-control`, `dark-mode`, `color`, `typography`, `text-fields`, `drag-and-drop`, `gestures`, `undo-and-redo`.
 
-Material 3, under `https://m3.material.io/components/`, each with `/guidelines`: `app-bars`, `toolbars`, `extended-fab`, `cards`, `button-groups`, `icon-buttons`, `sliders`, `bottom-sheets`, `menus`, `dialogs`, `snackbar`, `progress-indicators`.
+Material 3, under `https://m3.material.io/components/`, each with `/guidelines`: `app-bars`, `toolbars`, `extended-fab`, `cards`, `button-groups`, `icon-buttons`, `sliders`, `bottom-sheets`, `side-sheets`, `menus`, `dialogs`, `snackbar`, `progress-indicators`.
 
 Android, under `https://developer.android.com/design/ui/mobile/guides/`: `layout-and-content/edge-to-edge`, `layout-and-content/adapt-layout`, `patterns/predictive-back`, `styles/color`, `styles/themes`, `foundations/translate-designs`. Compose lint: `https://developer.android.com/develop/ui/compose/tooling/lint`.

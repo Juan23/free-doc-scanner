@@ -2,6 +2,8 @@ package com.juan23.freedocscanner.library
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -9,10 +11,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.theme.AppTheme
 import java.io.File
@@ -140,6 +142,18 @@ class ScanDetailScreenTest {
         val field = rule.onNode(hasSetTextAction()).getBoundsInRoot()
         val save = rule.onNodeWithText("Save").getBoundsInRoot()
         assertTrue(save.bottom <= field.bottom, "Save at $save is below the field at $field")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h400dp-420dpi")
+    fun `the name has room in a small split-screen window`() {
+        show()
+
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Rename").performClick()
+
+        val field = rule.onNode(hasSetTextAction()).getBoundsInRoot()
+        assertTrue(field.width > 200.dp, "the field is at $field")
     }
 
     @Test fun `a scan is deleted only after a question`() {

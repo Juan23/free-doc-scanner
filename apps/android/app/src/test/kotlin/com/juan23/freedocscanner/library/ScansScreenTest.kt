@@ -138,6 +138,17 @@ class ScansScreenTest {
         rule.onNodeWithText("Newest").assertIsDisplayed()
     }
 
+    @Test fun `the list keeps its place while older scans load`() {
+        var state by mutableStateOf(many.copy(scans = many.scans.take(25), isLoading = true))
+        rule.setContent { Screen(state) }
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(20)
+        rule.onNodeWithText("Scan 20").assertIsDisplayed()
+
+        state = many
+
+        rule.onNodeWithText("Scan 20").assertIsDisplayed()
+    }
+
     @Test fun `the list keeps its place when the user comes back, and when a scan is gone`() {
         var state by mutableStateOf(many.copy(unfinished = ready))
         val restoration = StateRestorationTester(rule)

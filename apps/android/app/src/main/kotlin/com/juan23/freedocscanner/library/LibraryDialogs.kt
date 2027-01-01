@@ -112,7 +112,8 @@ private fun QuestionDialog(
 fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val state = rememberTextFieldState(name, TextRange(0, name.length))
     val focus = remember { FocusRequester() }
-    val isShort = LocalWindowInfo.current.containerDpSize.height < SHORT_WINDOW
+    val windowSize = LocalWindowInfo.current.containerDpSize
+    val isShort = windowSize.height < SHORT_WINDOW && windowSize.width > windowSize.height
     val onSave = { onDismiss(); onRename(state.text.toString()) }
     val field: @Composable (Modifier) -> Unit = { space ->
         OutlinedTextField(

@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,6 +44,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -104,8 +104,9 @@ fun FilterPagesSheet(
             }
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        if (maxWidth > maxHeight) SideSheet(livePage, title, choices, onDismiss) else BottomSheet(livePage, title, choices, onDismiss)
+    val window = LocalWindowInfo.current.containerSize
+    Box(modifier.fillMaxSize()) {
+        if (window.width > window.height) SideSheet(livePage, title, choices, onDismiss) else BottomSheet(livePage, title, choices, onDismiss)
     }
 }
 

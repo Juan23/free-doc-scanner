@@ -133,11 +133,12 @@ private fun OnNewTopItem(state: LibraryState, show: suspend () -> Unit) {
     val newest = state.scans.firstOrNull()?.id?.toLongOrNull() ?: 0
     var seenCards by rememberSaveable { mutableIntStateOf(0) }
     var seenNewest by rememberSaveable { mutableLongStateOf(0) }
-    LaunchedEffect(cards, newest, state.isLoading) {
-        if (state.isLoading) return@LaunchedEffect
-        val hasNewItem = cards > seenCards || newest > seenNewest
+    LaunchedEffect(cards, newest) {
+        // The newest scan loads first, so the first one seen is not new.
+        val hasNewScan = seenNewest > 0 && newest > seenNewest
+        val hasNewItem = cards > seenCards || hasNewScan
         seenCards = cards
-        seenNewest = newest
+        seenNewest = maxOf(seenNewest, newest)
         if (hasNewItem) show()
     }
 }
