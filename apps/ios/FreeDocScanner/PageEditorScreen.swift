@@ -14,7 +14,7 @@ struct PageEditorScreen: View {
     NavigationStack {
       VStack(spacing: 12) {
         pages
-          .overlay(alignment: .bottom) { if editing.showsStrength, editing.hasStrength { slider } }
+        if editing.showsStrength, editing.hasStrength { slider }
         controls
       }
       .background(.black)
@@ -68,8 +68,7 @@ struct PageEditorScreen: View {
 
   private var slider: some View {
     StrengthSlider(filter: $editing.filter)
-      .padding()
-      .background(.regularMaterial, in: .rect(cornerRadius: 16))
+      .frame(maxWidth: 480)
       .padding(.horizontal)
       .dynamicTypeSize(Self.typeSizes)
   }

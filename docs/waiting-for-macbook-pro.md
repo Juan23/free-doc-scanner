@@ -22,12 +22,12 @@ The iOS work is on `claude/project-thread-5i1o8o`. It continues `975bfee`, the l
 - The camera and corner review screens, with the page chooser, Finish, Resume and Discard.
 - The camera in `PhoneCamera.swift`, behind the `Camera` protocol. The simulator uses `SavedPhotosCamera.swift`. The phone camera is only compiled, never run.
 
-**Astra checks that can start now.** Each in light, dark and the largest text size.
+**Astra checks still open**
 
-- Page editor from a tap on a page: swipe between pages, double tap to zoom, pan, Before and After, each filter, Strength, Rotate four times, Apply to All, Close and Done.
-- Page editor after a new one-page scan: Save JPEG and Save PDF close it, and the save then starts in the scan.
-
-Checked at `42b3581`: Save PDF, Save JPEG and the filter sheet, in light and dark. Checked at `aa97ad0` and `d07accc`: Scans, Scan detail, Select pages, Manage Pages, the camera, corner review, Resume and Discard. Still open there: iPad.
+- Page editor: Before and After on a page that has no filter yet, and the Strength slider below the page. Light, dark and the largest text.
+- Finish with one new page: the camera closes, then the editor opens.
+- Corner review: the outline and the handles move together during a drag.
+- iPad: all screens.
 
 **Not tested yet**
 
@@ -44,6 +44,7 @@ Checked at `42b3581`: Save PDF, Save JPEG and the filter sheet, in light and dar
 
 - The permission prompt and a refusal, the live preview, 4:3 framing, photo orientation, focus, torch and the silent shutter.
 - The five-second start limit, and recovery after a call or after the app was in the background.
+- Pinch to zoom in the page editor.
 
 On iOS 17, and in countries that do not allow it, the shutter sound stays on when the user turns sound off.
 
