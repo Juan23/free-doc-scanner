@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 
 readonly MIN_BRANCH_COVERAGE=90
 readonly FUZZ_INPUTS=5000
-readonly BANNED_CALLS='\b(hypot|pow|exp|exp2|expm1|log|log2|log10|log1p|a?(sin|cos|tan)h?|atan2|cbrt|lerp|erfc?|[tl]gamma|fma|s?rand)[fl]? *\('
+readonly BANNED_CALLS='\b(hypot|pow|exp|exp2|expm1|log|log2|log10|log1p|a?(sin|cos|tan)h?|atan2|cbrt|lerp|erfc?|[tl]gamma|fma|s?rand|s?random|[dlm]rand48|arc4random[a-z_]*|time|clock|clock_gettime|gettimeofday)[fl]? *\('
 readonly BANNED_TYPES='\b(random_device|default_random_engine|[a-z_]*_distribution|minstd_rand0?|mt19937(_64)?|ranlux[a-z0-9_]*|knuth_b|unordered_(multi)?(map|set)|(system|steady|high_resolution)_clock)\b'
 
 readonly SKIPPED=77
@@ -45,6 +45,10 @@ check_lint() {
   build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp tests/*.h include/fds/*
   if grep -nE "$BANNED_CALLS|$BANNED_TYPES" src/*; then
     echo "These calls can give different results on different phones."
+    return 1
+  fi
+  if grep -nE '\b(static|thread_local)\b' src/*; then
+    echo "A static can hold changeable state: use an unnamed namespace, or constexpr outside the function."
     return 1
   fi
   if grep -nE 'NOLINT' -r src tools include | grep -vE 'NOLINT(NEXTLINE|BEGIN|END)?\([a-z0-9.,-]+\)(: .+)?' ; then

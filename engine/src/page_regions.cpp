@@ -25,8 +25,8 @@ struct Region {
   bool touchesBorder = false;
 };
 
-// Moves the run of marked pixels around (x, y) from the mask to the region. Returns the run's last x.
-int takeRun(Mask& mask, int x, int y, Region& region) {
+// Moves the run of marked pixels around (x, y) from the mask to the region.
+void takeRun(Mask& mask, int x, int y, Region& region) {
   Run run{y, x, x};
   while (run.first > 0 && mask.at(run.first - 1, y) != 0) run.first--;
   while (run.last < mask.width() - 1 && mask.at(run.last + 1, y) != 0) run.last++;
@@ -34,7 +34,6 @@ int takeRun(Mask& mask, int x, int y, Region& region) {
   region.size += run.last - run.first + 1;
   if (run.first == 0 || run.last == mask.width() - 1 || y == 0 || y == mask.height() - 1) region.touchesBorder = true;
   region.runs.push_back(run);
-  return run.last;
 }
 
 Region takeRegion(Mask& mask, int startX, int startY) {
@@ -44,7 +43,9 @@ Region takeRegion(Mask& mask, int startX, int startY) {
     const Run run = region.runs[read];
     for (int y = std::max(run.y - 1, 0); y <= std::min(run.y + 1, mask.height() - 1); y++) {
       for (int x = run.first; x <= run.last; x++) {
-        if (mask.at(x, y) != 0) x = takeRun(mask, x, y, region);
+        if (mask.at(x, y) == 0) continue;
+        takeRun(mask, x, y, region);
+        x = region.runs.back().last;
       }
     }
   }
