@@ -14,6 +14,8 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.juan23.freedocscanner.engine.HostEngine
@@ -25,9 +27,13 @@ import com.juan23.freedocscanner.engine.read
 import com.juan23.freedocscanner.engine.saveTo
 import com.juan23.freedocscanner.engine.textPage
 import com.juan23.freedocscanner.library.loadBufferClassesOnTestThread
+import com.juan23.freedocscanner.scan.CaptureActivity
+import com.juan23.freedocscanner.scan.CaptureProblem
 import com.juan23.freedocscanner.scan.FilterKind
 import com.juan23.freedocscanner.scan.PageFiles
+import com.juan23.freedocscanner.scan.PhotoLostToTurn
 import java.io.File
+import java.io.IOException
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -93,6 +99,33 @@ class MainActivityTest {
             rule.waitUntil(5_000) { rule.onAllNodesWithText("Scans stay on this phone.").fetchSemanticsNodes().isNotEmpty() }
             assertFalse(scan.exists())
         }
+    }
+
+    @Test
+    fun `a photo lost to a turn waits for the next camera, and not after the user leaves the app`() {
+        ActivityScenario.launch(MainActivity::class.java).use { app ->
+            lateinit var model: AppModel
+            app.onActivity { model = ViewModelProvider(it)[AppModel::class.java] }
+            waitFor { !model.library.state.value.isLoading }
+            app.onActivity { model.library.startCapture() }
+            waitFor { model.capture.value?.state?.value?.canTakePhoto == true }
+            val flow = checkNotNull(model.capture.value)
+            app.onActivity { flow.takePhoto { throw PhotoLostToTurn(IOException()) } }
+
+            app.recreate()
+            rule.waitForIdle()
+            assertEquals(CaptureActivity.TakingPhoto, flow.state.value.activity)
+
+            app.moveToState(Lifecycle.State.CREATED)
+            rule.waitForIdle()
+            assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
+        }
+    }
+
+    private fun waitFor(condition: () -> Boolean) = rule.waitUntil(5_000) {
+        // Runs the main thread's work, which a condition without a look at the screen does not.
+        rule.waitForIdle()
+        condition()
     }
 
     private fun tapWhenShown(matcher: SemanticsMatcher) {
