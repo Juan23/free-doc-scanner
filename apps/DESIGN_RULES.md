@@ -17,7 +17,7 @@ Both guides change several times a year. Before you build or change a screen, op
 | Short messages use the design system | No Android `Toast`; use a snackbar | |
 | Text can be translated | No text literal in a `Text(…)` or a content description | A string catalog, which SwiftUI fills from `Text("…")` |
 | The camera is ours and starts in manual | No Google document scanner | No `VNDocumentCameraViewController` |
-| Scans stay on the phone | No `INTERNET` permission | No `URLSession`, no `import Network` |
+| Scans stay on the phone | `INTERNET` and `ACCESS_NETWORK_STATE` removed in the manifest with `tools:node="remove"`, also when a library adds them | No `URLSession`, no `import Network` |
 | Every warning is an error | Android Lint with the Compose checks: `warningsAsErrors = true`, `abortOnError = true`; Kotlin `allWarningsAsErrors` | `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` |
 
 A line that must break a rule ends with `design-ok:` and the reason.

@@ -43,6 +43,17 @@ need() {
   fi
 }
 
+# A library's manifest can add a permission, and only a removal in ours takes it out of the app.
+check_network_permission() {
+  local permission=$1 tags
+  tags=$(find android -name AndroidManifest.xml -not -path '*/build/*' -exec cat {} + | tr '\n' ' ' |
+    grep -oE "<uses-permission[^>]*android\.permission\.$permission\"[^>]*>" || true)
+  if [[ -z $tags ]] || grep -qv 'tools:node="remove"' <<<"$tags"; then
+    printf 'Scans stay on the phone: remove %s with tools:node="remove" in the manifest.\n\n' "$permission"
+    failed=1
+  fi
+}
+
 check_android() {
   local kotlin=(--include='*.kt' android) manifest=(--include=AndroidManifest.xml android) gradle=(--include='*.kts' android)
   local theme='/theme/'
@@ -58,8 +69,10 @@ check_android() {
   ban "Put the text in strings.xml." "(\bText\(|\btext *= *|contentDescription *= *)$words" - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
   ban_split_text "Put the text in strings.xml." "^[^:]*:[0-9]+:Text\($words"
   ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
-  ban "Scans stay on the phone." 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)"' '.*tools:node="remove"' "${manifest[@]}"
+  check_network_permission INTERNET
+  check_network_permission ACCESS_NETWORK_STATE
   ban "We have our own camera, which starts in manual." 'mlkit.*document-?scanner' - --include='*.kt' --include='*.kts' --include='*.toml' android
+  ban "Every warning is an error." '(warningsAsErrors|abortOnError|allWarningsAsErrors)(\.set\(| *= *)false' - "${gradle[@]}"
   need "Set warningsAsErrors = true in the lint block." '^ *warningsAsErrors *= *true' "${gradle[@]}"
   need "Set abortOnError = true in the lint block." '^ *abortOnError *= *true' "${gradle[@]}"
   need "Set allWarningsAsErrors = true for Kotlin." '^ *allWarningsAsErrors(\.set\(true\)| *= *true)' "${gradle[@]}"
@@ -80,6 +93,8 @@ check_ios() {
     printf 'Put the text in a string catalog (.xcstrings).\n\n'
     failed=1
   fi
+  ban "Every warning is an error." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?NO' - \
+    --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
   need "Set SWIFT_TREAT_WARNINGS_AS_ERRORS to YES." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?YES' \
     --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
 }
