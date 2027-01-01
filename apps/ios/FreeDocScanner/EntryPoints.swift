@@ -32,6 +32,8 @@ extension AppState {
     guard let capture, let scan = await capture.finish() else { return }
     UINotificationFeedbackGenerator().notificationOccurred(.success)
     update(scan.id, to: scan)
+    // After an earlier try that failed partway, the app can hold unfiltered pictures of these pages.
+    scan.pages.forEach(pageChanged)
     // The camera covers the scan, which must not slide in behind it.
     var atOnce = Transaction()
     atOnce.disablesAnimations = true

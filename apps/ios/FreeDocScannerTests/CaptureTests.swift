@@ -151,6 +151,8 @@ final class CaptureTests {
     #expect(!capture.canChangePages)
     await app.finishCapture()
     #expect(app.scans.map(\.pages.count) == [1])
+    // The scan can show these files before the save ends, and the save still filters them.
+    #expect(app.version(of: app.scans[0].pages[0]) > 0)
   }
 
   @Test func keepShowsThePagesThatAFailedFinishHasSaved() async throws {
