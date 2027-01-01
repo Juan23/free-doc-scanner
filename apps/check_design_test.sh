@@ -41,6 +41,8 @@ Image(painter, null, contentScale = ContentScale.Fit)
 Intent.createChooser(Intent(Intent.ACTION_SEND).apply { type = "application/pdf" }, null)
 Text(stringResource(R.string.scans), Modifier.semantics { testTag = "title" })
 Text(text = count, modifier = Modifier.clickable { open("scan") })
+Text(String.format("%d / %1\$s", page, pages))
+Text(buildString { append(count); append(pages.first { it.id == "cover" }.title) })
 log("Not on the screen, text=$count")
 // Text("Save")
 Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.save), Modifier.testTag("save"))
@@ -115,6 +117,8 @@ refuses $SCREEN 'contentDescription = if (flash) "Flash on" else "Flash off"'
 refuses $SCREEN 'contentDescription =\n    "Take photo"'
 refuses $SCREEN 'Text(name.ifEmpty { "Untitled" })'
 refuses $SCREEN 'Text(page?.let { "Page $it" } ?: title)'
+refuses $SCREEN 'Text(String.format("%d pages", count))'
+refuses $SCREEN 'Text(buildString {\n    append("Page ")\n    append(number)\n})'
 refuses $SCREEN 'Icon(Icons.Default.Close, "Close")'
 refuses $SCREEN 'Icon(\n    Icons.Default.Close,\n    "Close",\n)'
 refuses $SCREEN 'Image(painter, "Scanned page")'

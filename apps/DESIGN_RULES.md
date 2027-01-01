@@ -15,7 +15,7 @@ Both guides change several times a year. Before you build or change a screen, op
 | Only the current design system | No Material 2. No parts that Material 3 replaced: segmented buttons, bottom app bar | No `NavigationView`, `ActionSheet` or `Alert` types, which SwiftUI replaced |
 | No layout depends on one screen size | No fixed orientation in the manifest | No `UIScreen.main` |
 | Short messages use the design system | No Android `Toast`; use a snackbar | |
-| Text can be translated | No text literal in a `Text(…)` or a content description | A string catalog, which SwiftUI fills from `Text("…")` |
+| Text can be translated | No text literal in a `Text(…)`, a content description, a snackbar or a share title. The script sees text given directly, and in `String.format` and `buildString`. The reviewer checks text that another call builds. | A string catalog, which SwiftUI fills from `Text("…")` |
 | The camera is ours and starts in manual | No Google document scanner | No `VNDocumentCameraViewController` |
 | Scans stay on the phone | `INTERNET` and `ACCESS_NETWORK_STATE` removed in the manifest with `tools:node="remove"`, also when a library adds them | No `URLSession`, no `import Network` |
 | Every warning is an error | Android Lint with the Compose checks: `warningsAsErrors = true`, `abortOnError = true`; Kotlin `allWarningsAsErrors` | `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` |

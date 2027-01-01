@@ -1,6 +1,6 @@
 """Prints each fixed text that Kotlin code shows or reads aloud, through one of the calls or names of START.
 
-A fixed text is a string with a letter outside its $name and ${expression} parts, or with a fixed text as a value of one. Usage: find_fixed_text.py <folder>
+A fixed text is a string with a letter outside its $name, ${expression} and %d parts, or with a fixed text as a value of one. Usage: find_fixed_text.py <folder>
 """
 import re
 import sys
@@ -10,10 +10,12 @@ START = re.compile(
     r'\b(?P<call>Text|BasicText|AnnotatedString|Icon|Image|showSnackbar|createChooser)\('
     r'|\b(?:text|contentDescription|stateDescription|onClickLabel|onLongClickLabel|actionLabel|paneTitle)\s*=(?!=)')
 NAME = re.compile(r'\$[A-Za-z_]\w*')
+FORMAT = re.compile(r'%(?:\d+\\?\$)?[-+#0,]*\d*(?:\.\d+)?[sdfxeg]')
 COMPARED_BEFORE = re.compile(r'(?:[=!]=|\bin)$')
 COMPARED_AFTER = re.compile(r'\s*(?:[=!]=|!?in\b)')
 BRANCH_CONDITION = re.compile(r'\s*(?:->|,)')
-VALUE_BLOCK = re.compile(r'\b(?:when|let|run|ifEmpty|ifBlank)$')
+VALUE_BLOCK = re.compile(r'\b(?:when|let|run|ifEmpty|ifBlank|buildString)$')
+VALUE_CALL = re.compile(r'\b(?:String\.format|append|appendLine)$')
 CONTINUES = re.compile(r'\s*(?:\?:|\?\.|\.|else\b)')
 UNFINISHED = re.compile(r'(?:\?:|[=+(]|->|\belse)\s*$')
 SKIPPED_FOLDERS = {'build', '.build', 'test', 'androidTest'}
@@ -42,8 +44,8 @@ def end_of_string(code, at):
         elif code.startswith('${', at):
             words = words or any(True for _ in fixed_texts(code, at + 2))
             at = end_of_block(code, at + 2)
-        elif name := NAME.match(code, at):
-            at = name.end()
+        elif part := NAME.match(code, at) or FORMAT.match(code, at):
+            at = part.end()
         else:
             words = words or code[at].isalpha()
             at += 1
@@ -93,13 +95,15 @@ def without_strings(code):
 
 
 def role_of_bracket(before, bracket, after_condition):
-    """What the bracket after the code `before` holds: a value of the expression, a condition or a call's arguments."""
+    """What the bracket after the code `before` holds: a value of the expression, a block that gives one, a condition or a call's arguments."""
     if before.endswith('->') or re.search(r'\belse$', before):
-        return 'value'
+        return 'block' if bracket == '{' else 'value'
     if bracket == '{':
-        return 'value' if after_condition or VALUE_BLOCK.search(before) else 'arguments'
+        return 'block' if after_condition or VALUE_BLOCK.search(before) else 'arguments'
     if re.search(r'\b(?:if|when)$', before):
         return 'condition'
+    if bracket == '(' and VALUE_CALL.search(before):
+        return 'value'
     return 'arguments' if bracket == '[' or re.search(r'[\w>)\]]$', before) else 'value'
 
 
@@ -114,8 +118,8 @@ def fixed_texts(code, start, in_call=False):
         if character == '"':
             end, words = end_of_string(code, at)
             is_condition = (COMPARED_BEFORE.search(before) or COMPARED_AFTER.match(code, end)
-                            or brackets and BRANCH_CONDITION.match(code, end))
-            if words and not is_condition and all(role == 'value' for role in brackets):
+                            or brackets and brackets[-1] == 'block' and BRANCH_CONDITION.match(code, end))
+            if words and not is_condition and all(role in ('value', 'block') for role in brackets):
                 yield at
             after_condition = False
             at = end
