@@ -65,7 +65,7 @@ Manual capture is the default on both phones.
 | Screen | Android parts | iPhone parts |
 | --- | --- | --- |
 | **Scans** | Large flexible top app bar, adaptive grid of cards, extended floating button "Scan" that shrinks on scroll. On a turned phone: small top app bar | Navigation stack with a large title, adaptive grid, prominent "Scan" button in the bottom toolbar; `ContentUnavailableView` when empty |
-| **Unfinished scan** | Card above the grid with Resume and Discard, beside the text on a turned phone | Row above the grid with Resume and Discard |
+| **Unfinished scan** | Card above the grid with Resume and Discard, beside the text in a wide window | Row above the grid with Resume and Discard |
 | **Camera** | CameraX preview, our shutter, icon toggle buttons for torch and sound, close icon, page thumbnail, "Finish" text button | AVFoundation preview in a full-screen cover, our shutter, system buttons for torch and sound, Close, page thumbnail, "Finish" button |
 | **Corner review** | Top app bar, our corner handles and magnifier, button row: Retake, Next page, Finish (filled). In a wide window: no bar, back before the photo, title and buttons after it | Our corner handles and magnifier, bottom toolbar: Retake, Next Page, Finish (prominent) |
 | **Scan detail** | Top app bar with Back, Select and More (dropdown menu: Rename, Manage pages, Delete scan); adaptive grid with an Add pages tile at the end; docked toolbar: Save JPEG, Save PDF (filled) | Navigation bar with Back, Select and More (menu: Rename, Manage Pages, Delete Scan last in red); adaptive grid with an Add Pages tile at the end; bottom toolbar: Save JPEG, Save PDF (prominent) |

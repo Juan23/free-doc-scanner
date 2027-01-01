@@ -22,10 +22,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -36,6 +38,7 @@ import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.scan.UnfinishedScan
 import com.juan23.freedocscanner.theme.isTurnedPhone
+import kotlinx.coroutines.flow.first
 
 /** Asks before the unfinished scan is discarded, because a discard has no undo. */
 @Composable
@@ -124,6 +127,12 @@ fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit
             onKeyboardAction = { onSave() },
             lineLimits = TextFieldLineLimits.SingleLine,
         )
+        val window = LocalWindowInfo.current
+        // Android opens the keyboard only for a window that has the focus.
+        LaunchedEffect(window) {
+            snapshotFlow { window.isWindowFocused }.first { it }
+            focus.requestFocus()
+        }
     }
     val save: @Composable () -> Unit = { TextButton(onSave) { Text(stringResource(R.string.library_save)) } }
     val cancel: @Composable () -> Unit = { TextButton(onDismiss) { Text(stringResource(R.string.library_cancel)) } }
@@ -151,5 +160,4 @@ fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit
             properties = window,
         )
     }
-    LaunchedEffect(isTurned) { focus.requestFocus() }
 }

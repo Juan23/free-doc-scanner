@@ -16,12 +16,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -38,25 +34,7 @@ import com.juan23.freedocscanner.scan.CaptureActivity
 import com.juan23.freedocscanner.scan.CaptureEnd
 import com.juan23.freedocscanner.scan.CaptureProblem
 import com.juan23.freedocscanner.scan.CaptureState
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.delay
-
-private val PROGRESS_DELAY = 1.seconds
-
-/** [value] once it has lasted a second, so that short work shows no progress. */
-@Composable
-internal fun <T : Any> shownAfterDelay(value: T?): T? {
-    var isDue by remember { mutableStateOf(false) }
-    val isWaiting = value != null
-    LaunchedEffect(isWaiting) {
-        isDue = false
-        if (isWaiting) {
-            delay(PROGRESS_DELAY)
-            isDue = true
-        }
-    }
-    return value.takeIf { isDue }
-}
+import com.juan23.freedocscanner.shownAfterDelay
 
 /** Covers the screen with what the capture does, after one second of it. */
 @Composable

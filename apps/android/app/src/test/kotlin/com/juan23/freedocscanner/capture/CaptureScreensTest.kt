@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
@@ -26,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toSize
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -298,6 +300,24 @@ class CaptureScreensTest {
         val photoLeft = handle("Top left corner").x - photoScale() * 100
         assertTrue(photoWidth > 411 * 0.85f, "the photo is $photoWidth wide")
         assertTrue(photoLeft > 29.5f, "the photo starts at $photoLeft")
+    }
+
+    @Test
+    @Config(qualifiers = "ar-ldrtl-w411dp-h891dp-160dpi")
+    fun aCornerKeepsTheBackGestureAwayInARightToLeftLanguage() {
+        lateinit var view: View
+        rule.setContent {
+            view = LocalView.current
+            Review(photo = FakePhoto(1600, 2000))
+        }
+
+        val photo = rule.onNodeWithContentDescription("Photo with the page outlined").fetchSemanticsNode()
+        val frame = PhotoFrame(1600, 2000, Rect(24f, 24f, photo.size.width - 24f, photo.size.height - 24f))
+        val drawn = corners.corners.map { (photo.positionInRoot + frame.onScreen(it)).round() }
+        rule.runOnIdle {
+            val kept = view.systemGestureExclusionRects
+            assertTrue(drawn.all { corner -> kept.any { it.contains(corner.x, corner.y) } }, "corners at $drawn, kept $kept")
+        }
     }
 
     @Test

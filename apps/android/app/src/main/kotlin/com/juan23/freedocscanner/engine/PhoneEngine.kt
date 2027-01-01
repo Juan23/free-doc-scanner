@@ -6,6 +6,7 @@ import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.Photo
 import com.juan23.freedocscanner.scan.Quad
 import com.juan23.freedocscanner.scan.ScanEngine
+import com.juan23.freedocscanner.smallestDrawnDivisor
 import java.io.ByteArrayOutputStream
 import java.io.File
 
@@ -68,11 +69,7 @@ class AndroidPhoto internal constructor(
     }
 }
 
-/** Android stops an app that draws a bitmap above 100 MB, which is 25 million pixels. */
-private const val MAX_DRAWN_PIXELS = 25_000_000L
-
 private fun Bitmap.smallEnoughToDraw(): Bitmap {
-    var divisor = 1
-    while (width.toLong() * height / (divisor * divisor) > MAX_DRAWN_PIXELS) divisor *= 2
+    val divisor = smallestDrawnDivisor(width, height)
     return if (divisor == 1) this else scale(width / divisor, height / divisor)
 }

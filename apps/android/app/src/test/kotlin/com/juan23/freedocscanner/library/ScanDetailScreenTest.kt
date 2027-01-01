@@ -2,6 +2,8 @@ package com.juan23.freedocscanner.library
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,6 +28,9 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w411dp-h891dp-420dpi")
@@ -129,6 +134,21 @@ class ScanDetailScreenTest {
         rule.onNode(hasSetTextAction()).performImeAction()
 
         assertEquals(listOf("rename $dateName"), events)
+    }
+
+    @Test fun `Rename asks for the keyboard once its window has the focus`() {
+        show()
+
+        rule.onNodeWithContentDescription("More").performClick()
+        rule.onNodeWithText("Rename").performClick()
+
+        val field = rule.onNode(hasSetTextAction()).assertIsNotFocused()
+        rule.runOnIdle {
+            val observer = checkNotNull(ShadowDialog.getLatestDialog().window).decorView.viewTreeObserver
+            // Robolectric gives a dialog's window no focus by itself.
+            ReflectionHelpers.callInstanceMethod<Unit>(observer, "dispatchOnWindowFocusChange", ClassParameter.from(Boolean::class.javaPrimitiveType, true))
+        }
+        field.assertIsFocused()
     }
 
     @Test

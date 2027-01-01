@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import com.juan23.freedocscanner.scan.Draft
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
@@ -98,6 +99,15 @@ class ScansScreenTest {
 
         val firstScan = rule.onNodeWithText("Scan 0").getBoundsInRoot()
         assertTrue(firstScan.top < 411.dp / 2, "the first scan is at $firstScan")
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h340dp-land-160dpi", fontScale = 2f)
+    fun `the unfinished card keeps its text readable in a small window with large text`() {
+        show(LibraryState(isLoading = false, unfinished = ready))
+
+        val text = rule.onNodeWithText("Unfinished scan").getBoundsInRoot()
+        assertTrue(text.width > 150.dp, "the text is at $text")
     }
 
     @Test fun `an unfinished scan is discarded only after a question`() {

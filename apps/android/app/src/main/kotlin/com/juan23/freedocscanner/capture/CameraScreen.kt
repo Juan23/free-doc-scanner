@@ -64,6 +64,7 @@ import com.juan23.freedocscanner.PageImage
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.CaptureState
 import com.juan23.freedocscanner.scan.CapturedPage
+import com.juan23.freedocscanner.shownAfterDelay
 
 /**
  * The camera with our shutter. [viewfinder] draws the live picture, and only while [access] is granted.

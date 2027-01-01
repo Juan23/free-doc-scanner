@@ -10,3 +10,7 @@ fun isTurnedPhone(): Boolean {
     val size = LocalWindowInfo.current.containerDpSize
     return size.height < 480.dp && size.width > size.height
 }
+
+/** At least Material's medium width. */
+@Composable
+fun isWideWindow(): Boolean = LocalWindowInfo.current.containerDpSize.width >= 600.dp

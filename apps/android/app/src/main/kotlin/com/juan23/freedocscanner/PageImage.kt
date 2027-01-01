@@ -94,9 +94,18 @@ internal object PagePictures {
     }
 }
 
-/** The largest power of two that keeps both sides at least as sharp as they are shown. */
+/** The largest power of two that keeps both sides at least as sharp as they are shown, or more when Android can't draw that. */
 internal fun sampleSize(picture: IntSize, shown: IntSize): Int {
-    var sample = 1
+    var sample = smallestDrawnDivisor(picture.width, picture.height)
     while (picture.width / (sample * 2) >= shown.width && picture.height / (sample * 2) >= shown.height) sample *= 2
     return sample
 }
+
+/** The power of two to divide both sides by. Android stops an app that draws a bitmap above 100 MB, which is 25 million pixels. */
+internal fun smallestDrawnDivisor(width: Int, height: Int): Int {
+    var divisor = 1
+    while (width.toLong() * height / (divisor * divisor) > MAX_DRAWN_PIXELS) divisor *= 2
+    return divisor
+}
+
+private const val MAX_DRAWN_PIXELS = 25_000_000L

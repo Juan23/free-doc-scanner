@@ -58,6 +58,7 @@ import com.juan23.freedocscanner.PageImage
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
+import com.juan23.freedocscanner.theme.DialogSystemBarIcons
 import java.io.File
 
 /**
@@ -156,6 +157,7 @@ private fun SideSheet(
     choices: @Composable () -> Unit,
     onDismiss: () -> Unit,
 ) = Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    DialogSystemBarIcons()
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA))) {
         val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
         livePage(

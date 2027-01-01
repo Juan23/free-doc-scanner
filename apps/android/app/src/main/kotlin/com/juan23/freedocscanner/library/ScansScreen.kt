@@ -57,10 +57,10 @@ import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.LibraryState
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.scan.UnfinishedScan
+import com.juan23.freedocscanner.shownAfterDelay
 import com.juan23.freedocscanner.theme.isTurnedPhone
-import kotlinx.coroutines.delay
+import com.juan23.freedocscanner.theme.isWideWindow
 
-private const val LOADING_DELAY_MS = 1_000L
 
 /** The saved scans, newest first. [onDiscard] runs after the user has confirmed. */
 @Composable
@@ -221,7 +221,7 @@ private fun MessageCard(
                 if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium)
             }
         }
-        if (isTurnedPhone()) {
+        if (isWideWindow()) {
             Row(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 text(Modifier.weight(1f))
                 actions()
@@ -238,11 +238,7 @@ private fun MessageCard(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun Loading(modifier: Modifier = Modifier) {
-    var isShown by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(LOADING_DELAY_MS)
-        isShown = true
-    }
+    val isShown = shownAfterDelay(Unit) != null
     Box(modifier.fillMaxWidth().padding(vertical = EMPTY_STATE_MARGIN), contentAlignment = Alignment.Center) {
         if (isShown) LoadingIndicator()
     }

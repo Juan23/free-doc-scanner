@@ -3,9 +3,9 @@ package com.juan23.freedocscanner.editor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
@@ -20,12 +20,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.IntSize
+import androidx.core.view.WindowCompat
 import com.juan23.freedocscanner.RecordedHaptics
 import com.juan23.freedocscanner.drawnPage
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
+import com.juan23.freedocscanner.theme.AppTheme
 import com.juan23.freedocscanner.theme.PhotoTheme
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +36,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "w400dp-h800dp-160dpi")
@@ -205,7 +209,7 @@ class EditorScreensTest {
     }
 
     @Composable
-    private fun Sheet(page: EditedPage, onPageSpaceChange: (IntSize) -> Unit = {}) = PhotoTheme {
+    private fun Sheet(page: EditedPage, onPageSpaceChange: (IntSize) -> Unit = {}) = AppTheme {
         FilterPagesSheet(
             page,
             pageCount = 3,
@@ -233,6 +237,27 @@ class EditorScreensTest {
         rule.onNodeWithText("Original").performClick()
         rule.onNodeWithContentDescription("Close").performClick()
         assertEquals(listOf("filter original 1.0", "dismiss"), events)
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-notnight-160dpi")
+    fun theStatusIconsAreDarkOnALightSideSheet() {
+        rule.setContent { Sheet(pages(1).single()) }
+
+        assertTrue(hasDarkStatusIcons())
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-night-160dpi")
+    fun theStatusIconsAreLightOnADarkSideSheet() {
+        rule.setContent { Sheet(pages(1).single()) }
+
+        assertFalse(hasDarkStatusIcons())
+    }
+
+    private fun hasDarkStatusIcons(): Boolean = rule.runOnIdle {
+        val window = checkNotNull(ShadowDialog.getLatestDialog().window)
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars
     }
 
     @Test
