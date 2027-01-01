@@ -13,16 +13,34 @@ The native rewrite continues in the cloud, on the fx505 (Android) and on the m1a
 
 The iOS work is on `claude/project-thread-5i1o8o`. It continues `975bfee`, the last push from the MacBook Pro.
 
-**Done**
+**Done and pushed**
 
-- The Xcode project, with the engine inside. The Swift wrapper passes its simulator tests.
+- The Xcode project, with the engine inside, and its Swift wrapper.
 - Saved scans, drafts, filters and rotation in `apps/ios/Storage`.
+- The image work between storage and the engine: crop, filter, turn and small copies.
+- The Scans, Scan detail, Select pages and Manage Pages screens, with Rename and Delete, and the text catalog.
+- The code that makes PDFs and saves pages to Photos. Its buttons are still disabled.
 - The camera in `PhoneCamera.swift`, behind the `Camera` protocol. The simulator uses `SavedPhotosCamera.swift`. The phone camera is only compiled, never run.
 
-**Left**
+**In work on the m1air**
 
-- The image work between storage and the engine (in progress).
-- All screens, the theme file, the text catalog, and the PDF and Photos export.
+- The camera and corner review screens.
+- The export buttons and the filter sheet.
+- After these: the page editor. Scan, Add Pages, Resume, Filter, Save and a tap on a page do nothing before then.
+
+**Astra checks that can start now.** Each in light, dark and the largest text size. Put scans in the app's Documents folder first: one folder per scan, named by its creation time in milliseconds, with `p1.jpg`, `p2.jpg` and so on.
+
+- Scans: the empty list, a list of several scans, Rename, and Delete with its confirmation.
+- Scan detail: one page and many pages, the More menu.
+- Select pages: pick, Select All, Cancel, the count in the title.
+- Manage Pages: drag to move, delete with its confirmation. It uses our own minus button and has no swipe to delete, which differs from the table in `apps/DESIGN_RULES.md`. Decide if that is right.
+- Select pages shows Filter as an icon in the toolbar.
+
+**Not tested yet**
+
+- A real save to Photos and the file exporter.
+- Peak memory and smooth scrolling.
+- iPad, and iOS versions before 27.
 
 **Compare with the MacBook Pro.** These parts were written again on the m1air, because they were not in `975bfee`. If the MacBook Pro has its own copy, compare the two and keep the better one.
 
