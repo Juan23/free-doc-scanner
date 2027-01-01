@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -167,8 +169,9 @@ private fun SideSheet(
                 .windowInsetsPadding(insets),
         )
         val shape = MaterialTheme.shapes.large.copy(topEnd = ZeroCornerSize, bottomEnd = ZeroCornerSize)
-        // The status icons stay on the dark scrim, because a light sheet would hide them.
-        Surface(Modifier.fillMaxHeight().windowInsetsPadding(WindowInsets.statusBars), shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        // White status icons and navigation buttons stay on the dark scrim, because a light sheet would hide them.
+        val systemButtons = WindowInsets.statusBars.union(WindowInsets.tappableElement)
+        Surface(Modifier.fillMaxHeight().windowInsetsPadding(systemButtons), shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(
                 Modifier
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))

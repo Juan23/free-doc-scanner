@@ -69,9 +69,11 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.center
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toIntSize
+import androidx.compose.ui.unit.toOffset
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Point
 import com.juan23.freedocscanner.scan.Review
@@ -251,6 +253,7 @@ private fun DrawScope.drawMagnifier(
 /** Lets a screen reader move each corner in steps. */
 @Composable
 private fun CornerActions(review: Review<*>, frame: PhotoFrame, enabled: Boolean, onMoveCorner: (index: Int, to: Point) -> Unit) {
+    val reach = with(LocalDensity.current) { HANDLE_TARGET.toPx() }
     val step = max(review.photo.width, review.photo.height) / ACCESSIBLE_STEPS
     val moves = listOf(
         stringResource(R.string.review_move_up) to Point(0.0, -step),
@@ -265,7 +268,7 @@ private fun CornerActions(review: Review<*>, frame: PhotoFrame, enabled: Boolean
             Modifier
                 .absoluteOffset { frame.onScreen(corner).round() - IntOffset(HANDLE_TARGET.roundToPx() / 2, HANDLE_TARGET.roundToPx() / 2) }
                 .size(HANDLE_TARGET)
-                .systemGestureExclusion()
+                .systemGestureExclusion { Rect(it.size.center.toOffset(), reach) }
                 .semantics {
                     contentDescription = label
                     if (enabled) {

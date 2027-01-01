@@ -342,6 +342,24 @@ class CaptureScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h891dp-160dpi")
+    fun aFingerAtTheScreenEdgeThatTakesACornerDoesNotGoBack() {
+        lateinit var view: View
+        rule.setContent {
+            view = LocalView.current
+            Review(photo = FakePhoto(1600, 2000))
+        }
+
+        val leftCorners = listOf("Top left corner", "Bottom left corner").map { handle(it).round() }
+        rule.runOnIdle {
+            val kept = view.systemGestureExclusionRects
+            leftCorners.forEach { corner -> assertTrue(kept.any { it.contains(1, corner.y) }, "corner at $corner, kept $kept") }
+            val keptHeight = kept.filter { it.left <= 1 }.sumOf { it.height() }
+            assertTrue(keptHeight <= 200, "Android ignores all over 200 dp, and this is $keptHeight")
+        }
+    }
+
+    @Test
     @Config(qualifiers = "w891dp-h411dp-land-160dpi")
     fun thePhotoFillsTheHeightOfATurnedPhone() {
         rule.setContent { Review() }

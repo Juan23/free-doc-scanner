@@ -257,6 +257,22 @@ class EditorScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w800dp-h360dp-land-notnight-160dpi")
+    fun theLightSideSheetStaysBesideTheWhiteNavigationButtons() {
+        rule.setContent { Sheet(pages(1).single()) }
+        val window = rule.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog().window).decorView }
+        val buttons = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 48, 0))
+            .setInsets(WindowInsetsCompat.Type.tappableElement(), Insets.of(0, 0, 48, 0))
+            .build()
+        rule.runOnIdle { ViewCompat.dispatchApplyWindowInsets(window, buttons) }
+
+        val picture = rule.runOnIdle { window.drawToBitmap() }
+        assertTrue(picture[776, 180].luminance < 0.2f, "the sheet is behind the navigation buttons")
+        assertTrue(picture[744, 340].luminance > 0.8f, "no sheet beside the navigation buttons")
+    }
+
+    @Test
     fun theSheetFiltersWithTheLivePagesFilterShown() {
         val page = pages(1).single()
         rule.setContent { Sheet(page) }
