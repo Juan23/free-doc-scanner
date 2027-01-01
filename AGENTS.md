@@ -67,7 +67,12 @@ Native apps replace the Expo app. Until both are in the stores, the Expo app sta
 engine/check.sh test && ENGINE=$PWD/engine/build/release/fds_cli npx jest engine/parity
 ```
 
-- [Steps that wait for the MacBook Pro](docs/waiting-for-macbook-pro.md).
+- Test the iPhone app from `apps/ios`. For camera photos in the simulator, set `SIMCTL_CHILD_CAMERA_PHOTOS=<folder>` before `xcrun simctl launch`.
+
+```bash
+xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destination 'platform=iOS Simulator,name=iPhone 17'
+swift test --package-path Storage
+```
 
 ## Screen map
 

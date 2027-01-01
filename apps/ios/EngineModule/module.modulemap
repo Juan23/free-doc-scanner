@@ -1,0 +1,5 @@
+module FDSEngine {
+  header "../../../engine/include/fds/engine.h"
+  link "c++"
+  export *
+}
