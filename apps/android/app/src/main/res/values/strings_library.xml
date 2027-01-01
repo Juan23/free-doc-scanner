@@ -42,7 +42,7 @@
     <string name="library_delete_scan_question">Delete this scan?</string>
     <string name="library_delete_page_question">Delete page <xliff:g id="number">%d</xliff:g>?</string>
     <string name="library_delete_last_page_question">Delete the last page?</string>
-    <string name="library_delete_last_page_detail">This also deletes the scan.</string>
+    <string name="library_delete_last_page_detail">This also deletes the scan. Files that you saved stay.</string>
     <string name="library_delete_keeps_saved_files">Files that you saved stay.</string>
     <string name="library_delete_page">Delete page <xliff:g id="number">%d</xliff:g></string>
     <string name="library_move_page">Move page <xliff:g id="number">%d</xliff:g></string>
