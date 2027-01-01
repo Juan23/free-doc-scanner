@@ -24,6 +24,8 @@ constexpr double kMinDepthRatio = 1e-6;
 
 // A damaged draft can hold any number. Within this limit no calculation overflows.
 constexpr double kFarthestCorner = 1e9;
+// In pixels. No page has a side this short, and the square of a much shorter one is zero.
+constexpr double kShortestSide = 1e-3;
 
 struct Vec {
   double x = 0;
@@ -49,6 +51,12 @@ struct Projection {
   Point origin;
 };
 
+double distance(const Point& a, const Point& b) {
+  const double x = a.x - b.x;
+  const double y = a.y - b.y;
+  return std::sqrt(x * x + y * y);
+}
+
 // Solves the projection that moves a square of side 1 onto the corners. Returns nothing for corners that enclose no
 // page.
 std::optional<Projection> projectionOnto(const Quad& corners) {
@@ -60,6 +68,8 @@ std::optional<Projection> projectionOnto(const Quad& corners) {
   const Point right{topRight.x - bottomRight.x, topRight.y - bottomRight.y};
   const Point bottom{bottomLeft.x - bottomRight.x, bottomLeft.y - bottomRight.y};
   const Point skew{topLeft.x - topRight.x - bottom.x, topLeft.y - topRight.y - bottom.y};
+  if (distance(topRight, bottomRight) < kShortestSide || distance(bottomLeft, bottomRight) < kShortestSide)
+    return std::nullopt;
   const double area = right.x * bottom.y - bottom.x * right.y;
   const double sides = (right.x * right.x + right.y * right.y) * (bottom.x * bottom.x + bottom.y * bottom.y);
   if (area * area <= kMinAngle * kMinAngle * sides) return std::nullopt;
@@ -72,12 +82,6 @@ std::optional<Projection> projectionOnto(const Quad& corners) {
   return Projection{{topRight.x - topLeft.x + g * topRight.x, topRight.y - topLeft.y + g * topRight.y, g},
                     {bottomLeft.x - topLeft.x + h * bottomLeft.x, bottomLeft.y - topLeft.y + h * bottomLeft.y, h},
                     topLeft};
-}
-
-double distance(const Point& a, const Point& b) {
-  const double x = a.x - b.x;
-  const double y = a.y - b.y;
-  return std::sqrt(x * x + y * y);
 }
 
 // Keeps the page's longest sides, limited to about the photo's pixel count.

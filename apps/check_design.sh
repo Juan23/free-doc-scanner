@@ -19,6 +19,20 @@ ban() {
   fi
 }
 
+# Finds a Text( call whose string starts on the next line.
+ban_split_text() {
+  local message=$1 pattern=$2 found
+  found=$(find android -name '*.kt' -not -path '*/build/*' -not -path '*/test/*' -not -path '*/androidTest/*' -exec awk '
+      FNR == 1 { open = 0 }
+      open { line = $0; sub(/^[ \t]*/, "", line); print FILENAME ":" FNR ":Text(" line }
+      { open = /(^|[^A-Za-z])Text\([ \t]*$/ }' {} + |
+    grep -E "$pattern" | grep -vE 'design-ok: .+' || true)
+  if [[ -n $found ]]; then
+    printf '%s\n%s\n\n' "$message" "$found"
+    failed=1
+  fi
+}
+
 # need <message> <pattern> <grep options and folder>...
 need() {
   local message=$1 pattern=$2
@@ -39,7 +53,10 @@ check_android() {
   ban "Material 3 replaced this part: use a connected button group or a toolbar." \
     '\b(SegmentedButton|SingleChoiceSegmentedButtonRow|MultiChoiceSegmentedButtonRow|BottomAppBar)\b' - "${kotlin[@]}"
   ban "Use a snackbar." 'android\.widget\.Toast' - "${kotlin[@]}"
-  ban "Put the text in strings.xml." '(\bText\(|text *= *|contentDescription *= *)"[^"$]*[A-Za-z]' - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
+  # A string with a letter outside its $name and ${expression} parts.
+  local words='"(\$\{[^}"]*\}|\$[A-Za-z_][A-Za-z0-9_]*\b|\\.|[^"$\\A-Za-z])*[A-Za-z]'
+  ban "Put the text in strings.xml." "(\bText\(|\btext *= *|contentDescription *= *)$words" - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
+  ban_split_text "Put the text in strings.xml." "^[^:]*:[0-9]+:Text\($words"
   ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
   ban "Scans stay on the phone." 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)"' '.*tools:node="remove"' "${manifest[@]}"
   ban "We have our own camera, which starts in manual." 'mlkit.*document-?scanner' - --include='*.kt' --include='*.kts' --include='*.toml' android

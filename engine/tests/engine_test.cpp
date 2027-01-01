@@ -109,10 +109,12 @@ TEST_CASE("corners that are missing, not numbers or in one line are refused") {
   fds_quad badY = wholePage(photo);
   badY.corners[2].y = std::numeric_limits<double>::infinity();
   const fds_quad line{{{0, 0}, {10, 10}, {20, 20}, {30, 30}}};
+  const fds_quad noHeight{{{0, 1e-170}, {1e9, 1e-170}, {1e9, 0}, {0, 0}}};
   CHECK(fds_crop_page(&photo, nullptr, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(fds_crop_page(&photo, &badX, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(fds_crop_page(&photo, &badY, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(fds_crop_page(&photo, &line, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
+  CHECK(fds_crop_page(&photo, &noHeight, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(bitmap == nullptr);
 }
 
