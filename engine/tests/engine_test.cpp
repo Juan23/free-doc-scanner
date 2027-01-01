@@ -183,6 +183,9 @@ TEST_CASE("the filter refuses a wrong setting and draws in both tones") {
   CHECK(fds_clean_draw(clean.get(), &page, kNotANumber, FDS_COLOUR, &none) == FDS_INVALID_ARGUMENT);
   // Kotlin and Swift can send any number.
   CHECK(fds_clean_draw(clean.get(), &page, 1, static_cast<fds_tone>(3), &none) == FDS_INVALID_ARGUMENT);
+  for (const double pastTheEnd : {-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()}) {
+    made([&](fds_bitmap** out) { return fds_clean_draw(clean.get(), &page, pastTheEnd, FDS_COLOUR, out); });
+  }
   for (const fds_tone tone : {FDS_COLOUR, FDS_GRAYSCALE}) {
     const Bitmap cleaned = made([&](fds_bitmap** out) { return fds_clean_draw(clean.get(), &page, 1, tone, out); });
     CHECK(fds_bitmap_view(cleaned.get()).width == 60);

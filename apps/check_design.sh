@@ -33,16 +33,6 @@ ban_split_text() {
   fi
 }
 
-# need <message> <pattern> <grep options and folder>...
-need() {
-  local message=$1 pattern=$2
-  shift 2
-  if ! grep -rqE "$pattern" "$@"; then
-    printf '%s\n\n' "$message"
-    failed=1
-  fi
-}
-
 # A library's manifest can add a permission, and only a removal in ours takes it out of the app.
 check_network_permission() {
   local permission=$1 tags
@@ -50,6 +40,34 @@ check_network_permission() {
     grep -oE "<uses-permission[^>]*android\.permission\.$permission\"[^>]*>" || true)
   if [[ -z $tags ]] || grep -qv 'tools:node="remove"' <<<"$tags"; then
     printf 'Scans stay on the phone: remove %s with tools:node="remove" in the manifest.\n\n' "$permission"
+    failed=1
+  fi
+}
+
+# The root file configures no module. Every module file needs the three settings.
+check_gradle_warnings() {
+  local file setting files
+  files=$(find android -mindepth 2 -name build.gradle.kts -not -path '*/build/*')
+  for file in ${files:-android/app/build.gradle.kts}; do
+    for setting in warningsAsErrors abortOnError allWarningsAsErrors; do
+      if ! grep -qsE "^ *$setting(\.set\(true\)| *= *true)" "$file"; then
+        printf 'Every warning is an error: set %s = true in %s.\n\n' "$setting" "$file"
+        failed=1
+      fi
+    done
+  done
+}
+
+# Each build configuration, such as Debug and Release, needs the setting on the project or on a target.
+check_xcode_warnings() {
+  local missing
+  missing=$(find ios -name project.pbxproj -not -path '*/build/*' -exec cat {} + | awk '
+    /isa = XCBuildConfiguration;/ { inside = 1; strict = 0 }
+    inside && /SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;/ { strict = 1 }
+    inside && /^[ \t]*name = / { name = $3; sub(/;$/, "", name); all[name] = 1; if (strict) good[name] = 1; inside = 0 }
+    END { for (name in all) { count++; if (!(name in good)) print name }; if (!count) print "every configuration" }')
+  if [[ -n $missing ]]; then
+    printf 'Every warning is an error: set SWIFT_TREAT_WARNINGS_AS_ERRORS = YES for %s.\n\n' "$(tr '\n' ' ' <<<"$missing")"
     failed=1
   fi
 }
@@ -73,9 +91,7 @@ check_android() {
   check_network_permission ACCESS_NETWORK_STATE
   ban "We have our own camera, which starts in manual." 'mlkit.*document-?scanner' - --include='*.kt' --include='*.kts' --include='*.toml' android
   ban "Every warning is an error." '(warningsAsErrors|abortOnError|allWarningsAsErrors)(\.set\(| *= *)false' - "${gradle[@]}"
-  need "Set warningsAsErrors = true in the lint block." '^ *warningsAsErrors *= *true' "${gradle[@]}"
-  need "Set abortOnError = true in the lint block." '^ *abortOnError *= *true' "${gradle[@]}"
-  need "Set allWarningsAsErrors = true for Kotlin." '^ *allWarningsAsErrors(\.set\(true\)| *= *true)' "${gradle[@]}"
+  check_gradle_warnings
 }
 
 check_ios() {
@@ -94,9 +110,8 @@ check_ios() {
     failed=1
   fi
   ban "Every warning is an error." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?NO' - \
-    --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
-  need "Set SWIFT_TREAT_WARNINGS_AS_ERRORS to YES." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?YES' \
-    --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
+    --include='*.pbxproj' --include='*.xcconfig' ios
+  check_xcode_warnings
 }
 
 for platform in android ios; do
