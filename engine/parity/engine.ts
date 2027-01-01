@@ -52,6 +52,12 @@ export function engineClean(image: SkImage, strength: number, tone: 'colour' | '
   return output();
 }
 
+/** `mode` picks fewer mipmap levels than the two that the app's small copies blend. */
+export function engineShrink(image: SkImage, width: number, height: number, ...mode: ('none' | 'nearest')[]) {
+  run('shrink', image, outputFile, width, height, ...mode);
+  return output();
+}
+
 /** How far apart two images of one size are, in grey levels of 255. */
 export function difference(a: Pixels, b: Pixels) {
   if (a.width !== b.width || a.height !== b.height) {

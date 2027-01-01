@@ -32,7 +32,8 @@ typedef enum {
   FDS_INTERNAL_ERROR = 4
 } fds_status;
 
-typedef enum { FDS_COLOUR = 0, FDS_GRAYSCALE = 1 } fds_tone;
+// The fixed type lets the engine refuse an unknown number. Without it, reading one is undefined.
+typedef enum : int32_t { FDS_COLOUR = 0, FDS_GRAYSCALE = 1 } fds_tone;
 
 typedef struct fds_bitmap fds_bitmap;
 typedef struct fds_clean fds_clean;

@@ -139,10 +139,14 @@ void blendInto(Image& image, const ImageView& other, float weight) {
   }
 }
 
+// Skia samples half a level sharper than the scale asks for, and the thresholds of clean and upright were set on its
+// copies.
+constexpr double kSharpening = 0.5;
+
 }  // namespace
 
 Image resample(const ImageView& source, Size size, const Sampling& sampling, Mip mip) {
-  const double wanted = halvings(std::sqrt(sampling.stepX * sampling.stepY));
+  const double wanted = std::max(0.0, halvings(std::sqrt(sampling.stepX * sampling.stepY)) - kSharpening);
   if (mip == Mip::kNone || wanted == 0) return bilinear(source, size, sampling);
 
   const int level = static_cast<int>(mip == Mip::kNearest ? std::round(wanted) : std::floor(wanted));

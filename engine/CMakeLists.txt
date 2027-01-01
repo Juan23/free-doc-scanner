@@ -19,6 +19,13 @@ find_package(Threads REQUIRED)
 
 add_library(fds_engine STATIC
   src/clean.cpp
+  src/clean_analysis.cpp
+  src/clean_desk.cpp
+  src/clean_draw.cpp
+  src/clean_morphology.cpp
+  src/clean_paper_colour.cpp
+  src/clean_printed_grey.cpp
+  src/clean_regions.cpp
   src/engine.cpp
   src/find_page.cpp
   src/parallel.cpp
@@ -51,6 +58,7 @@ endif()
 
 if(FDS_DEVELOP)
   add_executable(fds_cli tools/cli.cpp)
+  target_include_directories(fds_cli PRIVATE src)
   target_link_libraries(fds_cli PRIVATE fds_engine)
 
   include(FetchContent)
