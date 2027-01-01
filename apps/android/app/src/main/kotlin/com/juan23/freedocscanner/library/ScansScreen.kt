@@ -34,6 +34,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -72,6 +74,11 @@ fun ScansScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val gridState = rememberLazyGridState()
     val isAtTop by remember { derivedStateOf { !gridState.canScrollBackward } }
+    OnNewTopItem(state) {
+        gridState.scrollToItem(0)
+        scrollBehavior.state.heightOffset = 0f
+        scrollBehavior.state.contentOffset = 0f
+    }
     Scaffold(
         modifier = modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
@@ -116,6 +123,22 @@ fun ScansScreen(
                 else -> fullWidthItem("empty") { NoScans() }
             }
         }
+    }
+}
+
+/** Runs [show] when a card or a newer scan comes in at the top, where the grid would keep it out of sight. */
+@Composable
+private fun OnNewTopItem(state: LibraryState, show: suspend () -> Unit) {
+    val cards = listOf(state.unfinished != null, state.hasHiddenPages).count { it }
+    val newest = state.scans.firstOrNull()?.id?.toLongOrNull() ?: 0
+    var seenCards by rememberSaveable { mutableIntStateOf(0) }
+    var seenNewest by rememberSaveable { mutableLongStateOf(0) }
+    LaunchedEffect(cards, newest, state.isLoading) {
+        if (state.isLoading) return@LaunchedEffect
+        val hasNewItem = cards > seenCards || newest > seenNewest
+        seenCards = cards
+        seenNewest = newest
+        if (hasNewItem) show()
     }
 }
 
