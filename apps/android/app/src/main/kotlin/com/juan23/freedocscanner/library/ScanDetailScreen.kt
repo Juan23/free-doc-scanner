@@ -1,14 +1,17 @@
 package com.juan23.freedocscanner.library
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -121,14 +125,18 @@ fun ScanDetailScreen(
         bottomBar = {
             val pages = if (selection == null) scan.pages else selectedPages
             val canAct = !isBusy && pages.isNotEmpty()
-            FlexibleBottomAppBar(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                if (selection != null) {
-                    TextButton({ onFilterPages(pages) }, enabled = canAct) { Text(stringResource(R.string.library_filter)) }
+            FlexibleBottomAppBar {
+                // Large text can make the buttons wider than a small phone.
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState(), reverseScrolling = true),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    if (selection != null) {
+                        TextButton({ onFilterPages(pages) }, enabled = canAct) { ButtonLabel(R.string.library_filter) }
+                    }
+                    FilledTonalButton({ onSaveJpeg(pages) }, enabled = canAct) { ButtonLabel(R.string.library_save_jpeg) }
+                    Button({ onSavePdf(pages) }, enabled = canAct) { ButtonLabel(R.string.library_save_pdf) }
                 }
-                FilledTonalButton({ onSaveJpeg(pages) }, enabled = canAct) {
-                    Text(stringResource(R.string.library_save_jpeg))
-                }
-                Button({ onSavePdf(pages) }, enabled = canAct) { Text(stringResource(R.string.library_save_pdf)) }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -222,6 +230,9 @@ private fun SelectionTopBar(
     actions = { TextButton(onSelectAll) { Text(stringResource(R.string.library_select_all)) } },
     scrollBehavior = scrollBehavior,
 )
+
+@Composable
+private fun ButtonLabel(@StringRes text: Int) = Text(stringResource(text), maxLines = 1, softWrap = false)
 
 /** [isSelected] is null outside a selection. */
 @OptIn(ExperimentalFoundationApi::class)

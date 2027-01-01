@@ -66,12 +66,13 @@ fun FilterPagesSheet(
     modifier: Modifier = Modifier,
 ) {
     var sheetTop by remember { mutableIntStateOf(0) }
+    var ownTop by remember { mutableIntStateOf(0) }
     val sheetState = rememberBottomSheetState(SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA)
     val density = LocalDensity.current
     val handleHeight = with(density) { DRAG_HANDLE_HEIGHT.roundToPx() }
-    Box(modifier.fillMaxSize().background(scrim)) {
-        val above = with(density) { sheetTop.toDp() }
+    Box(modifier.fillMaxSize().background(scrim).onGloballyPositioned { ownTop = it.positionInWindow().y.toInt() }) {
+        val above = with(density) { (sheetTop - ownTop).coerceAtLeast(0).toDp() }
         val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         Box(Modifier.fillMaxWidth().height(above).windowInsetsPadding(insets).padding(16.dp).onSizeChanged(onPageSpaceChange)) {
             PageImage(page.file, page.version, null, Modifier.fillMaxSize(), onLoaded = { onPageLoaded(page.file, it) })
