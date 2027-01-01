@@ -36,6 +36,8 @@ Text(
         else -> "$count"
     },
 )
+Icon(Icons.Default.Close, stringResource(R.string.close), Modifier.testTag("close"))
+Image(painter, null, contentScale = ContentScale.Fit)
 log("Not on the screen, text=$count")
 // Text("Save")
 Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.save), Modifier.testTag("save"))
@@ -108,6 +110,14 @@ refuses $SCREEN 'Text(text = "Save")'
 refuses $SCREEN 'val text =\n    if (saving)\n        "$count"\n    else\n        "Save"'
 refuses $SCREEN 'contentDescription = if (flash) "Flash on" else "Flash off"'
 refuses $SCREEN 'contentDescription =\n    "Take photo"'
+refuses $SCREEN 'Icon(Icons.Default.Close, "Close")'
+refuses $SCREEN 'Icon(\n    Icons.Default.Close,\n    "Close",\n)'
+refuses $SCREEN 'Image(painter, "Scanned page")'
+refuses $SCREEN 'Image(painterResource(R.drawable.page), if (front) "Front" else "Back", Modifier)'
+refuses $SCREEN 'snackbar.showSnackbar("Saved", actionLabel = undo)'
+refuses $SCREEN 'snackbar.showSnackbar(saved, "Undo")'
+refuses $SCREEN 'Intent.createChooser(intent, "Share the scan")'
+refuses $SCREEN 'Modifier.clickable(onClickLabel = "Open the scan") {}'
 refuses $SCREEN 'Color(0xFF000000)'
 refuses $SCREEN 'fontSize = 12.sp'
 refuses $SCREEN 'import androidx.compose.material.Button'

@@ -121,6 +121,7 @@ const quad = (...at: number[]) => [0, 2, 4, 6].map((i) => ({ x: at[i], y: at[i +
     const gap = difference(page, expected);
     describeGap(name, gap);
     expect(gap.mean).toBeLessThan(1);
+    expect(gap.shareOver3).toBeLessThan(0.005);
   }, 60000);
 });
 
@@ -143,6 +144,7 @@ const quad = (...at: number[]) => [0, 2, 4, 6].map((i) => ({ x: at[i], y: at[i +
     const gap = difference(small, expected);
     describeGap(`${mode} ${width}x${height}`, gap);
     expect(gap.mean).toBeLessThan(1);
+    expect(gap.shareOver3).toBeLessThan(0.005);
   }, 60000);
 });
 

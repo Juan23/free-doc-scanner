@@ -1,4 +1,4 @@
-"""Prints each fixed text that Kotlin code gives to Text(...), text = or contentDescription =.
+"""Prints each fixed text that Kotlin code shows or reads aloud, through one of the calls or names of START.
 
 A fixed text is a string with a letter outside its $name and ${expression} parts, or with a fixed text as a value of one. Usage: find_fixed_text.py <folder>
 """
@@ -6,7 +6,9 @@ import re
 import sys
 from pathlib import Path
 
-START = re.compile(r'\bText\(|\b(?:text|contentDescription)\s*=(?!=)')
+START = re.compile(
+    r'\b(?P<call>Text|BasicText|AnnotatedString|Icon|Image|showSnackbar|createChooser)\('
+    r'|\b(?:text|contentDescription|stateDescription|onClickLabel|onLongClickLabel|actionLabel|paneTitle)\s*=(?!=)')
 NAME = re.compile(r'\$[A-Za-z_]\w*')
 COMPARED_BEFORE = re.compile(r'(?:[=!]=|\bin)$')
 COMPARED_AFTER = re.compile(r'\s*(?:[=!]=|!?in\b)')
@@ -98,8 +100,8 @@ def role_of_bracket(before, bracket):
     return 'arguments' if bracket == '[' or re.search(r'[\w>)\]]$', before) else 'value'
 
 
-def fixed_texts(code, start):
-    """The positions of the fixed texts among the values that the expression at `start` can have."""
+def fixed_texts(code, start, in_call=False):
+    """The positions of the fixed texts among the values that the expression at `start`, or each argument of a call, can have."""
     brackets = []
     after_condition = False
     at = start
@@ -121,6 +123,8 @@ def fixed_texts(code, start):
             if not brackets:
                 return
             after_condition = brackets.pop() == 'condition'
+        elif in_call:
+            after_condition = after_condition and character.isspace()
         elif not brackets and character in ',;':
             return
         elif not brackets and character == '\n':
@@ -138,7 +142,7 @@ def main(folder):
         source = path.read_text(encoding='utf-8')
         code = without_comments(source)
         lines = source.split('\n')
-        numbers = {code.count('\n', 0, at) for start in START.finditer(without_strings(code)) for at in fixed_texts(code, start.end())}
+        numbers = {code.count('\n', 0, at) for start in START.finditer(without_strings(code)) for at in fixed_texts(code, start.end(), bool(start['call']))}
         for number in sorted(numbers):
             if not re.search(r'design-ok: .+', lines[number]):
                 print(f'{path}:{number + 1}:{lines[number].strip()}')
