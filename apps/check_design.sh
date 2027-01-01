@@ -19,16 +19,11 @@ ban() {
   fi
 }
 
-# Finds a Text( call whose string starts on the next line.
-ban_split_text() {
-  local message=$1 pattern=$2 found
-  found=$(find android -name '*.kt' -not -path '*/build/*' -not -path '*/test/*' -not -path '*/androidTest/*' -exec awk '
-      FNR == 1 { open = 0 }
-      open { line = $0; sub(/^[ \t]*/, "", line); print FILENAME ":" FNR ":Text(" line }
-      { open = /(^|[^A-Za-z])Text\([ \t]*$/ }' {} + |
-    grep -E "$pattern" | grep -vE 'design-ok: .+' || true)
+ban_fixed_text() {
+  local found
+  found=$(python3 find_fixed_text.py android)
   if [[ -n $found ]]; then
-    printf '%s\n%s\n\n' "$message" "$found"
+    printf 'Put the text in strings.xml.\n%s\n\n' "$found"
     failed=1
   fi
 }
@@ -48,28 +43,40 @@ check_network_permission() {
 check_gradle_warnings() {
   local file setting files
   files=$(find android -mindepth 2 -name build.gradle.kts -not -path '*/build/*')
-  for file in ${files:-android/app/build.gradle.kts}; do
+  while IFS= read -r file; do
     for setting in warningsAsErrors abortOnError allWarningsAsErrors; do
       if ! grep -qsE "^ *$setting(\.set\(true\)| *= *true)" "$file"; then
         printf 'Every warning is an error: set %s = true in %s.\n\n' "$setting" "$file"
         failed=1
       fi
     done
-  done
+  done <<<"${files:-android/app/build.gradle.kts}"
 }
 
-# Each build configuration, such as Debug and Release, needs the setting on the project or on a target.
+# The setting on the project covers every target. A setting on one target leaves the others out.
 check_xcode_warnings() {
-  local missing
-  missing=$(find ios -name project.pbxproj -not -path '*/build/*' -exec cat {} + | awk '
-    /isa = XCBuildConfiguration;/ { inside = 1; strict = 0 }
-    inside && /SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;/ { strict = 1 }
-    inside && /^[ \t]*name = / { name = $3; sub(/;$/, "", name); all[name] = 1; if (strict) good[name] = 1; inside = 0 }
-    END { for (name in all) { count++; if (!(name in good)) print name }; if (!count) print "every configuration" }')
-  if [[ -n $missing ]]; then
-    printf 'Every warning is an error: set SWIFT_TREAT_WARNINGS_AS_ERRORS = YES for %s.\n\n' "$(tr '\n' ' ' <<<"$missing")"
-    failed=1
-  fi
+  local file files missing
+  files=$(find ios -name project.pbxproj -not -path '*/build/*')
+  while IFS= read -r file; do
+    missing=$(awk '
+      / = \{$/ { object = $1 }
+      /isa = PBXProject;/ { project = 1 }
+      project && /buildConfigurationList = / { list = $3; project = 0 }
+      /isa = XCBuildConfiguration;/ { configuration = object }
+      /SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;/ { strict[configuration] = 1 }
+      /isa = XCConfigurationList;/ { ours = object == list }
+      /^[ \t]*\);$/ { ours = 0 }
+      ours && /^[ \t]*[0-9A-Fa-f]+ \/\* .* \*\/,$/ { names[$1] = $3 }
+      END {
+        for (id in names) { count++; if (!(id in strict)) print names[id] }
+        if (!count) print "every configuration"
+      }' "$file" 2>/dev/null || echo "every configuration")
+    if [[ -n $missing ]]; then
+      printf 'Every warning is an error: set SWIFT_TREAT_WARNINGS_AS_ERRORS = YES on the project, not on a target, for: %s. (%s)\n\n' \
+        "$(paste -s -d ' ' - <<<"$missing")" "$file"
+      failed=1
+    fi
+  done <<<"${files:-ios/project.pbxproj}"
 }
 
 check_android() {
@@ -82,10 +89,7 @@ check_android() {
   ban "Material 3 replaced this part: use a connected button group or a toolbar." \
     '\b(SegmentedButton|SingleChoiceSegmentedButtonRow|MultiChoiceSegmentedButtonRow|BottomAppBar)\b' - "${kotlin[@]}"
   ban "Use a snackbar." 'android\.widget\.Toast' - "${kotlin[@]}"
-  # A string with a letter outside its $name and ${expression} parts.
-  local words='"(\$\{[^}"]*\}|\$[A-Za-z_][A-Za-z0-9_]*\b|\\.|[^"$\\A-Za-z])*[A-Za-z]'
-  ban "Put the text in strings.xml." "(\bText\(|\btext *= *|contentDescription *= *)$words" - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
-  ban_split_text "Put the text in strings.xml." "^[^:]*:[0-9]+:Text\($words"
+  ban_fixed_text
   ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
   check_network_permission INTERNET
   check_network_permission ACCESS_NETWORK_STATE
