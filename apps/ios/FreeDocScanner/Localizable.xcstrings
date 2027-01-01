@@ -1,0 +1,154 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld pages" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld page"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pages"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld Selected" : {
+
+    },
+    "Add Pages" : {
+
+    },
+    "Cancel" : {
+
+    },
+    "Could not delete page" : {
+
+    },
+    "Could not delete scan" : {
+
+    },
+    "Could not discard scan" : {
+
+    },
+    "Could Not Load Scans" : {
+
+    },
+    "Could not move page" : {
+
+    },
+    "Could not read the unfinished scan" : {
+
+    },
+    "Could not rename" : {
+
+    },
+    "Delete" : {
+
+    },
+    "Delete Page %lld" : {
+
+    },
+    "Delete page %lld?" : {
+
+    },
+    "Delete Scan" : {
+
+    },
+    "Delete the last page?" : {
+
+    },
+    "Delete this scan?" : {
+
+    },
+    "Discard" : {
+
+    },
+    "Discard the unfinished scan?" : {
+
+    },
+    "Filter" : {
+
+    },
+    "Manage Pages" : {
+
+    },
+    "More" : {
+
+    },
+    "Name" : {
+
+    },
+    "No Scans" : {
+
+    },
+    "OK" : {
+
+    },
+    "Page %lld" : {
+
+    },
+    "Pages already added to Scans stay there." : {
+
+    },
+    "Rename" : {
+
+    },
+    "Resume" : {
+
+    },
+    "Resume or discard the unfinished scan first." : {
+
+    },
+    "Retry" : {
+
+    },
+    "Save" : {
+
+    },
+    "Save JPEG" : {
+
+    },
+    "Save PDF" : {
+
+    },
+    "Scan" : {
+
+    },
+    "Scans" : {
+
+    },
+    "Scans stay on this phone." : {
+
+    },
+    "Select" : {
+
+    },
+    "Select All" : {
+
+    },
+    "Some pages are hidden because a rotation did not finish." : {
+
+    },
+    "The scan it adds to was deleted." : {
+
+    },
+    "This also deletes the scan." : {
+
+    },
+    "Unfinished Scan" : {
+
+    }
+  },
+  "version" : "1.0"
+}
