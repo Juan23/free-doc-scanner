@@ -33,7 +33,7 @@ tools() {
 check_lint() {
   tools
   local sources=(src/*.cpp tools/*.cpp)
-  build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp include/fds/*
+  build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp tests/*.h include/fds/*
   if grep -nE "$BANNED" src/*; then
     echo "These calls can give different results on different phones."
     return 1
