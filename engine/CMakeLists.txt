@@ -1,0 +1,74 @@
+cmake_minimum_required(VERSION 3.22)
+project(fds_engine LANGUAGES CXX)
+
+option(FDS_DEVELOP "Build the tests and the command-line tool" ${PROJECT_IS_TOP_LEVEL})
+set(FDS_SANITIZE "" CACHE STRING "Sanitizers that stop a run on the first error, such as address,undefined or thread")
+option(FDS_COVERAGE "Measure which branches the tests reach" OFF)
+option(FDS_FUZZ "Build the fuzz test (needs Clang with libFuzzer)" OFF)
+
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(Threads REQUIRED)
+
+add_library(fds_engine STATIC
+  src/clean.cpp
+  src/engine.cpp
+  src/find_page.cpp
+  src/parallel.cpp
+  src/resample.cpp
+  src/straighten.cpp
+  src/upright.cpp)
+target_include_directories(fds_engine PUBLIC include PRIVATE src)
+target_compile_features(fds_engine PUBLIC cxx_std_20)
+set_target_properties(fds_engine PROPERTIES CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(fds_engine PUBLIC Threads::Threads)
+target_compile_options(fds_engine PRIVATE
+  -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast
+  -Wswitch-enum -Werror
+  # Fused multiply-add rounds differently, and the same photo must give the same page on every phone.
+  -ffp-contract=off
+  -fstack-protector-strong)
+# Bounds checks stay on in release builds: a damaged photo must stop the app, not overwrite memory.
+target_compile_definitions(fds_engine PUBLIC
+  _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST _GLIBCXX_ASSERTIONS)
+
+if(FDS_SANITIZE)
+  target_compile_options(fds_engine PUBLIC -fsanitize=${FDS_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+  target_link_options(fds_engine PUBLIC -fsanitize=${FDS_SANITIZE})
+endif()
+
+if(FDS_COVERAGE)
+  target_compile_options(fds_engine PUBLIC -fprofile-instr-generate -fcoverage-mapping)
+  target_link_options(fds_engine PUBLIC -fprofile-instr-generate)
+endif()
+
+if(FDS_DEVELOP)
+  add_executable(fds_cli tools/cli.cpp)
+  target_link_libraries(fds_cli PRIVATE fds_engine)
+
+  include(FetchContent)
+  FetchContent_Declare(doctest
+    URL https://github.com/doctest/doctest/archive/refs/tags/v2.4.12.tar.gz
+    URL_HASH SHA256=73381c7aa4dee704bd935609668cf41880ea7f19fa0504a200e13b74999c2d70
+    DOWNLOAD_EXTRACT_TIMESTAMP ON
+    SOURCE_SUBDIR none)
+  FetchContent_MakeAvailable(doctest)
+
+  enable_testing()
+  file(GLOB test_sources CONFIGURE_DEPENDS tests/*_test.cpp)
+  add_executable(fds_tests tests/main.cpp ${test_sources})
+  target_include_directories(fds_tests PRIVATE src)
+  target_include_directories(fds_tests SYSTEM PRIVATE ${doctest_SOURCE_DIR}/doctest)
+  target_link_libraries(fds_tests PRIVATE fds_engine)
+  add_test(NAME engine COMMAND fds_tests)
+endif()
+
+if(FDS_FUZZ)
+  target_compile_options(fds_engine PUBLIC -fsanitize=fuzzer-no-link)
+  add_executable(fds_fuzz tests/fuzz.cpp)
+  target_link_libraries(fds_fuzz PRIVATE fds_engine)
+  target_link_options(fds_fuzz PRIVATE -fsanitize=fuzzer)
+endif()

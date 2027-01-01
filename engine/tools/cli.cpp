@@ -1,0 +1,157 @@
+// Runs the engine on raw photos, so that scripts can score it on real scans.
+// A raw file holds the width and the height as 32-bit little-endian integers, then RGBA pixels.
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <cstdint>
+#include <exception>
+#include <fstream>
+#include <iostream>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include "fds/engine.h"
+
+namespace {
+
+struct Photo {
+  std::array<std::int32_t, 2> size{};
+  std::vector<std::uint8_t> rgba;
+
+  [[nodiscard]] fds_image view() const { return {rgba.data(), size[0], size[1]}; }
+};
+
+struct Release {
+  void operator()(fds_bitmap* bitmap) const { fds_bitmap_release(bitmap); }
+  void operator()(fds_clean* prepared) const { fds_clean_release(prepared); }
+};
+using Bitmap = std::unique_ptr<fds_bitmap, Release>;
+using Clean = std::unique_ptr<fds_clean, Release>;
+
+void require(fds_status status) {
+  if (status != FDS_OK) throw std::runtime_error("engine status " + std::to_string(status));
+}
+
+double number(const std::string& text) {
+  std::size_t used = 0;
+  const double value = std::stod(text, &used);
+  if (used != text.size()) throw std::invalid_argument("not a number: " + text);
+  return value;
+}
+
+std::size_t byteCount(const fds_image& image) {
+  return static_cast<std::size_t>(image.width) * static_cast<std::size_t>(image.height) * 4;
+}
+
+// NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): streams read and write raw bytes only as char.
+template <typename T>
+void readInto(std::ifstream& file, std::span<T> values) {
+  file.read(reinterpret_cast<char*>(values.data()), static_cast<std::streamsize>(values.size_bytes()));
+}
+
+template <typename T>
+void writeFrom(std::ofstream& file, std::span<const T> values) {
+  file.write(reinterpret_cast<const char*>(values.data()), static_cast<std::streamsize>(values.size_bytes()));
+}
+// NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+
+Photo readRaw(const std::string& path) {
+  std::ifstream file(path, std::ios::binary);
+  Photo photo;
+  readInto(file, std::span<std::int32_t>(photo.size));
+  if (!file || photo.size[0] < 1 || photo.size[1] < 1) throw std::runtime_error("unreadable photo " + path);
+  photo.rgba.resize(byteCount(photo.view()));
+  readInto(file, std::span<std::uint8_t>(photo.rgba));
+  if (!file) throw std::runtime_error("short photo " + path);
+  return photo;
+}
+
+void writeRaw(const std::string& path, const fds_image& image) {
+  std::ofstream file(path, std::ios::binary);
+  const std::array<std::int32_t, 2> size{image.width, image.height};
+  writeFrom(file, std::span<const std::int32_t>(size));
+  writeFrom(file, std::span(image.rgba, byteCount(image)));
+  if (!file.flush()) throw std::runtime_error("could not write " + path);
+}
+
+void find(const fds_image& photo) {
+  fds_quad found{};
+  require(fds_find_page(&photo, &found));
+  std::cout.precision(17);
+  for (const fds_point& p : found.corners) std::cout << p.x << ' ' << p.y << ' ';
+}
+
+void crop(const fds_image& photo, std::span<const std::string> args) {
+  fds_quad corners{};
+  std::size_t at = 1;
+  for (fds_point& p : corners.corners) {
+    p = {number(args[at]), number(args[at + 1])};
+    at += 2;
+  }
+  fds_bitmap* page = nullptr;
+  std::int32_t turns = 0;
+  require(fds_crop_page(&photo, &corners, &page, &turns));
+  const Bitmap owned(page);
+  writeRaw(args[0], fds_bitmap_view(page));
+  std::cout << turns << ' ';
+}
+
+void clean(const fds_image& page, std::span<const std::string> args) {
+  fds_clean* prepared = nullptr;
+  require(fds_clean_prepare(&page, &prepared));
+  const Clean ownedFilter(prepared);
+  fds_bitmap* cleaned = nullptr;
+  require(fds_clean_draw(prepared, &page, number(args[1]), args[2] == "gray" ? FDS_GRAYSCALE : FDS_COLOUR, &cleaned));
+  const Bitmap owned(cleaned);
+  writeRaw(args[0], fds_bitmap_view(cleaned));
+}
+
+// Whole-photo corners run the reader alone.
+void upright(const fds_image& page) {
+  const double w = page.width;
+  const double h = page.height;
+  const fds_quad whole{{{0, 0}, {w, 0}, {w, h}, {0, h}}};
+  fds_bitmap* turned = nullptr;
+  std::int32_t turns = 0;
+  require(fds_crop_page(&page, &whole, &turned, &turns));
+  const Bitmap owned(turned);
+  std::cout << turns << ' ';
+}
+
+void run(const std::vector<std::string>& args) {
+  const std::string command = args.size() > 1 ? args[0] : "";
+  const Photo photo = command.empty() ? Photo{} : readRaw(args[1]);
+  const fds_image view = photo.view();
+  const auto start = std::chrono::steady_clock::now();
+  if (command == "find") {
+    find(view);
+  } else if (command == "crop" && args.size() == 11) {
+    crop(view, std::span(args).subspan(2));
+  } else if (command == "clean" && args.size() == 5) {
+    clean(view, std::span(args).subspan(2));
+  } else if (command == "upright") {
+    upright(view);
+  } else {
+    throw std::invalid_argument(
+        "find PHOTO | crop PHOTO OUT X Y X Y X Y X Y | clean PAGE OUT STRENGTH colour|gray | upright PAGE");
+  }
+  const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+  std::cout << '\n';
+  std::cerr << elapsed.count() << " ms\n";
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  try {
+    const std::span arguments(argv, static_cast<std::size_t>(argc));
+    run({arguments.begin() + 1, arguments.end()});
+    return 0;
+  } catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
+  }
+}

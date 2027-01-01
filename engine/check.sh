@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Every check that CODING_RULES.md promises. Runs on macOS and Linux.
+# Usage: ./check.sh [lint|test|memory|threads|coverage|fuzz]...   With no name, all of them run side by side.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+readonly MIN_BRANCH_COVERAGE=90
+readonly FUZZ_INPUTS=5000
+readonly BANNED='\b(hypotf?|powf?|expf?|exp2|log|log2|log10|logf|sinf?|cosf?|tanf?|a(sin|cos|tan)2?|cbrt|lerp|rand|random_device|mt19937|unordered_(map|set)|system_clock|steady_clock)\b *[({<]'
+
+# Apple's Clang has no libFuzzer, so the fuzz run uses Homebrew's.
+llvm_bin() {
+  if [[ -x /opt/homebrew/opt/llvm/bin/clang++ ]]; then echo /opt/homebrew/opt/llvm/bin/; fi
+}
+LLVM="$(llvm_bin)"
+readonly LLVM
+
+build() {
+  local name=$1
+  shift
+  cmake -G Ninja -B "build/$name" -DCMAKE_CXX_COMPILER="${LLVM}clang++" "$@" >"build/$name.log"
+  ninja -C "build/$name" >>"build/$name.log" || { cat "build/$name.log"; return 1; }
+}
+
+tools() {
+  if ! cmp -s requirements-check.txt build/tools/installed.txt; then
+    python3 -m venv build/tools
+    build/tools/bin/pip install --quiet --requirement requirements-check.txt
+    cp requirements-check.txt build/tools/installed.txt
+  fi
+}
+
+check_lint() {
+  tools
+  local sources=(src/*.cpp tools/*.cpp)
+  build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp include/fds/*
+  if grep -nE "$BANNED" src/*; then
+    echo "These calls can give different results on different phones."
+    return 1
+  fi
+  if grep -nE 'NOLINT' -r src tools include | grep -vE 'NOLINT(NEXTLINE|BEGIN|END)?\([a-z0-9.,-]+\)(: .+)?' ; then
+    echo "A NOLINT names its check and gives a reason."
+    return 1
+  fi
+  if grep -nE 'NOLINT(NEXTLINE|BEGIN)?\([a-z0-9.,-]+\)$' -r src tools include; then
+    echo "A NOLINT names its check and gives a reason."
+    return 1
+  fi
+  build lint
+  local extra=()
+  if [[ $(uname) == Darwin ]]; then extra=(--extra-arg="-isysroot$(xcrun --show-sdk-path)"); fi
+  printf '%s\n' "${sources[@]}" |
+    xargs -P 4 -n 1 build/tools/bin/clang-tidy --quiet -p build/lint ${extra[@]+"${extra[@]}"}
+}
+
+check_test() {
+  build release
+  build/release/fds_tests
+}
+
+check_memory() {
+  build memory -DFDS_SANITIZE=address,undefined -DCMAKE_BUILD_TYPE=RelWithDebInfo
+  build/memory/fds_tests
+}
+
+check_threads() {
+  build threads -DFDS_SANITIZE=thread -DCMAKE_BUILD_TYPE=RelWithDebInfo
+  build/threads/fds_tests
+}
+
+check_coverage() {
+  build coverage -DFDS_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug
+  LLVM_PROFILE_FILE=build/coverage/tests.profraw build/coverage/fds_tests >/dev/null
+  "${LLVM}llvm-profdata" merge -o build/coverage/tests.profdata build/coverage/tests.profraw
+  "${LLVM}llvm-cov" report build/coverage/fds_tests -instr-profile build/coverage/tests.profdata src |
+    tee build/coverage/report.txt
+  awk -v least="$MIN_BRANCH_COVERAGE" '$1 == "TOTAL" { found = 1; if ($NF + 0 < least) exit 1 } END { if (!found) exit 1 }' \
+    build/coverage/report.txt || { echo "The tests reach less than $MIN_BRANCH_COVERAGE% of the branches."; return 1; }
+}
+
+check_fuzz() {
+  build fuzz -DFDS_FUZZ=ON -DFDS_SANITIZE=address,undefined -DFDS_DEVELOP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
+  mkdir -p build/fuzz/crashes
+  build/fuzz/fds_fuzz -seed=1 -runs="$FUZZ_INPUTS" -max_len=4096 -timeout=10 -artifact_prefix=build/fuzz/crashes/ \
+    2>build/fuzz/run.log || { tail -40 build/fuzz/run.log; return 1; }
+  tail -1 build/fuzz/run.log
+}
+
+main() {
+  mkdir -p build
+  local names=("$@")
+  if [[ $# -eq 0 ]]; then names=(lint test memory threads coverage fuzz); fi
+  local jobs=()
+  for name in "${names[@]}"; do
+    "check_$name" >"build/check-$name.txt" 2>&1 &
+    jobs+=($!)
+  done
+  local failed=0
+  for i in "${!names[@]}"; do
+    if wait "${jobs[$i]}"; then
+      echo "pass  ${names[$i]}"
+    else
+      failed=1
+      echo "FAIL  ${names[$i]}"
+      cat "build/check-${names[$i]}.txt"
+    fi
+  done
+  return "$failed"
+}
+
+main "$@"
