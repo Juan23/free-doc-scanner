@@ -10,7 +10,7 @@ failed=0
 # An app that keeps every rule.
 good_app() {
   rm -rf "${sample:?}"/*
-  cp check_design.sh "$sample/"
+  cp check_design.sh find_fixed_text.py "$sample/"
   mkdir -p "$sample/android/app" "$sample/ios/App.xcodeproj"
   printf '%s\n' 'warningsAsErrors = true' 'abortOnError = true' 'allWarningsAsErrors.set(true)' >"$sample/android/app/build.gradle.kts"
   printf '%s\n' '<uses-permission' '  android:name="android.permission.INTERNET"' '  tools:node="remove" />' \
@@ -19,6 +19,17 @@ good_app() {
 Text(stringResource(R.string.scans), Modifier.testTag("scans"))
 Text("$count")
 Text("$page / ${pages.size}")
+Text("($count)", Modifier.testTag("count"))
+Text(if (mode == "dark") stringResource(R.string.dark) else "$count")
+Text(
+    when (name) {
+        "first", "second" -> stringResource(R.string.first)
+        else -> "${names["other"]}"
+    },
+)
+val text = stringResource(R.string.scans)
+log("Not on the screen")
+// Text("Save")
 Text(if (saving) stringResource(R.string.saving) else stringResource(R.string.save), Modifier.testTag("save"))
 Text(
     stringResource(R.string.scans),
@@ -43,6 +54,7 @@ xcode_project() {
   configuration B3 Release "$2"
   list A1 A2 A3
   list B1 B2 B3
+  printf '\t\tC0 /* Model */ = {\n\t\t\tisa = XCVersionGroup;\n\t\t\tchildren = (\n\t\t\t\tC1 /* Model.xcdatamodel */,\n\t\t\t);\n\t\t};\n'
 }
 
 expect() {
@@ -73,6 +85,12 @@ refuses $SCREEN 'Text(if (saving) "Saving" else "Save")'
 refuses $SCREEN 'Text(if (saving) stringResource(R.string.saving) else "Save")'
 refuses $SCREEN 'Text(\n    if (saving) "Saving" else "Save",\n)'
 refuses $SCREEN 'Text(name ?: "Untitled")'
+refuses $SCREEN 'Text(\n    name\n        ?: "Untitled",\n)'
+refuses $SCREEN 'Text(\n    when (state) {\n        State.Saving -> "Saving"\n        else -> "$count"\n    },\n)'
+refuses $SCREEN 'Text(when (state) {\n    State.Saving -> "$count"\n    else -> "Save"\n})'
+refuses $SCREEN 'Text(\n    if (saving) {\n        "Saving"\n    } else {\n        "$count"\n    },\n)'
+refuses $SCREEN 'Text(text = "Save")'
+refuses $SCREEN 'val text =\n    if (saving)\n        "$count"\n    else\n        "Save"'
 refuses $SCREEN 'contentDescription = if (flash) "Flash on" else "Flash off"'
 refuses $SCREEN 'contentDescription =\n    "Take photo"'
 refuses $SCREEN 'Color(0xFF000000)'
