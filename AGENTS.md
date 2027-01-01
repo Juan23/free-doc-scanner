@@ -59,6 +59,7 @@ Native apps replace the Expo app. Until both are in the stores, the Expo app sta
 
 - `engine/` holds the scanner's image work in C++ for both native apps. Read [its coding rules](engine/CODING_RULES.md) before a change, and run `engine/check.sh` before a pull request.
 - `apps/` holds the native apps. Read [the design rules](apps/DESIGN_RULES.md) before a change to a screen, and run `apps/check_design.sh`.
+- The Android unit tests load the engine on the computer. Run `apps/android/build_host_engine.sh <folder outside the repository>` first, and set `FDS_HOST_ENGINE` to that folder.
 - While both versions exist, a change to `cropcore.ts`, `crop.ts`, `upright.ts` or `cleancore.ts` also goes into the engine. This compares the two, and with `PHOTOS=<folder of JPEGs>` it compares them on real photos too:
 
 ```bash
