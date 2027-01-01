@@ -17,6 +17,7 @@ import androidx.camera.core.takePicture
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -169,6 +170,7 @@ fun PhoneCameraViewfinder(
 ) {
     val owner = LocalLifecycleOwner.current
     val currentOnNotOpened by rememberUpdatedState(onNotOpened)
+    val currentOnReadyChange by rememberUpdatedState(onReadyChange)
     LaunchedEffect(camera, owner) {
         try {
             camera.stayOpen(owner)
@@ -179,6 +181,7 @@ fun PhoneCameraViewfinder(
         }
     }
     val request by camera.surfaceRequest.collectAsStateWithLifecycle()
+    DisposableEffect(request) { onDispose { currentOnReadyChange(false) } }
     request?.let {
         CameraXViewfinder(
             it,
