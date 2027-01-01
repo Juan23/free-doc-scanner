@@ -8,7 +8,7 @@
 namespace fds {
 namespace {
 
-constexpr int kMaxThreads = 8;
+constexpr int kMaxThreads = FDS_MAX_THREADS;
 // A smaller band costs more to start than it saves.
 constexpr int kMinRowsPerBand = 256;
 

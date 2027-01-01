@@ -25,7 +25,6 @@ fds_quad wholePage(const fds_image& photo) {
   return {{{0, 0}, {right, 0}, {right, bottom}, {0, bottom}}};
 }
 
-// Runs one call that makes a bitmap and takes ownership of the result.
 Bitmap made(const std::function<fds_status(fds_bitmap**)>& call) {
   fds_bitmap* bitmap = nullptr;
   REQUIRE(call(&bitmap) == FDS_OK);
@@ -180,7 +179,7 @@ TEST_CASE("the filter refuses a wrong setting and draws in both tones") {
   fds_bitmap* none = nullptr;
   CHECK(fds_clean_draw(nullptr, &page, 1, FDS_COLOUR, &none) == FDS_INVALID_ARGUMENT);
   CHECK(fds_clean_draw(clean.get(), &page, kNotANumber, FDS_COLOUR, &none) == FDS_INVALID_ARGUMENT);
-  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): Kotlin and Swift can send any number.
+  // Kotlin and Swift can send any number.
   CHECK(fds_clean_draw(clean.get(), &page, 1, static_cast<fds_tone>(3), &none) == FDS_INVALID_ARGUMENT);
   for (const fds_tone tone : {FDS_COLOUR, FDS_GRAYSCALE}) {
     const Bitmap cleaned = made([&](fds_bitmap** out) { return fds_clean_draw(clean.get(), &page, 1, tone, out); });

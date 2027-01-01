@@ -28,9 +28,17 @@ add_library(fds_engine STATIC
   src/clean_regions.cpp
   src/engine.cpp
   src/find_page.cpp
+  src/ink.cpp
+  src/page_edges.cpp
+  src/page_outline.cpp
+  src/page_regions.cpp
   src/parallel.cpp
+  src/reading.cpp
   src/resample.cpp
+  src/shaded_corner.cpp
+  src/small_photo.cpp
   src/straighten.cpp
+  src/strokes.cpp
   src/upright.cpp)
 target_include_directories(fds_engine PUBLIC include PRIVATE src)
 target_compile_features(fds_engine PUBLIC cxx_std_20)
@@ -42,6 +50,8 @@ target_compile_options(fds_engine PRIVATE
   # Fused multiply-add rounds differently, and the same photo must give the same page on every phone.
   -ffp-contract=off
   -fstack-protector-strong)
+# Threads that share the branch counters slow the tests 20 times, and their number differs between machines.
+target_compile_definitions(fds_engine PRIVATE FDS_MAX_THREADS=$<IF:$<BOOL:${FDS_COVERAGE}>,1,8>)
 # Bounds checks stay on in release builds: a damaged photo must stop the app, not overwrite memory.
 target_compile_definitions(fds_engine PUBLIC
   _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST _GLIBCXX_ASSERTIONS)

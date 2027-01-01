@@ -77,7 +77,7 @@ check_threads() {
 }
 
 check_coverage() {
-  build coverage -DFDS_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug
+  build coverage -DFDS_COVERAGE=ON -DCMAKE_BUILD_TYPE=Release
   LLVM_PROFILE_FILE=build/coverage/tests.profraw build/coverage/fds_tests >/dev/null
   llvm_tool llvm-profdata merge -o build/coverage/tests.profdata build/coverage/tests.profraw
   # Xcode's llvm-cov also counts the tests when it only gets the folder.
