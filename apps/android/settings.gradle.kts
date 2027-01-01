@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "free-doc-scanner"
-include(":scan")
+include(":app", ":scan")
