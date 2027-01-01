@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner.capture
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import com.juan23.freedocscanner.scan.Point
 import com.juan23.freedocscanner.scan.Quad
@@ -9,7 +10,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class PhotoFrameTest {
-    private val wide = PhotoFrame(photoWidth = 2000, photoHeight = 1000, Size(500f, 500f))
+    private val wide = PhotoFrame(photoWidth = 2000, photoHeight = 1000, Rect(0f, 0f, 500f, 500f))
     private val corners = Quad(listOf(Point(0.0, 0.0), Point(2000.0, 0.0), Point(2000.0, 1000.0), Point(0.0, 1000.0)))
 
     @Test
@@ -19,7 +20,7 @@ class PhotoFrameTest {
         assertEquals(Size(500f, 250f), wide.size)
         assertEquals(Offset(500f, 375f), wide.onScreen(Point(2000.0, 1000.0)))
 
-        val tall = PhotoFrame(photoWidth = 1000, photoHeight = 2000, Size(500f, 500f))
+        val tall = PhotoFrame(photoWidth = 1000, photoHeight = 2000, Rect(0f, 0f, 500f, 500f))
         assertEquals(Offset(125f, 0f), tall.topLeft)
     }
 
@@ -37,7 +38,7 @@ class PhotoFrameTest {
 
     @Test
     fun aPhotoWithNoSpaceHasNoCornerToTake() {
-        val flat = PhotoFrame(photoWidth = 2000, photoHeight = 1000, Size(500f, 0f))
+        val flat = PhotoFrame(photoWidth = 2000, photoHeight = 1000, Rect(0f, 0f, 500f, 0f))
 
         assertNull(flat.cornerAt(Offset.Zero, corners, reach = 60f))
     }

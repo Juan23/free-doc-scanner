@@ -1,5 +1,6 @@
 package com.juan23.freedocscanner.capture
 
+import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +27,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.toSize
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.juan23.freedocscanner.RecordedHaptics
 import com.juan23.freedocscanner.drawnPage
 import com.juan23.freedocscanner.scan.CaptureActivity
@@ -234,10 +239,10 @@ class CaptureScreensTest {
     private val corners = Quad(listOf(Point(100.0, 200.0), Point(900.0, 200.0), Point(900.0, 1800.0), Point(100.0, 1800.0)))
 
     @Composable
-    private fun Review(isBusy: Boolean = false, picture: ImageBitmap = ImageBitmap(100, 200)) {
+    private fun Review(isBusy: Boolean = false, photo: FakePhoto = FakePhoto(1000, 2000), picture: ImageBitmap = ImageBitmap(100, 200)) {
         PhotoTheme {
             CornerReviewScreen(
-                Review(FakePhoto(1000, 2000), corners, position = 4),
+                Review(photo, corners, position = 4),
                 picture,
                 isBusy,
                 onMoveCorner = { index, to -> events += "move $index to ${to.x.toInt()},${to.y.toInt()}" },
@@ -265,14 +270,47 @@ class CaptureScreensTest {
     fun aDragFromACornerMovesThatCornerWithTheFinger() {
         rule.setContent { Review() }
         val photo = rule.onNodeWithContentDescription("Photo with the page outlined")
-        val bounds = photo.fetchSemanticsNode().size
-        val frame = PhotoFrame(1000, 2000, androidx.compose.ui.geometry.Size(bounds.width.toFloat(), bounds.height.toFloat()))
-        val grab = frame.onScreen(corners.corners[0])
+        val grab = handle("Top left corner") - photo.fetchSemanticsNode().positionInRoot
+        val scale = photoScale()
 
-        photo.performTouchInput { swipe(grab, grab + androidx.compose.ui.geometry.Offset(frame.scale * 50, frame.scale * 100)) }
+        photo.performTouchInput { swipe(grab, grab + Offset(scale * 50, scale * 100)) }
 
         assertTrue(events.isNotEmpty(), "no corner moved")
         assertEquals("move 0 to 150,300", events.last())
+    }
+
+    private fun handle(name: String) = rule.onNodeWithContentDescription(name).fetchSemanticsNode().boundsInRoot.center
+
+    private fun photoScale() = (handle("Top right corner").x - handle("Top left corner").x) / 800
+
+    @Test
+    @Config(qualifiers = "w411dp-h891dp-160dpi")
+    fun thePhotoFillsTheWidthAndStaysOutOfTheBackGesture() {
+        lateinit var view: View
+        rule.setContent {
+            view = LocalView.current
+            Review(photo = FakePhoto(1000, 1300))
+        }
+        val backGesture = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.systemGestures(), Insets.of(30, 0, 30, 0)).build()
+        rule.runOnIdle { ViewCompat.dispatchApplyWindowInsets(view.rootView, backGesture) }
+
+        val photoWidth = photoScale() * 1000
+        val photoLeft = handle("Top left corner").x - photoScale() * 100
+        assertTrue(photoWidth > 411 * 0.85f, "the photo is $photoWidth wide")
+        assertTrue(photoLeft > 29.5f, "the photo starts at $photoLeft")
+    }
+
+    @Test
+    @Config(qualifiers = "w891dp-h411dp-land-160dpi")
+    fun thePhotoFillsTheHeightOfATurnedPhone() {
+        rule.setContent { Review() }
+
+        val photoHeight = photoScale() * 2000
+        assertTrue(photoHeight > 411 * 0.8f, "the photo is $photoHeight high")
+        rule.onNodeWithText("Page 4").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Back to camera").performClick()
+        rule.onNodeWithText("Finish").performClick()
+        assertEquals(listOf("back", "finish"), events)
     }
 
     @Test

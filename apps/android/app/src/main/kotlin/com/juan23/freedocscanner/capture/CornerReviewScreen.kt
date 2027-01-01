@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,14 +23,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,7 +58,9 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -66,7 +72,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toIntSize
-import androidx.compose.ui.unit.toSize
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Point
 import com.juan23.freedocscanner.scan.Review
@@ -92,19 +97,16 @@ fun CornerReviewScreen(
         FilledTonalButton(onNextPage, enabled = !isBusy) { Text(stringResource(R.string.review_next_page)) }
         Button(onFinish, enabled = !isBusy) { Text(stringResource(R.string.review_finish)) }
     }
+    val back: @Composable () -> Unit = {
+        IconButton(onBack, enabled = !isBusy) {
+            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.review_back))
+        }
+    }
+    val title: @Composable () -> Unit = { Text(stringResource(R.string.page_number, review.position)) }
     BoxWithConstraints(modifier) {
         val isWide = maxWidth > maxHeight
         Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.page_number, review.position)) },
-                    navigationIcon = {
-                        IconButton(onBack, enabled = !isBusy) {
-                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.review_back))
-                        }
-                    },
-                )
-            },
+            topBar = { if (!isWide) TopAppBar(title, navigationIcon = back) },
             bottomBar = {
                 if (isWide) return@Scaffold
                 val insets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
@@ -114,22 +116,39 @@ fun CornerReviewScreen(
                     Arrangement.spacedBy(8.dp),
                 ) { actions() }
             },
+            contentWindowInsets = WindowInsets.safeDrawing,
         ) { bars ->
-            // A corner drag must never start the system's back gesture.
-            val gestures = WindowInsets.systemGestures.union(WindowInsets.safeDrawing)
-                .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
-            Row(Modifier.fillMaxSize().padding(bars).windowInsetsPadding(gestures)) {
-                CornerEditor(review, picture, enabled = !isBusy, onMoveCorner, Modifier.weight(1f).fillMaxHeight().padding(HANDLE_TARGET / 2))
+            Row(Modifier.fillMaxSize().padding(bars)) {
+                if (isWide) back()
+                CornerEditor(review, picture, enabled = !isBusy, onMoveCorner, Modifier.weight(1f).fillMaxHeight())
                 if (isWide) {
                     Column(
-                        Modifier.fillMaxHeight().padding(end = 16.dp),
+                        Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(end = 16.dp),
                         Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                         Alignment.CenterHorizontally,
-                    ) { actions() }
+                    ) {
+                        ProvideTextStyle(MaterialTheme.typography.titleLarge, title)
+                        actions()
+                    }
                 }
             }
         }
     }
+}
+
+/** The room around the photo: half of a corner handle, or more where a swipe from the screen's edge starts. */
+@Composable
+private fun photoSpace(editor: IntSize): Rect {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val swipes = WindowInsets.systemGestures.exclude(WindowInsets.safeDrawing)
+    val handle = with(density) { HANDLE_TARGET.roundToPx() / 2 }
+    return Rect(
+        left = max(handle, swipes.getLeft(density, direction)).toFloat(),
+        top = handle.toFloat(),
+        right = (editor.width - max(handle, swipes.getRight(density, direction))).toFloat(),
+        bottom = (editor.height - max(handle, swipes.getBottom(density))).toFloat(),
+    )
 }
 
 @Composable
@@ -143,8 +162,9 @@ private fun CornerEditor(
     var space by remember { mutableStateOf(IntSize.Zero) }
     var finger by remember { mutableStateOf<Offset?>(null) }
     var held by remember { mutableStateOf<Int?>(null) }
-    val frame = remember(review.photo.width, review.photo.height, space) {
-        PhotoFrame(review.photo.width, review.photo.height, space.toSize())
+    val photoSpace = photoSpace(space)
+    val frame = remember(review.photo.width, review.photo.height, photoSpace) {
+        PhotoFrame(review.photo.width, review.photo.height, photoSpace)
     }
     val corners by rememberUpdatedState(review.corners)
     val currentOnMoveCorner by rememberUpdatedState(onMoveCorner)
@@ -243,6 +263,7 @@ private fun CornerActions(review: Review<*>, frame: PhotoFrame, enabled: Boolean
             Modifier
                 .offset { frame.onScreen(corner).round() - IntOffset(HANDLE_TARGET.roundToPx() / 2, HANDLE_TARGET.roundToPx() / 2) }
                 .size(HANDLE_TARGET)
+                .systemGestureExclusion()
                 .semantics {
                     contentDescription = label
                     if (enabled) {
