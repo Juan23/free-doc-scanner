@@ -4,15 +4,45 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+val uploadStore: String? = providers.gradleProperty("FDS_UPLOAD_STORE_FILE").orNull
+
 android {
     namespace = "com.juan23.freedocscanner"
     compileSdk = 37
+    ndkVersion = "27.1.12297006"
     defaultConfig {
         applicationId = "com.juan23.freedocscanner"
         minSdk = 24
         targetSdk = 36
         versionCode = 26
         versionName = "2.0.0"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        // Without optimization, a debug build crops a page 20 times slower.
+        externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=RelWithDebInfo" } }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+    signingConfigs {
+        if (uploadStore != null) {
+            create("release") {
+                storeFile = file(uploadStore)
+                storePassword = providers.gradleProperty("FDS_UPLOAD_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("FDS_UPLOAD_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("FDS_UPLOAD_KEY_PASSWORD").get()
+            }
+        }
+    }
+    buildTypes {
+        release {
+            // Unsigned without the upload key, because a store build must never carry the debug key.
+            signingConfig = signingConfigs.findByName("release")
+            // The default rules keep the names of native methods, which jni.cpp needs.
+            optimization { enable = true }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -23,7 +53,16 @@ android {
         warningsAsErrors = true
         abortOnError = true
     }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.systemProperty("robolectric.graphicsMode", "NATIVE")
+                // build_host_engine.sh makes this folder.
+                it.systemProperty("java.library.path", providers.environmentVariable("FDS_HOST_ENGINE").getOrElse(""))
+            }
+        }
+    }
 }
 
 kotlin {

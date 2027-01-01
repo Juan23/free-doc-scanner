@@ -1,5 +1,6 @@
 package com.juan23.freedocscanner.engine
 
+import android.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.IntSize
 import com.juan23.freedocscanner.FilterPreview
@@ -7,6 +8,7 @@ import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -34,6 +36,20 @@ class EnginePreviewsTest {
         assertColour(WHITE, paper(FilterKind.CLEAN))
         assertColour(WHITE, paper(FilterKind.GRAYSCALE))
         assertColour(PAPER, paper(FilterKind.ORIGINAL))
+    }
+
+    @Test
+    fun `a stronger filter draws darker ink`() {
+        val page = drawing(600, 800, PAPER) {
+            for (top in 100..600 step 50) fill(100, top, 500, top + 6, FADED_INK)
+        }.saveTo(folder.newFile())
+
+        EnginePreviews().open(page, IntSize(600, 800)).use { preview ->
+            fun ink(strength: Double) =
+                Color.green(preview.draw(Filter(FilterKind.CLEAN, strength)).asAndroidBitmap().getPixel(300, 303))
+
+            assertTrue(ink(Filter.STRONG_STRENGTH) < ink(Filter.LIGHT_STRENGTH) - 10)
+        }
     }
 
     @Test

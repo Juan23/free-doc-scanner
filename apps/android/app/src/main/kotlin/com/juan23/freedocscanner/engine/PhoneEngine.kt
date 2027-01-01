@@ -24,7 +24,8 @@ class PhoneEngine : ScanEngine<AndroidPhoto> {
     override fun turn(jpeg: ByteArray, clockwiseQuarterTurns: Int): ByteArray =
         changed(jpeg) { it.turn(clockwiseQuarterTurns) }
 
-    override fun shrink(jpeg: ByteArray, width: Int, height: Int): ByteArray = changed(jpeg) { it.shrink(width, height) }
+    override fun shrink(jpeg: ByteArray, width: Int, height: Int): ByteArray =
+        changed(jpeg) { it.shrink(width, height) }
 
     private fun changed(jpeg: ByteArray, change: (Pixels) -> Pixels): ByteArray = withinMemory {
         Jpeg.pixels(jpeg).use(change).use { picture ->

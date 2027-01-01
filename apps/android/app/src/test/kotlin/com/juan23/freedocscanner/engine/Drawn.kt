@@ -16,6 +16,7 @@ internal const val DESK = 0xFF3A3230.toInt()
 internal const val PAPER = 0xFFE6E2DA.toInt()
 internal const val WHITE = 0xFFFFFFFF.toInt()
 internal const val INK = 0xFF202020.toInt()
+internal const val FADED_INK = 0xFF646464.toInt()
 internal const val STAMP = 0xFFC02020.toInt()
 
 internal fun drawing(width: Int, height: Int, background: Int, draw: Canvas.() -> Unit = {}): Bitmap =
