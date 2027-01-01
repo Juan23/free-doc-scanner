@@ -19,12 +19,55 @@ ban() {
   fi
 }
 
-# need <message> <pattern> <grep options and folder>...
-need() {
-  local message=$1 pattern=$2
-  shift 2
-  if ! grep -rqE "$pattern" "$@"; then
-    printf '%s\n\n' "$message"
+# Finds a Text( call whose string starts on the next line.
+ban_split_text() {
+  local message=$1 pattern=$2 found
+  found=$(find android -name '*.kt' -not -path '*/build/*' -not -path '*/test/*' -not -path '*/androidTest/*' -exec awk '
+      FNR == 1 { open = 0 }
+      open { line = $0; sub(/^[ \t]*/, "", line); print FILENAME ":" FNR ":Text(" line }
+      { open = /(^|[^A-Za-z])Text\([ \t]*$/ }' {} + |
+    grep -E "$pattern" | grep -vE 'design-ok: .+' || true)
+  if [[ -n $found ]]; then
+    printf '%s\n%s\n\n' "$message" "$found"
+    failed=1
+  fi
+}
+
+# A library's manifest can add a permission, and only a removal in ours takes it out of the app.
+check_network_permission() {
+  local permission=$1 tags
+  tags=$(find android -name AndroidManifest.xml -not -path '*/build/*' -exec cat {} + | tr '\n' ' ' |
+    grep -oE "<uses-permission[^>]*android\.permission\.$permission\"[^>]*>" || true)
+  if [[ -z $tags ]] || grep -qv 'tools:node="remove"' <<<"$tags"; then
+    printf 'Scans stay on the phone: remove %s with tools:node="remove" in the manifest.\n\n' "$permission"
+    failed=1
+  fi
+}
+
+# The root file configures no module. Every module file needs the three settings.
+check_gradle_warnings() {
+  local file setting files
+  files=$(find android -mindepth 2 -name build.gradle.kts -not -path '*/build/*')
+  for file in ${files:-android/app/build.gradle.kts}; do
+    for setting in warningsAsErrors abortOnError allWarningsAsErrors; do
+      if ! grep -qsE "^ *$setting(\.set\(true\)| *= *true)" "$file"; then
+        printf 'Every warning is an error: set %s = true in %s.\n\n' "$setting" "$file"
+        failed=1
+      fi
+    done
+  done
+}
+
+# Each build configuration, such as Debug and Release, needs the setting on the project or on a target.
+check_xcode_warnings() {
+  local missing
+  missing=$(find ios -name project.pbxproj -not -path '*/build/*' -exec cat {} + | awk '
+    /isa = XCBuildConfiguration;/ { inside = 1; strict = 0 }
+    inside && /SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;/ { strict = 1 }
+    inside && /^[ \t]*name = / { name = $3; sub(/;$/, "", name); all[name] = 1; if (strict) good[name] = 1; inside = 0 }
+    END { for (name in all) { count++; if (!(name in good)) print name }; if (!count) print "every configuration" }')
+  if [[ -n $missing ]]; then
+    printf 'Every warning is an error: set SWIFT_TREAT_WARNINGS_AS_ERRORS = YES for %s.\n\n' "$(tr '\n' ' ' <<<"$missing")"
     failed=1
   fi
 }
@@ -39,13 +82,16 @@ check_android() {
   ban "Material 3 replaced this part: use a connected button group or a toolbar." \
     '\b(SegmentedButton|SingleChoiceSegmentedButtonRow|MultiChoiceSegmentedButtonRow|BottomAppBar)\b' - "${kotlin[@]}"
   ban "Use a snackbar." 'android\.widget\.Toast' - "${kotlin[@]}"
-  ban "Put the text in strings.xml." '(\bText\(|text *= *|contentDescription *= *)"[^"$]*[A-Za-z]' - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
+  # A string with a letter outside its $name and ${expression} parts.
+  local words='"(\$\{[^}"]*\}|\$[A-Za-z_][A-Za-z0-9_]*\b|\\.|[^"$\\A-Za-z])*[A-Za-z]'
+  ban "Put the text in strings.xml." "(\bText\(|\btext *= *|contentDescription *= *)$words" - --exclude-dir=test --exclude-dir=androidTest "${kotlin[@]}"
+  ban_split_text "Put the text in strings.xml." "^[^:]*:[0-9]+:Text\($words"
   ban "The screen must turn and resize." 'android:screenOrientation' - "${manifest[@]}"
-  ban "Scans stay on the phone." 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE)"' '.*tools:node="remove"' "${manifest[@]}"
+  check_network_permission INTERNET
+  check_network_permission ACCESS_NETWORK_STATE
   ban "We have our own camera, which starts in manual." 'mlkit.*document-?scanner' - --include='*.kt' --include='*.kts' --include='*.toml' android
-  need "Set warningsAsErrors = true in the lint block." '^ *warningsAsErrors *= *true' "${gradle[@]}"
-  need "Set abortOnError = true in the lint block." '^ *abortOnError *= *true' "${gradle[@]}"
-  need "Set allWarningsAsErrors = true for Kotlin." '^ *allWarningsAsErrors(\.set\(true\)| *= *true)' "${gradle[@]}"
+  ban "Every warning is an error." '(warningsAsErrors|abortOnError|allWarningsAsErrors)(\.set\(| *= *)false' - "${gradle[@]}"
+  check_gradle_warnings
 }
 
 check_ios() {
@@ -59,8 +105,13 @@ check_ios() {
   ban "The screen must turn and resize." 'UIScreen\.main' - "${swift[@]}"
   ban "Scans stay on the phone." '\bURLSession\b|^ *import Network\b' - "${swift[@]}"
   ban "We have our own camera, which starts in manual." 'VNDocumentCameraViewController' - "${swift[@]}"
-  need "Set SWIFT_TREAT_WARNINGS_AS_ERRORS to YES." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?YES' \
-    --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
+  if [[ -z $(find ios -name '*.xcstrings' -not -path '*/build/*' -not -path '*/DerivedData/*') ]]; then
+    printf 'Put the text in a string catalog (.xcstrings).\n\n'
+    failed=1
+  fi
+  ban "Every warning is an error." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?NO' - \
+    --include='*.pbxproj' --include='*.xcconfig' ios
+  check_xcode_warnings
 }
 
 for platform in android ios; do

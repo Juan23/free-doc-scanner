@@ -109,10 +109,12 @@ TEST_CASE("corners that are missing, not numbers or in one line are refused") {
   fds_quad badY = wholePage(photo);
   badY.corners[2].y = std::numeric_limits<double>::infinity();
   const fds_quad line{{{0, 0}, {10, 10}, {20, 20}, {30, 30}}};
+  const fds_quad noHeight{{{0, 1e-170}, {1e9, 1e-170}, {1e9, 0}, {0, 0}}};
   CHECK(fds_crop_page(&photo, nullptr, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(fds_crop_page(&photo, &badX, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(fds_crop_page(&photo, &badY, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(fds_crop_page(&photo, &line, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
+  CHECK(fds_crop_page(&photo, &noHeight, &bitmap, &turns) == FDS_INVALID_ARGUMENT);
   CHECK(bitmap == nullptr);
 }
 
@@ -181,6 +183,9 @@ TEST_CASE("the filter refuses a wrong setting and draws in both tones") {
   CHECK(fds_clean_draw(clean.get(), &page, kNotANumber, FDS_COLOUR, &none) == FDS_INVALID_ARGUMENT);
   // Kotlin and Swift can send any number.
   CHECK(fds_clean_draw(clean.get(), &page, 1, static_cast<fds_tone>(3), &none) == FDS_INVALID_ARGUMENT);
+  for (const double pastTheEnd : {-std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()}) {
+    made([&](fds_bitmap** out) { return fds_clean_draw(clean.get(), &page, pastTheEnd, FDS_COLOUR, out); });
+  }
   for (const fds_tone tone : {FDS_COLOUR, FDS_GRAYSCALE}) {
     const Bitmap cleaned = made([&](fds_bitmap** out) { return fds_clean_draw(clean.get(), &page, 1, tone, out); });
     CHECK(fds_bitmap_view(cleaned.get()).width == 60);
