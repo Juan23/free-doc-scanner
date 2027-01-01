@@ -393,7 +393,6 @@
 					"$(inherited)",
 					"FDS_MAX_THREADS=8",
 					_GLIBCXX_ASSERTIONS,
-					NDEBUG,
 				);
 				GCC_SYMBOLS_PRIVATE_EXTERN = YES;
 				HEADER_SEARCH_PATHS = "$(SRCROOT)/../../engine/include";
