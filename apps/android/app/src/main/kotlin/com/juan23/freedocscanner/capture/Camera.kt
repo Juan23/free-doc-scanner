@@ -1,0 +1,140 @@
+package com.juan23.freedocscanner.capture
+
+import android.content.Context
+import android.hardware.display.DisplayManager
+import android.media.MediaActionSound
+import android.view.Display
+import androidx.camera.compose.CameraXViewfinder
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.Preview
+import androidx.camera.core.SurfaceRequest
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.core.takePicture
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.lifecycle.awaitInstance
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+
+/** The phone's camera, as far as the capture screens need it. The shutter is always the user's. */
+interface Camera {
+    val hasTorch: StateFlow<Boolean>
+
+    var isShutterSoundOn: Boolean
+
+    /** Writes a new JPEG with its orientation in the cache folder. The file then belongs to the caller. */
+    suspend fun takePhoto(): File
+
+    fun setTorch(on: Boolean)
+}
+
+/** The back camera through CameraX. Call it on the main thread. */
+class PhoneCamera(context: Context) : Camera, AutoCloseable {
+    private val context = context.applicationContext
+    private val preview = Preview.Builder().build()
+    private val capture = ImageCapture.Builder()
+        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+        .setJpegQuality(FULL_QUALITY)
+        .setResolutionSelector(
+            ResolutionSelector.Builder()
+                .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY)
+                .setAllowedResolutionMode(ResolutionSelector.PREFER_HIGHER_RESOLUTION_OVER_CAPTURE_RATE)
+                .build(),
+        )
+        .build()
+    private val shutterSound = lazy { MediaActionSound() }
+    private var open: androidx.camera.core.Camera? = null
+    private var isTorchOn = false
+
+    private val mutableSurfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
+    internal val surfaceRequest: StateFlow<SurfaceRequest?> = mutableSurfaceRequest.asStateFlow()
+
+    private val mutableHasTorch = MutableStateFlow(false)
+    override val hasTorch: StateFlow<Boolean> = mutableHasTorch.asStateFlow()
+
+    override var isShutterSoundOn = false
+
+    /** Keeps the camera open while [owner] is started, until the caller is cancelled. Throws when no camera opens. */
+    suspend fun stayOpen(owner: LifecycleOwner): Nothing {
+        val provider = ProcessCameraProvider.awaitInstance(context)
+        preview.setSurfaceProvider { mutableSurfaceRequest.value = it }
+        try {
+            val camera = provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+            open = camera
+            mutableHasTorch.value = camera.cameraInfo.hasFlashUnit()
+            camera.cameraControl.enableTorch(isTorchOn)
+            awaitCancellation()
+        } finally {
+            open = null
+            mutableSurfaceRequest.value = null
+            provider.unbind(preview, capture)
+        }
+    }
+
+    override suspend fun takePhoto(): File {
+        checkNotNull(open) { "The camera is not open" }
+        capture.targetRotation = displayRotation()
+        val file = withContext(Dispatchers.IO) { File.createTempFile("photo", ".jpg", context.cacheDir) }
+        try {
+            capture.takePicture(
+                ImageCapture.OutputFileOptions.Builder(file).build(),
+                onCaptureStarted = { if (isShutterSoundOn) shutterSound.value.play(MediaActionSound.SHUTTER_CLICK) },
+            )
+        } catch (error: Exception) {
+            file.delete()
+            throw error
+        }
+        return file
+    }
+
+    override fun setTorch(on: Boolean) {
+        isTorchOn = on
+        open?.cameraControl?.enableTorch(on)
+    }
+
+    override fun close() {
+        if (shutterSound.isInitialized()) shutterSound.value.release()
+    }
+
+    /** The photo is upright as the user holds the phone, because the screen turns with it. */
+    private fun displayRotation(): Int =
+        context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).rotation
+
+    private companion object {
+        const val FULL_QUALITY = 100
+    }
+}
+
+/** The live picture of [camera], whole and not cropped. A tap focuses where the hardware can. */
+@Composable
+fun PhoneCameraViewfinder(camera: PhoneCamera, onNotOpened: () -> Unit, modifier: Modifier = Modifier) {
+    val owner = LocalLifecycleOwner.current
+    val currentOnNotOpened by rememberUpdatedState(onNotOpened)
+    LaunchedEffect(camera, owner) {
+        try {
+            camera.stayOpen(owner)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            currentOnNotOpened()
+        }
+    }
+    val request by camera.surfaceRequest.collectAsStateWithLifecycle()
+    request?.let { CameraXViewfinder(it, modifier, contentScale = ContentScale.Fit, isTapToFocusEnabled = true) }
+}

@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import java.io.File
 
 /** Writes a drawn page with grey lines of text as a JPEG. */
@@ -21,4 +23,12 @@ internal fun drawnPage(file: File, width: Int = 600, height: Int = 800, paper: I
     // Robolectric's decoder aborts when its first use is on a background thread.
     BitmapFactory.decodeFile(file.path)
     return file
+}
+
+internal class RecordedHaptics : HapticFeedback {
+    val given = mutableListOf<HapticFeedbackType>()
+
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+        given += hapticFeedbackType
+    }
 }
