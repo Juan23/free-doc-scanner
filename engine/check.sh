@@ -56,7 +56,10 @@ check_lint() {
   fi
   build lint
   local extra=()
-  if [[ $(uname) == Darwin ]]; then extra=(--extra-arg="-isysroot$(xcrun --show-sdk-path)"); fi
+  if [[ $(uname) == Darwin ]]; then
+    # Lambdas given to std::ranges trigger cert-err58-cpp inside Apple's own headers. Linux checks our code for it.
+    extra=(--extra-arg="-isysroot$(xcrun --show-sdk-path)" --checks=-cert-err58-cpp)
+  fi
   printf '%s\n' "${sources[@]}" |
     xargs -P 4 -n 1 build/tools/bin/clang-tidy --quiet -p build/lint ${extra[@]+"${extra[@]}"}
 }
