@@ -26,7 +26,7 @@ final class PageEditorTests {
 
     try await waitUntil { self.app.version(of: editing.scan.pages[0]) == 1 }
     #expect(try pages() == ["gray photo 1", "photo 2", "photo 3"])
-    #expect(editing.filter == .original)
+    try await waitUntil { editing.filter == .original }
   }
 
   @Test func beforeShowsThePageUntilItsFirstFilterIsSaved() async throws {
@@ -55,6 +55,19 @@ final class PageEditorTests {
     try #require(editing.failure).retry()
     try await waitUntil { self.app.editing == nil }
     #expect(try pages() == ["photo 1", "gray photo 2", "photo 3"])
+  }
+
+  @Test(arguments: [Filter.Kind.clean, .original])
+  func aFilterChosenDuringTheCloseIsSaved(kind: Filter.Kind) async throws {
+    let editing = try await openEditor(atPage: 1)
+    try await waitUntil { editing.filter == .original }
+    editing.filter = Filter(kind: .gray, strength: 1)
+    let close = Task { await editing.close() }
+    try await waitUntil { editing.isBusy }
+    editing.filter = Filter(kind: kind, strength: 1)
+    await close.value
+    #expect(app.editing == nil)
+    #expect(try pages()[0] == (kind == .original ? "photo 1" : "clean photo 1"))
   }
 
   @Test func aFilterChosenDuringATurnIsSavedOnTheTurnedPage() async throws {

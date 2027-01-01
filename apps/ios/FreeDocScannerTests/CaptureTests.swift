@@ -96,6 +96,20 @@ final class CaptureTests {
     #expect(try shotWidths(capture) == [320, 310, 330])
   }
 
+  @Test func cancelDuringTheRetakeStillReplacesThePage() async throws {
+    try savePhotos(300, 310)
+    let capture = try await openCamera()
+    try await takeAndAccept(capture)
+    await capture.reviewPage(at: 0)
+    await capture.retake()
+
+    let photo = Task { await capture.takePhoto() }
+    try await waitUntil { capture.isBusy }
+    await capture.cancelReplacing()
+    await photo.value
+    #expect(capture.pageNumber == 1)
+  }
+
   @Test func changedCornersOfAnAcceptedPageAreKept() async throws {
     try savePhotos(300)
     let capture = try await openCamera()

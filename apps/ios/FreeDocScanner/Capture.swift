@@ -129,6 +129,7 @@ final class Capture: Identifiable {
 
   /// Leaves the accepted page as it was.
   func cancelReplacing() async {
+    guard !isBusy else { return }
     replacing = nil
     await retake()
   }

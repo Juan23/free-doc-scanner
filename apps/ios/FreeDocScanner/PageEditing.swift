@@ -54,7 +54,8 @@ final class PageEditing: Identifiable {
     get { unsaved[page] ?? saved[page] }
     set {
       guard let newValue, newValue != filter else { return }
-      unsaved[page] = newValue == saved[page] ? nil : newValue
+      // A save that runs now can still replace the saved filter.
+      unsaved[page] = newValue == saved[page] && !isBusy ? nil : newValue
       showsOriginal = false
       preview?.show(newValue)
     }
@@ -138,7 +139,9 @@ final class PageEditing: Identifiable {
   }
 
   private func saveAndRun(_ failureTitle: LocalizedStringResource, _ work: @escaping () async throws -> Void) async {
-    for (page, filter) in unsaved where await !save(filter, to: page) {
+    // A filter chosen during a save is saved too.
+    while let (page, filter) = unsaved.first {
+      if await save(filter, to: page) { continue }
       let error = UnfilteredPagesError(pages: [page], scan: scan)
       failure = Failure(title: "Could not change filter", message: error.localizedDescription) {
         self.restore(filter, to: page)

@@ -100,7 +100,7 @@ struct CameraScreen: View {
   @ToolbarContentBuilder private var cameraBar: some ToolbarContent {
     ToolbarItem(placement: .cancellationAction) {
       if capture.replacing != nil {
-        Button("Cancel") { Task { await capture.cancelReplacing() } }
+        Button("Cancel") { Task { await capture.cancelReplacing() } }.disabled(capture.isBusy)
       } else {
         closeButton
       }
