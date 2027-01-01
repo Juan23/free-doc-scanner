@@ -42,17 +42,20 @@ object PageFiles {
     /** Publishes what [write] puts in the file that it receives. A failure leaves the page as it was. */
     internal fun replace(page: File, filter: Filter, write: (File) -> Unit) {
         val staged = File("${page.path}.tmp")
+        val record = recordPath(page)
+        val stagedRecord = File("${record.path}.part")
         try {
             write(staged)
             staged.syncToDisk()
+            stagedRecord.writeToDisk { it.write(encodeFilter(filter).toByteArray()) }
             // Without a record the filter runs again, so a crash here costs time and loses nothing.
-            recordPath(page).delete()
+            if (record.exists() && !record.delete()) throw IOException("Could not delete ${record.name}")
             staged.publishAs(page)
         } catch (error: Exception) {
-            staged.delete()
+            listOf(staged, stagedRecord).forEach(File::delete)
             throw error
         }
-        writeFilter(recordPath(page), filter)
+        stagedRecord.publishAs(record)
     }
 
     /** Publishes a turned page with its turned original. [finishRotation] completes an interrupted pair. */

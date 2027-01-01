@@ -12,6 +12,12 @@ internal val PAGE = Quad(listOf(Point(0.0, 0.0), Point(20.0, 0.0), Point(20.0, 3
 internal fun jpegOf(width: Int, height: Int, type: Int = BufferedImage.TYPE_INT_RGB): ByteArray =
     ByteArrayOutputStream().also { ImageIO.write(BufferedImage(width, height, type), "jpg", it) }.toByteArray()
 
+/** Makes every write to this file fail until [File.deleteRecursively]. Root ignores a read-only folder. */
+internal fun File.block(): File = apply {
+    mkdirs()
+    resolve("x").createNewFile()
+}
+
 /** Files hold text in place of pictures, and each engine step adds its name to the text. */
 internal class FakeEngine : ScanEngine<FakeEngine.FakePhoto> {
     /** Steps on a text in this set fail. */

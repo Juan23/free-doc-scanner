@@ -43,7 +43,9 @@ internal fun readFilter(file: File): Filter? =
         null
     }
 
-internal fun writeFilter(file: File, filter: Filter) = file.publishText(savedJson.encodeToString(filter))
+internal fun encodeFilter(filter: Filter): String = savedJson.encodeToString(filter)
+
+internal fun writeFilter(file: File, filter: Filter) = file.publishText(encodeFilter(filter))
 
 /** The filter for new scans. [folder] is the app's files folder. */
 class DefaultFilter(folder: File) {

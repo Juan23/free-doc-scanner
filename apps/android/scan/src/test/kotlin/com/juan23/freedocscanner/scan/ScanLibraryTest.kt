@@ -204,6 +204,18 @@ class ScanLibraryTest {
     }
 
     @Test
+    fun `deleting the only page in view keeps a page that an unfinished rotation hides`() = runTest {
+        val folder = saveScan("100", "a", "b")
+        File(folder, "p2.jpg.rotate").createNewFile()
+        val library = library()
+        library.deletePage(library.only, library.only.pages.single())
+        advanceUntilIdle()
+
+        assertEquals(LibraryProblem.PageNotDeleted, library.state.value.problem)
+        assertEquals("b", File(folder, "p2.jpg").readText())
+    }
+
+    @Test
     fun `a filter that fails on one page changes the others and names the page`() = runTest {
         saveScan("100", "a", "broken", "c")
         engine.broken += "broken"
@@ -314,6 +326,21 @@ class ScanLibraryTest {
         val library = library()
         assertEquals(listOf("300", "100"), library.state.value.scans.map(Scan::id))
         assertEquals(LibraryProblem.ScansNotLoaded, library.state.value.problem)
+    }
+
+    @Test
+    fun `a scan whose only page is hidden is reported, and loading again brings it back`() = runTest {
+        val folder = saveScan("100", "a")
+        File(folder, "p1.jpg.rotate").createNewFile()
+        val library = library()
+        assertEquals(emptyList(), library.state.value.scans)
+        assertTrue(library.state.value.hasHiddenPages)
+
+        File(folder, "o1.jpg").writeText("original")
+        library.load()
+        advanceUntilIdle()
+        assertEquals("a", library.only.pages.single().readText())
+        assertFalse(library.state.value.hasHiddenPages)
     }
 
     @Test
