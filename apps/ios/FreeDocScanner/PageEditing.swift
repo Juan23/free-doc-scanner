@@ -33,6 +33,8 @@ final class PageEditing: Identifiable {
 
   private var saved: [URL: Filter] = [:]
   private var unsaved: [URL: Filter] = [:]
+  /// A save was asked for during other work, and runs after it.
+  private var savesAgain = false
   private var originals: [URL: URL] = [:]
   private var rotation = RotationSession()
   private let app: AppState
@@ -77,6 +79,7 @@ final class PageEditing: Identifiable {
   }
 
   func saveFilters() async {
+    guard !isBusy else { return savesAgain = true }
     await perform("Could not change filter") {}
   }
 
@@ -118,7 +121,15 @@ final class PageEditing: Identifiable {
   private func perform(_ failureTitle: LocalizedStringResource, _ work: @escaping () async throws -> Void) async {
     guard !isBusy else { return }
     isBusy = true
-    defer { isBusy = false }
+    await saveAndRun(failureTitle, work)
+    isBusy = false
+    if savesAgain {
+      savesAgain = false
+      await saveFilters()
+    }
+  }
+
+  private func saveAndRun(_ failureTitle: LocalizedStringResource, _ work: @escaping () async throws -> Void) async {
     for (page, filter) in unsaved where await !save(filter, to: page) {
       let error = UnfilteredPagesError(pages: [page], scan: scan)
       failure = Failure(title: "Could not change filter", message: error.localizedDescription) {

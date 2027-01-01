@@ -59,6 +59,17 @@ final class PageEditorTests {
     #expect(try pages()[0] == "gray turned 1 photo 1")
   }
 
+  @Test func aSaveAskedForDuringATurnRunsAfterIt() async throws {
+    let editing = try await openEditor(atPage: 1)
+    let turn = Task { await editing.rotate() }
+    try await waitUntil { editing.isBusy }
+    editing.filter = Filter(kind: .gray, strength: 1)
+    await editing.saveFilters()
+    await turn.value
+    #expect(app.editing === editing)
+    #expect(try pages()[0] == "gray turned 1 photo 1")
+  }
+
   @Test func applyToAllNamesTheFailedPageAndRetryFinishesIt() async throws {
     let editing = try await openEditor(atPage: 1)
     try breakOriginal(ofPage: 3)

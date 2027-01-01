@@ -179,6 +179,7 @@ final class AppState {
   ) async {
     guard !isBusy else { return }
     isBusy = true
+    notice = nil
     defer {
       isBusy = false
       progress = nil

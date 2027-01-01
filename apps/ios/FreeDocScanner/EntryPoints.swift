@@ -53,15 +53,18 @@ extension AppState {
 
   func openEditor(at page: URL, in scan: Scan, isNewScan: Bool = false) {
     guard !isBusy else { return }
+    notice = nil
     editing = PageEditing(at: page, in: scan, isNewScan: isNewScan, app: self)
   }
 
-  func openFilters(for pages: [URL], in scan: Scan) { filtering = PageFiltering(pages: pages, scan: scan, store: store) }
+  func openFilters(for pages: [URL], in scan: Scan) {
+    notice = nil
+    filtering = PageFiltering(pages: pages, scan: scan, store: store)
+  }
 
   /// Makes the PDF, then the system asks where to save it.
   func savePDF(of pages: [URL], in scan: Scan) async {
     await perform("Could not save PDF") {
-      notice = nil
       pdf = PDFFile(url: try await exporter.makePDF(of: pages, in: scan, onPage: reportPages()))
     } retry: {
       Task { await self.savePDF(of: pages, in: scan) }
@@ -70,7 +73,6 @@ extension AppState {
 
   func saveJPEGs(of pages: [URL], in scan: Scan) async {
     await perform("Could not save JPEG") {
-      notice = nil
       switch try await addToPhotos(pages, in: scan) {
       case .saved: notice = .jpegsSaved
       case .denied: notice = .photosDenied

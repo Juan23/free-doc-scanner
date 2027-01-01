@@ -15,8 +15,7 @@ struct CornerReviewView: View {
       let frame = PhotoFrame(photo: CGSize(width: review.image.width, height: review.image.height), in: space.size)
       ZStack {
         photo(scale: frame.scale).position(x: space.size.width / 2, y: space.size.height / 2)
-        outline(in: frame).fill(.tint.opacity(0.1))
-        outline(in: frame).stroke(.tint, lineWidth: 2)
+        outline(in: frame)
         ForEach(review.corners.indices, id: \.self) { handle($0, in: frame) }
         if let drag { magnifier(on: drag.corner, in: frame, space: space.size) }
       }
@@ -41,18 +40,26 @@ struct CornerReviewView: View {
       .frame(width: Double(review.image.width) * scale, height: Double(review.image.height) * scale)
   }
 
-  private func outline(in frame: PhotoFrame) -> Path {
-    Path {
-      $0.addLines(review.corners.map(frame.position))
-      $0.closeSubpath()
+  /// One drawing, because separate views moved a frame apart during a drag.
+  private func outline(in frame: PhotoFrame) -> some View {
+    Canvas { context, _ in
+      let corners = review.corners.map(frame.position)
+      let page = Path {
+        $0.addLines(corners)
+        $0.closeSubpath()
+      }
+      context.fill(page, with: .style(.tint.opacity(0.1)))
+      context.stroke(page, with: .style(.tint), lineWidth: 2)
+      for corner in corners {
+        let circle = CGRect(origin: corner, size: .zero)
+        context.fill(Path(ellipseIn: circle.insetBy(dx: -15, dy: -15)), with: .color(.white))
+        context.fill(Path(ellipseIn: circle.insetBy(dx: -12, dy: -12)), with: .style(.tint))
+      }
     }
   }
 
   private func handle(_ corner: Int, in frame: PhotoFrame) -> some View {
-    Circle()
-      .fill(.tint)
-      .strokeBorder(.white, lineWidth: 3)
-      .frame(width: 30, height: 30)
+    Color.clear
       .frame(width: 44, height: 44)
       .contentShape(.rect)
       .position(frame.position(of: review.corners[corner]))

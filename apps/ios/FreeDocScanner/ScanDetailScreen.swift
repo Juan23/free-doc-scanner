@@ -33,6 +33,7 @@ struct ScanDetailScreen: View {
     .toolbar(app.filtering == nil ? .automatic : .hidden, for: .navigationBar, .bottomBar)
     .sheet(item: $app.filtering) { FilterSheet(filtering: $0) }
     .onAppear { app.notice = nil }
+    .onChange(of: picked) { app.notice = nil }
     .sensoryFeedback(.selection, trigger: picked)
     .navigationTitle(picked.map { Text("\($0.count) Selected") } ?? Text(scan.title()))
     .navigationBarTitleDisplayMode(.inline)
