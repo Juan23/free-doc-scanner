@@ -1,13 +1,33 @@
 package com.juan23.freedocscanner
 
 import android.app.Application
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import com.juan23.freedocscanner.engine.HostEngine
+import com.juan23.freedocscanner.engine.PAGE_WIDTH
+import com.juan23.freedocscanner.engine.PAPER
+import com.juan23.freedocscanner.engine.WHITE
+import com.juan23.freedocscanner.engine.assertColour
+import com.juan23.freedocscanner.engine.read
+import com.juan23.freedocscanner.engine.saveTo
+import com.juan23.freedocscanner.engine.textPage
+import com.juan23.freedocscanner.library.loadBufferClassesOnTestThread
+import com.juan23.freedocscanner.scan.FilterKind
+import com.juan23.freedocscanner.scan.PageFiles
 import java.io.File
+import kotlin.test.assertContentEquals
+import kotlin.test.assertFalse
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,8 +38,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class MainActivityTest {
+    @get:Rule val hostEngine = HostEngine()
+
     @get:Rule val rule = createEmptyComposeRule()
     private val files: File = ApplicationProvider.getApplicationContext<Application>().filesDir
+
+    @Before fun prepare() {
+        loadBufferClassesOnTestThread()
+    }
 
     @Test
     fun `saved scans from before the update show`() {
@@ -30,5 +56,35 @@ class MainActivityTest {
             rule.waitUntil(5_000) { rule.onAllNodesWithText("Rent").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Rent").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun `a scan opens in the page editor, gets a filter and is deleted`() {
+        val scan = File(files, "scans/1795000000000").apply { mkdirs() }
+        scan.resolve("name.json").writeText("\"Rent\"")
+        val page = textPage().saveTo(scan.resolve("p1.jpg"))
+        val before = page.readBytes()
+        // Robolectric's decoder fails when its first use is on a background thread.
+        assertColour(PAPER, read(page).getPixel(PAGE_WIDTH / 2, 110))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            tapWhenShown(hasText("Rent"))
+            tapWhenShown(hasContentDescription("Page 1"))
+            tapWhenShown(hasText("Grayscale"))
+            rule.waitUntil(20_000) { PageFiles.filterOf(page)?.kind == FilterKind.GRAYSCALE }
+            assertContentEquals(before, PageFiles.originalOf(page)?.readBytes())
+            assertColour(WHITE, read(page).getPixel(PAGE_WIDTH / 2, 110))
+
+            tapWhenShown(hasContentDescription("Close"))
+            tapWhenShown(hasContentDescription("More"))
+            tapWhenShown(hasText("Delete scan"))
+            tapWhenShown(hasText("Delete"))
+            rule.waitUntil(5_000) { rule.onAllNodesWithText("Scans stay on this phone.").fetchSemanticsNodes().isNotEmpty() }
+            assertFalse(scan.exists())
+        }
+    }
+
+    private fun tapWhenShown(matcher: SemanticsMatcher) {
+        rule.waitUntil(10_000) { rule.onAllNodes(matcher and hasClickAction() and isEnabled()).fetchSemanticsNodes().size == 1 }
+        rule.onNode(matcher and hasClickAction()).performClick()
     }
 }
