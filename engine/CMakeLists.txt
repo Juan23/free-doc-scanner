@@ -44,7 +44,7 @@ target_include_directories(fds_engine PUBLIC include PRIVATE src)
 target_compile_features(fds_engine PUBLIC cxx_std_20)
 set_target_properties(fds_engine PROPERTIES CXX_EXTENSIONS OFF CXX_VISIBILITY_PRESET hidden POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(fds_engine PUBLIC Threads::Threads)
-set(FDS_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wsign-conversion -Wold-style-cast
+set(FDS_WARNINGS -Wall -Wextra -Wpedantic -Wshadow-all -Wconversion -Wsign-conversion -Wold-style-cast
   -Wswitch-enum -Werror)
 target_compile_options(fds_engine PRIVATE ${FDS_WARNINGS}
   # Fused multiply-add rounds differently, and the same photo must give the same page on every phone.

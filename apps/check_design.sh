@@ -59,6 +59,10 @@ check_ios() {
   ban "The screen must turn and resize." 'UIScreen\.main' - "${swift[@]}"
   ban "Scans stay on the phone." '\bURLSession\b|^ *import Network\b' - "${swift[@]}"
   ban "We have our own camera, which starts in manual." 'VNDocumentCameraViewController' - "${swift[@]}"
+  if [[ -z $(find ios -name '*.xcstrings' -not -path '*/build/*' -not -path '*/DerivedData/*') ]]; then
+    printf 'Put the text in a string catalog (.xcstrings).\n\n'
+    failed=1
+  fi
   need "Set SWIFT_TREAT_WARNINGS_AS_ERRORS to YES." 'SWIFT_TREAT_WARNINGS_AS_ERRORS"?[ :=]+"?YES' \
     --include='*.pbxproj' --include='*.xcconfig' --include='*.yml' ios
 }

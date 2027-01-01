@@ -23,7 +23,7 @@ clang-tidy reads `src`, `include` and `tools`. The tests get the compiler's warn
 | No changeable global state | clang-tidy `avoid-non-const-global-variables`; `check.sh` bans `static` and `thread_local` in `src` |
 | No value loses size or sign without a cast | `-Wconversion`, `-Wsign-conversion`, clang-tidy `narrowing-conversions` |
 | A `switch` on an enum names every case | `-Wswitch-enum` |
-| No name hides another | `-Wshadow` |
+| No name hides another | `-Wshadow-all` |
 | Every warning is an error, also in `tools` and `tests` | `-Wall -Wextra -Wpedantic -Werror` |
 | No result is ignored | clang-tidy `bugprone-unused-return-value` for every function of the engine; `warn_unused_result` on the C interface, with `-Werror` |
 | The whole `bugprone`, `cert`, `clang-analyzer`, `concurrency` and `performance` groups pass | clang-tidy; `.clang-tidy` gives the reason for each check that is off |

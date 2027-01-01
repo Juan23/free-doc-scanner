@@ -32,5 +32,5 @@ Checks: >
 WarningsAsErrors: '*'
 HeaderFilterRegex: 'engine/(src|include)/.*'
 CheckOptions:
-  bugprone-unused-return-value.CheckedFunctions: '^::fds::.*;^::fds_.*'
+  bugprone-unused-return-value.CheckedFunctions: '^::fds::.*;^::fds_.*;^::\(anonymous namespace\)::.*'
   readability-function-size.LineThreshold: '60'
