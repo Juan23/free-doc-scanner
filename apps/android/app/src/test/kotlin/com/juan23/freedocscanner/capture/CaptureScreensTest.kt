@@ -1,6 +1,9 @@
 package com.juan23.freedocscanner.capture
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.view.View
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -121,6 +124,24 @@ class CaptureScreensTest {
 
         rule.mainClock.advanceTimeBy(2_000)
         rule.onNodeWithContentDescription("Opening camera").assertDoesNotExist()
+    }
+
+    @Test
+    fun theScreenTurnsOnlyAfterThePhotoIsTaken() {
+        var state by mutableStateOf(CaptureState<Photo>())
+        var activity: Activity? = null
+        rule.setContent {
+            activity = LocalActivity.current
+            Camera(state)
+        }
+
+        state = CaptureState(activity = CaptureActivity.TakingPhoto)
+        rule.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_LOCKED, activity?.requestedOrientation)
+
+        state = CaptureState(activity = CaptureActivity.FindingCorners)
+        rule.waitForIdle()
+        assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, activity?.requestedOrientation)
     }
 
     @Test

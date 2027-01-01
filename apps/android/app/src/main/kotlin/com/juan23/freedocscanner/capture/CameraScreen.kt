@@ -1,5 +1,7 @@
 package com.juan23.freedocscanner.capture
 
+import android.content.pm.ActivityInfo
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -40,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,9 +65,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.juan23.freedocscanner.PageImage
 import com.juan23.freedocscanner.R
+import com.juan23.freedocscanner.scan.CaptureActivity
 import com.juan23.freedocscanner.scan.CaptureState
 import com.juan23.freedocscanner.scan.CapturedPage
 import com.juan23.freedocscanner.shownAfterDelay
+
+/** A turn makes the activity again, which closes the camera and loses the photo that it takes. */
+@Composable
+private fun ScreenStaysTurned() {
+    val activity = LocalActivity.current ?: return
+    DisposableEffect(activity) {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+    }
+}
 
 /**
  * The camera with our shutter. [viewfinder] draws the live picture, and only while [access] is granted.
@@ -90,6 +104,7 @@ fun CameraScreen(
 ) {
     var isChoosingPage by rememberSaveable { mutableStateOf(false) }
     val canUseCamera = access == CameraAccess.GRANTED
+    if (state.activity == CaptureActivity.TakingPhoto) ScreenStaysTurned()
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         BoxWithConstraints {
             val isWide = maxWidth > maxHeight
