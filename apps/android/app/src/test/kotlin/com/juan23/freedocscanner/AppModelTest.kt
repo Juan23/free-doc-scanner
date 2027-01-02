@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -31,6 +32,20 @@ class AppModelTest {
         assertEquals(listOf("image_cache"), cache.list().orEmpty().toList())
         assertFalse(exports.exists())
         assertFalse(photo.exists())
+    }
+
+    @Test
+    fun `opening the app again keeps the private files of a save that still runs`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val first = AppModel(application)
+        runBlocking(first.worker) {}
+        val oldPdf = File(application.exportsFolder, "old123.tmp").apply { parentFile?.mkdirs() }
+        oldPdf.writeText("the only copy")
+
+        val second = AppModel(application)
+        runBlocking(second.worker) {}
+
+        assertEquals("the only copy", oldPdf.readText())
     }
 
     @Test

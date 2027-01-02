@@ -85,15 +85,6 @@ class AppModel(
         mutableSaved.value = null
     }
 
-    /** Photos and PDFs that no screen can reach after the system stopped the app, or after an update from the old app. */
-    private fun deleteLeftFiles(application: Application) {
-        application.photosFolder.deleteRecursively()
-        application.exportsFolder.deleteRecursively()
-        val cache = application.cacheDir
-        cache.listFiles { file -> file.name.startsWith(OLD_CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
-        OLD_APP_CACHE_FOLDERS.forEach { File(cache, it).deleteRecursively() }
-    }
-
     private suspend fun capture(draft: Draft) {
         val flow = CaptureFlow(viewModelScope, worker, engine, drafts, scans, draft)
         setSound(false)
@@ -125,3 +116,18 @@ internal val Context.exportsFolder: File get() = File(noBackupFilesDir, "exports
 private const val OLD_CACHED_PHOTO_PREFIX = "photo"
 
 private val OLD_APP_CACHE_FOLDERS = listOf("DocumentScanner", "Camera")
+
+/** The app whose left files are deleted. A save can outlive its model, so a later model of this app must keep its files. */
+private var cleanedApp: Application? = null
+
+/** Deletes photos and PDFs that no screen can reach after the system stopped the app, or after an update from the old app. */
+@Synchronized
+private fun deleteLeftFiles(application: Application) {
+    if (cleanedApp === application) return
+    cleanedApp = application
+    application.photosFolder.deleteRecursively()
+    application.exportsFolder.deleteRecursively()
+    val cache = application.cacheDir
+    cache.listFiles { file -> file.name.startsWith(OLD_CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
+    OLD_APP_CACHE_FOLDERS.forEach { File(cache, it).deleteRecursively() }
+}
