@@ -8,6 +8,7 @@ import com.juan23.freedocscanner.scan.Draft
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
 import com.juan23.freedocscanner.scan.LibraryProblem
+import com.juan23.freedocscanner.scan.OldPdf
 import com.juan23.freedocscanner.scan.UnfinishedScan
 import com.juan23.freedocscanner.theme.AppTheme
 import java.io.File
@@ -69,9 +70,15 @@ class LibraryProblemDialogTest {
     }
 
     @Test fun `a lost PDF is named`() {
-        show(LibraryProblem.PdfNotSaved(isOldLost = true))
+        show(LibraryProblem.PdfNotSaved(OldPdf.LOST))
 
         rule.onNodeWithText("The PDF that was there before is lost.").assertIsDisplayed()
+    }
+
+    @Test fun `a PDF that is perhaps damaged is not called lost`() {
+        show(LibraryProblem.PdfNotSaved(OldPdf.UNCERTAIN))
+
+        rule.onNodeWithText("The PDF that was there before may be damaged. Open it to check.").assertIsDisplayed()
     }
 
     @Test fun `an unfinished scan in the way can be resumed`() {

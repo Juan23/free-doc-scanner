@@ -178,8 +178,8 @@ class ScanLibrary(
                 }
             }
             notify(Notice.PdfSaved)
-        } catch (lost: OldPdfLost) {
-            report(LibraryProblem.PdfNotSaved(isOldLost = true), lost.isStorageFull)
+        } catch (error: OldPdfNotKept) {
+            report(LibraryProblem.PdfNotSaved(error.oldPdf), error.isStorageFull)
         }
     }
 

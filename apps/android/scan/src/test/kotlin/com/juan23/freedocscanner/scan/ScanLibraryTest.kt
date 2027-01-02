@@ -414,11 +414,11 @@ class ScanLibraryTest {
         saveScan("100", "a")
         val library = library()
         library.only.pages.single().writeBytes(jpegOf(20, 30))
-        val target = FakePdfTarget().apply { error = OldPdfLost(IOException("No space left on device")) }
+        val target = FakePdfTarget().apply { error = OldPdfNotKept(OldPdf.LOST, IOException("No space left on device")) }
         library.savePdf(library.only.pages, target)
         advanceUntilIdle()
 
-        assertEquals(LibraryProblem.PdfNotSaved(isOldLost = true), library.state.value.problem)
+        assertEquals(LibraryProblem.PdfNotSaved(OldPdf.LOST), library.state.value.problem)
         assertTrue(library.state.value.isStorageFull)
     }
 

@@ -2,12 +2,15 @@ package com.juan23.freedocscanner.platform
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.DocumentsContract
-import com.juan23.freedocscanner.scan.OldPdfLost
+import com.juan23.freedocscanner.scan.OldPdf
+import com.juan23.freedocscanner.scan.OldPdfNotKept
 import com.juan23.freedocscanner.scan.PdfTarget
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 
 /** The file from the system's "Save to" screen. */
 class ChosenPdf(
@@ -19,14 +22,21 @@ class ChosenPdf(
     override fun replaceWith(pdf: File) {
         val old = File.createTempFile("old", null, workFolder)
         try {
-            val isOldKept = readInto(old)
-            val document = openToReplace()
+            val isOldKnown = readInto(old)
+            val isNew = isOldKnown && old.length() == 0L
+            var isOpened = false
             try {
-                document.use { pdf.copyToShared(it.file) }
+                openToReplace().use { document ->
+                    isOpened = true
+                    pdf.copyToShared(document.file, isEmptiedOnFailure = isNew)
+                }
             } catch (error: Exception) {
+                // An app that stops while it opens the document can already have cut it.
+                if (!isOpened && (!isOldKnown || holds(old) == true)) throw error
                 // On a full phone, the old document needs the space of the new one.
                 pdf.delete()
-                if (isOldKept) bringBack(old, error)
+                if (!isOldKnown) throw OldPdfNotKept(OldPdf.UNCERTAIN, error)
+                if (!isNew) bringBack(old, error)
                 throw error
             }
         } finally {
@@ -48,11 +58,33 @@ class ChosenPdf(
     }
 
     private fun bringBack(old: File, error: Exception) {
-        try {
-            openToReplace().use { old.copyToShared(it.file) }
-        } catch (notBack: Exception) {
-            error.addSuppressed(notBack)
-            if (old.length() > 0) throw OldPdfLost(error)
+        for (wait in WAITS_FOR_SPACE_MS) {
+            SystemClock.sleep(wait)
+            try {
+                openToReplace().use { old.copyToShared(it.file) }
+                return
+            } catch (notBack: Exception) {
+                error.addSuppressed(notBack)
+            }
+        }
+        // Equal bytes can still be only in the phone's memory.
+        throw OldPdfNotKept(if (holds(old) == false) OldPdf.LOST else OldPdf.UNCERTAIN, error)
+    }
+
+    /** Null when the document cannot be read. */
+    private fun holds(content: File): Boolean? = try {
+        openToRead()?.use { document ->
+            document.stream().buffered().use { actual -> content.inputStream().buffered().use { hasSameBytes(actual, it) } }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun hasSameBytes(one: InputStream, other: InputStream): Boolean {
+        while (true) {
+            val byte = one.read()
+            if (byte != other.read()) return false
+            if (byte == -1) return true
         }
     }
 
@@ -63,5 +95,10 @@ class ChosenPdf(
     override fun deleteIfEmpty() {
         val isEmpty = openToRead()?.use { document -> document.stream().use { it.read() == -1 } } ?: return
         if (isEmpty && !DocumentsContract.deleteDocument(resolver, uri)) throw IOException("Could not delete the empty PDF")
+    }
+
+    private companion object {
+        /** A full phone needs a moment before the space of the new PDF is free. */
+        val WAITS_FOR_SPACE_MS = listOf(0L, 500L, 1_500L)
     }
 }

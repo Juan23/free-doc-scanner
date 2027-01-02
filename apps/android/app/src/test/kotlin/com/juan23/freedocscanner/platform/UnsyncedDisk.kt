@@ -26,8 +26,11 @@ internal object UnsyncedDisk {
     /** "sync" here, and "release" from [WatchedClient]. */
     val steps = mutableListOf<String>()
 
+    val cuts = mutableListOf<Long>()
+
     fun reset() {
         errors.clear()
+        cuts.clear()
         steps.clear()
     }
 
@@ -41,6 +44,7 @@ internal object UnsyncedDisk {
     @JvmStatic
     @Implementation
     fun ftruncate(file: FileDescriptor, length: Long) {
+        cuts += length
         FileOutputStream(file).channel.truncate(length)
     }
 }

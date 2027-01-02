@@ -3,7 +3,8 @@ package com.juan23.freedocscanner.platform
 import android.provider.DocumentsContract
 import android.system.ErrnoException
 import android.system.OsConstants
-import com.juan23.freedocscanner.scan.OldPdfLost
+import com.juan23.freedocscanner.scan.OldPdf
+import com.juan23.freedocscanner.scan.OldPdfNotKept
 import com.juan23.freedocscanner.scan.isStorageFull
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -72,15 +73,80 @@ class ChosenPdfTest {
         val error = assertFailsWith<ErrnoException> { pdf.replaceWith(newPdf) }
 
         assertTrue(error.isStorageFull)
+        assertEquals(emptyList(), UnsyncedDisk.cuts)
         assertEquals("a longer old document", document.readText())
     }
 
     @Test
-    fun `an old document that does not come back is reported as lost, and leaves no broken one`() {
-        UnsyncedDisk.errors += listOf(OsConstants.ENOSPC, OsConstants.ENOSPC)
+    fun `an old document gets more tries while the phone makes room`() {
+        UnsyncedDisk.errors += List(3) { OsConstants.ENOSPC }
 
-        assertTrue(assertFailsWith<OldPdfLost> { pdf.replaceWith(newPdf) }.isStorageFull)
+        assertFailsWith<ErrnoException> { pdf.replaceWith(newPdf) }
+
+        assertEquals("a longer old document", document.readText())
+    }
+
+    @Test
+    fun `an old document that is there but perhaps not on the disk is not reported as lost`() {
+        UnsyncedDisk.errors += List(4) { OsConstants.ENOSPC }
+
+        val error = assertFailsWith<OldPdfNotKept> { pdf.replaceWith(newPdf) }
+
+        assertEquals(OldPdf.UNCERTAIN, error.oldPdf)
+        assertTrue(error.isStorageFull)
+        assertEquals("a longer old document", document.readText())
+    }
+
+    @Test
+    fun `an old document that did not come back is reported as lost`() {
+        provider.failingWrites = 4
+
+        assertEquals(OldPdf.LOST, assertFailsWith<OldPdfNotKept> { pdf.replaceWith(newPdf) }.oldPdf)
+    }
+
+    @Test
+    fun `an old document that cannot be read back is not reported as lost`() {
+        provider.hidesAfterWrite = true
+        provider.failingWrites = 4
+
+        assertEquals(OldPdf.UNCERTAIN, assertFailsWith<OldPdfNotKept> { pdf.replaceWith(newPdf) }.oldPdf)
+    }
+
+    @Test
+    fun `a failed write over a document that nobody can read is not cut and not called safe`() {
+        provider.isReadable = false
+        UnsyncedDisk.errors += OsConstants.ENOSPC
+
+        assertEquals(OldPdf.UNCERTAIN, assertFailsWith<OldPdfNotKept> { pdf.replaceWith(newPdf) }.oldPdf)
+        assertEquals(emptyList(), UnsyncedDisk.cuts)
+    }
+
+    @Test
+    fun `a new document on a full phone is empty before the files app closes it`() {
+        document.writeText("")
+        UnsyncedDisk.errors += OsConstants.ENOSPC
+
+        assertFailsWith<ErrnoException> { pdf.replaceWith(newPdf) }
+
+        assertEquals(listOf(0L), UnsyncedDisk.cuts)
         assertEquals("", document.readText())
+    }
+
+    @Test
+    fun `the same PDF again on a full phone is not called safe`() {
+        newPdf.writeText(document.readText())
+        UnsyncedDisk.errors += List(4) { OsConstants.ENOSPC }
+
+        assertEquals(OldPdf.UNCERTAIN, assertFailsWith<OldPdfNotKept> { pdf.replaceWith(newPdf) }.oldPdf)
+    }
+
+    @Test
+    fun `a files app that cuts the document and does not open it gets the old one back`() {
+        provider.cutsWithoutOpening = 1
+
+        assertFailsWith<FileNotFoundException> { pdf.replaceWith(newPdf) }
+
+        assertEquals("a longer old document", document.readText())
     }
 
     @Test

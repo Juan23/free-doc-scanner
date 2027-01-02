@@ -62,9 +62,7 @@ sealed interface LibraryProblem {
     data object PageNotRotated : LibraryProblem
     data class PagesNotFiltered(val pages: List<Int>) : LibraryProblem
     data object DefaultFilterNotSaved : LibraryProblem
-
-    /** [isOldLost] is true when the chosen file had a PDF before, which did not come back. */
-    data class PdfNotSaved(val isOldLost: Boolean = false) : LibraryProblem
+    data class PdfNotSaved(val oldPdf: OldPdf = OldPdf.KEPT) : LibraryProblem
 
     /** The pages before [remaining] are in the gallery, so a retry takes only these. */
     data class JpegsNotSaved(val saved: Int, val remaining: List<File>) : LibraryProblem

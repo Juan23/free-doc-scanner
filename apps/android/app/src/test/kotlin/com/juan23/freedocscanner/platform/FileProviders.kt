@@ -59,6 +59,12 @@ internal class DocumentProvider : ContentProvider() {
     var isReadable = true
     var isWritable = true
 
+    /** How many writes cut the document and then do not open it. */
+    var cutsWithoutOpening = 0
+
+    /** Nobody can read the document after the first write. */
+    var hidesAfterWrite = false
+
     /** How many calls find that the files app has just stopped. */
     var deadCalls = 0
 
@@ -71,6 +77,12 @@ internal class DocumentProvider : ContentProvider() {
         }
         if (mode == "r" && !isReadable) throw FileNotFoundException("Write only")
         if (mode != "r" && !isWritable) throw FileNotFoundException("Read only")
+        if (mode != "r" && hidesAfterWrite) isReadable = false
+        if (mode != "r" && cutsWithoutOpening > 0) {
+            cutsWithoutOpening--
+            document.writeText("")
+            throw FileNotFoundException("Stopped")
+        }
         if (mode != "r" && failingWrites > 0) {
             failingWrites--
             document.writeText("")
