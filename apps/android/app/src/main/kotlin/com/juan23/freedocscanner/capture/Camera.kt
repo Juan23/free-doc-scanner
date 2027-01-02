@@ -53,7 +53,7 @@ interface Camera {
 
     var isShutterSoundOn: Boolean
 
-    /** Writes a new JPEG with its orientation in the cache folder. The file then belongs to the caller. */
+    /** Writes a new JPEG with its orientation in the folder for new photos. The file then belongs to the caller. */
     suspend fun takePhoto(): File
 
     fun setTorch(on: Boolean)
