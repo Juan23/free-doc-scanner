@@ -404,6 +404,21 @@ class CaptureFlowTest {
         assertEquals(listOf("clean@1.0 crop first"), savedPages())
     }
 
+    @Test
+    fun `a failed save counts only the accepted pages when the photo in corner review cannot be read`() = runTest {
+        val accepted = drafts.accept(newDraft, photo("first"), PAGE)
+        engine.broken += "unreadable"
+        val flow = flow(drafts.keepPending(accepted, photo("unreadable")))
+        assertEquals(CaptureProblem.PageNotOpened, flow.state.value.problem)
+
+        File(scans.folder("100"), "p1.jpg").block()
+        flow.finish()
+        advanceUntilIdle()
+
+        assertEquals(CaptureProblem.PagesNotSaved(unsaved = listOf(1), unfiltered = emptyList()), flow.state.value.problem)
+        assertEquals(1, drafts.read()?.photoCount)
+    }
+
     private fun uncroppedDraft() =
         listOf("first", "second").fold(newDraft) { draft, content -> drafts.accept(draft, photo(content), PAGE) }
 

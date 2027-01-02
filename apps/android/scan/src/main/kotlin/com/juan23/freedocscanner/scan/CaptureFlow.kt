@@ -271,7 +271,7 @@ class CaptureFlow<P : Photo>(
             return report(CaptureProblem.PagesNotPrepared(unprepared), failedCrops.values.any { it.isStorageFull })
         }
         if (!withContext(worker) { publisher.hasTarget(draft) }) return report(CaptureProblem.TargetDeleted)
-        if (!draft.isSaving) draft = withContext(worker) { drafts.save(draft.copy(isSaving = true)) }
+        if (!draft.isSaving) draft = withContext(worker) { drafts.save(draft.copy(isSaving = true, pending = null)) }
         mutableState.update { it.copy(isSaving = true) }
         val result = withContext(worker) {
             publisher.publish(draft) { page -> show(CaptureActivity.SavingPage(page, draft.pages.size)) }
