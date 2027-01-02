@@ -23,7 +23,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], shadows = [UnsyncedDisk::class])
+@Config(sdk = [36], shadows = [UnsyncedDisk::class, WatchedClient::class])
 class ChosenPdfTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -39,7 +39,7 @@ class ChosenPdfTest {
         )
     }
 
-    @After fun forgetErrors() = UnsyncedDisk.errors.clear()
+    @After fun forgetErrors() = UnsyncedDisk.reset()
 
     @Before
     fun setUp() {
@@ -81,6 +81,23 @@ class ChosenPdfTest {
 
         assertTrue(assertFailsWith<OldPdfLost> { pdf.replaceWith(newPdf) }.isStorageFull)
         assertEquals("", document.readText())
+    }
+
+    @Test
+    fun `a files app that has just stopped is asked again`() {
+        provider.deadCalls = 1
+
+        pdf.replaceWith(newPdf)
+
+        assertEquals("new", document.readText())
+    }
+
+    @Test
+    fun `the app that holds the document is kept until the file is complete`() {
+        pdf.replaceWith(newPdf)
+
+        val readOld = "release"
+        assertEquals(listOf(readOld, "sync", "release"), UnsyncedDisk.steps)
     }
 
     @Test

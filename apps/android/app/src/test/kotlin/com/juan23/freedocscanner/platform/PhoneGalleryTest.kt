@@ -29,7 +29,7 @@ class PhoneGalleryTest {
     private lateinit var store: MediaProvider
     private lateinit var page: File
 
-    @After fun forgetErrors() = UnsyncedDisk.errors.clear()
+    @After fun forgetErrors() = UnsyncedDisk.reset()
 
     @Before
     fun setUp() {

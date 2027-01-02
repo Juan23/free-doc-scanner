@@ -6,6 +6,7 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
+import android.os.DeadObjectException
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileNotFoundException
@@ -58,9 +59,16 @@ internal class DocumentProvider : ContentProvider() {
     var isReadable = true
     var isWritable = true
 
+    /** How many calls find that the files app has just stopped. */
+    var deadCalls = 0
+
     override fun onCreate() = true
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (deadCalls > 0) {
+            deadCalls--
+            throw DeadObjectException()
+        }
         if (mode == "r" && !isReadable) throw FileNotFoundException("Write only")
         if (mode != "r" && !isWritable) throw FileNotFoundException("Read only")
         if (mode != "r" && failingWrites > 0) {
