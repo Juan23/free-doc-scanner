@@ -74,6 +74,8 @@ xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destin
 swift test --package-path Storage
 ```
 
+**Known limit:** the iPhone camera has never run on a real iPhone, because there is none. Focus, torch, full-size photos and their rotation are not tested. Write "Not tested on a real iPhone" in the release notes until a real iPhone has passed the [phone baseline](docs/scan-baseline.md).
+
 ## Screen map
 
 `App.tsx` switches screens with state. There is no router. Scans stays mounted, and the other screens slide or fade over it (`scannerMotion.tsx`). Shared colours, corner sizes and button styles are in `scannerUi.ts`.
