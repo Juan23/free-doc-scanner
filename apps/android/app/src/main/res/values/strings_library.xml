@@ -85,6 +85,8 @@
     </plurals>
     <string name="library_problem_default_filter_not_saved">Could not save the filter for new scans</string>
     <string name="library_problem_pdf_not_saved">Could not save the PDF</string>
+    <string name="library_problem_old_pdf_lost">The PDF that was there before is lost.</string>
+    <string name="library_problem_old_pdf_uncertain">The PDF that was there before may be damaged. Open it to check.</string>
     <plurals name="library_problem_jpegs_not_saved">
         <item quantity="one">Could not save <xliff:g id="count">%d</xliff:g> JPEG</item>
         <item quantity="other">Could not save <xliff:g id="count">%d</xliff:g> JPEGs</item>

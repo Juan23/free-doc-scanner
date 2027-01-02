@@ -2,10 +2,13 @@ package com.juan23.freedocscanner.platform
 
 import android.os.Environment
 import android.provider.MediaStore.MediaColumns
+import android.system.ErrnoException
+import android.system.OsConstants
 import java.io.File
 import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -18,13 +21,15 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowMediaScannerConnection
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], shadows = [UnsyncedDisk::class])
 class PhoneGalleryTest {
     @get:Rule val folder = TemporaryFolder()
 
     private val gallery = PhoneGallery(RuntimeEnvironment.getApplication())
     private lateinit var store: MediaProvider
     private lateinit var page: File
+
+    @After fun forgetErrors() = UnsyncedDisk.reset()
 
     @Before
     fun setUp() {
@@ -52,6 +57,25 @@ class PhoneGalleryTest {
         assertFailsWith<IOException> { gallery.add(page, "Scan p1.jpg") }
 
         assertEquals(0, store.pictures.size)
+    }
+
+    @Test
+    fun `leaves no broken picture when the phone reports only at the end that it is full`() {
+        UnsyncedDisk.errors += OsConstants.ENOSPC
+
+        assertFailsWith<ErrnoException> { gallery.add(page, "Scan p1.jpg") }
+
+        assertEquals(0, store.pictures.size)
+    }
+
+    @Test
+    @Config(sdk = [28])
+    fun `leaves no broken picture when an old phone reports only at the end that it is full`() {
+        UnsyncedDisk.errors += OsConstants.ENOSPC
+
+        assertFailsWith<ErrnoException> { gallery.add(page, "Scan p1.jpg") }
+
+        assertEquals(emptyList(), album.listFiles().orEmpty().toList())
     }
 
     @Test

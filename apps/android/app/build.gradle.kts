@@ -18,7 +18,7 @@ android {
         // The owner approves each move to a newer behaviour of Android.
         //noinspection OldTargetApi
         targetSdk = 36
-        versionCode = 26
+        versionCode = 27
         versionName = "2.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         // Without optimization, a debug build crops a page 20 times slower.

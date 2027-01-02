@@ -1,4 +1,4 @@
-// Runs the engine on raw photos for the checks in engine/photos and the comparison in engine/parity.
+// Runs the engine on raw photos for the checks in engine/photos.
 // A raw file holds the width and the height as 32-bit little-endian integers, then RGBA pixels.
 #include <algorithm>
 #include <array>
@@ -16,7 +16,6 @@
 #include <vector>
 
 #include "fds/engine.h"
-#include "resample.h"
 #include "straighten.h"
 
 namespace {
@@ -139,21 +138,6 @@ void clean(const fds_image& page, std::span<const std::string> args) {
   writeRaw(args[0], fds_bitmap_view(cleaned));
 }
 
-// The C interface always blends two levels. The other modes serve the upright reader and the page finder.
-void shrink(const fds_image& image, std::span<const std::string> args) {
-  const fds::Size size{std::stoi(args[1]), std::stoi(args[2])};
-  if (args.size() == 4) {
-    const fds::Image small =
-        fds::resize(imageView(image), size, args[3] == "nearest" ? fds::Mip::kNearest : fds::Mip::kNone);
-    writeRaw(args[0], {small.view().rgba.data(), size.width, size.height});
-    return;
-  }
-  fds_bitmap* small = nullptr;
-  require(fds_shrink(&image, size.width, size.height, &small));
-  const Bitmap owned(small);
-  writeRaw(args[0], fds_bitmap_view(small));
-}
-
 // Whole-photo corners run the reader alone.
 void upright(const fds_image& page) {
   const double w = page.width;
@@ -183,15 +167,12 @@ void run(const std::vector<std::string>& args) {
     straighten(view, std::span(args).subspan(2));
   } else if (command == "clean" && args.size() == 5) {
     clean(view, std::span(args).subspan(2));
-  } else if (command == "shrink" && (args.size() == 5 || args.size() == 6)) {
-    shrink(view, std::span(args).subspan(2));
   } else if (command == "upright") {
     upright(view);
   } else {
     throw std::invalid_argument(
         "find PHOTO | crop PHOTO OUT X Y X Y X Y X Y | straighten PHOTO OUT X Y X Y X Y X Y | "
-        "clean PAGE OUT STRENGTH colour|gray | shrink PHOTO OUT WIDTH HEIGHT [none|nearest] | upright PAGE | "
-        "aspect WIDTH HEIGHT X Y X Y X Y X Y");
+        "clean PAGE OUT STRENGTH colour|gray | upright PAGE | aspect WIDTH HEIGHT X Y X Y X Y X Y");
   }
   const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
   std::cout << '\n';

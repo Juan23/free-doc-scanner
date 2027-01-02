@@ -1,5 +1,7 @@
 # Quick scan trial (#198)
 
+History: this trial ran on the Expo app, which is no longer in the repository. The native apps have no quick scan.
+
 Keep the current review flow. The development prototype saved too few taps to include in the app. The gate accepted 5 of 124 photos. The desktop replay saved one capture tap on the five-page batch and two on the ten-page batch before counting the opt-in tap. Physical timing and on-device correction rates are pending.
 
 ## Capture and gate

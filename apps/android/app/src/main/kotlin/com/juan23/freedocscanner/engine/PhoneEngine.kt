@@ -7,7 +7,6 @@ import com.juan23.freedocscanner.scan.Photo
 import com.juan23.freedocscanner.scan.Quad
 import com.juan23.freedocscanner.scan.ScanEngine
 import com.juan23.freedocscanner.smallestDrawnDivisor
-import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** The C++ engine behind the app's core. */
@@ -20,7 +19,7 @@ class PhoneEngine : ScanEngine<AndroidPhoto> {
     override fun clean(original: File, filter: Filter, destination: File) = withinMemory {
         // The photo and its analysis go before the page is encoded.
         val page = Jpeg.pixels(original.readBytes()).use { photo -> CleanPage(photo).use { it.draw(photo, filter) } }
-        page.use { pixels -> destination.outputStream().use { Jpeg.encode(pixels, it) } }
+        page.use { destination.writeBytes(Jpeg.encode(it)) }
     }
 
     override fun turn(jpeg: ByteArray, clockwiseQuarterTurns: Int): ByteArray =
@@ -30,9 +29,7 @@ class PhoneEngine : ScanEngine<AndroidPhoto> {
         changed(jpeg) { it.shrink(width, height) }
 
     private fun changed(jpeg: ByteArray, change: (Pixels) -> Pixels): ByteArray = withinMemory {
-        Jpeg.pixels(jpeg).use(change).use { picture ->
-            ByteArrayOutputStream().also { Jpeg.encode(picture, it) }.toByteArray()
-        }
+        Jpeg.pixels(jpeg).use(change).use(Jpeg::encode)
     }
 }
 
@@ -58,8 +55,7 @@ class AndroidPhoto internal constructor(
     override fun crop(corners: Quad, destination: File) = withinMemory {
         val page = pixels().use { it.cropPage(corners) }
         page.pixels.use { pixels ->
-            if (page.isWholePhoto && plainJpeg != null) destination.writeBytes(plainJpeg)
-            else destination.outputStream().use { Jpeg.encode(pixels, it) }
+            destination.writeBytes(if (page.isWholePhoto && plainJpeg != null) plainJpeg else Jpeg.encode(pixels))
         }
     }
 

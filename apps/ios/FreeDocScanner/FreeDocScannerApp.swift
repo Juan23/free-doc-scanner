@@ -10,6 +10,8 @@ struct FreeDocScannerApp: App {
       RootScreen()
         .environment(app)
         .task {
+          // Before the first `await`, so that no camera can be open yet.
+          Capture.removeLeftPhotos()
           // Here and not in `load`, which the user can repeat during an export.
           await app.exporter.removeFiles()
           await app.exporter.removeExpoFiles()

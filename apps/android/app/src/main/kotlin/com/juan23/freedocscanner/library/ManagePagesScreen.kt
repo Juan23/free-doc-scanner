@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,19 +31,25 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -51,12 +58,14 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.core.view.HapticFeedbackConstantsCompat
+import androidx.core.view.ViewCompat
 import com.juan23.freedocscanner.PageImage
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.Scan
 import java.io.File
 import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 /**
  * Puts the pages of a scan in another order, and deletes pages.
@@ -74,9 +83,24 @@ fun ManagePagesScreen(
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
     var drag by remember { mutableStateOf<PageDrag?>(null) }
     val pages = drag?.order(scan.pages) ?: scan.pages
+    val haptics = LocalHapticFeedback.current
+    val view = LocalView.current
+    fun move(change: (PageDrag) -> PageDrag) {
+        val before = drag ?: return
+        val after = change(before)
+        drag = after
+        if (after.target != before.target) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+    if (drag != null) {
+        LaunchedEffect(listState) {
+            listState.scrollWhileBeyondEdge(
+                beyondEdge = { drag?.beyondEdge ?: 0f },
+                onScrolled = { distance -> move { it.copy(scrolled = it.scrolled + distance) } },
+            )
+        }
+    }
     var pathToDelete by rememberSaveable { mutableStateOf<String?>(null) }
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
@@ -95,6 +119,13 @@ fun ManagePagesScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { bars ->
+        // The list follows its first row when that row moves, unless it is told to stay together with the new order.
+        DisposableEffect(drag?.target) {
+            if (drag != null) {
+                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+            onDispose {}
+        }
         LazyColumn(
             // A drag that starts in the Back gesture area would go to the system.
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemGestures.only(WindowInsetsSides.Horizontal)),
@@ -114,25 +145,19 @@ fun ManagePagesScreen(
                     onDelete = { pathToDelete = page.path },
                     onDragStart = {
                         val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.path }
-                        if (row != null) drag = PageDrag(page, scan.pages.indexOf(page), row.size.toFloat(), 0f)
-                    },
-                    onDrag = { distance ->
-                        drag?.let { before ->
-                            val after = before.movedBy(distance, scan.pages.size)
-                            // The list follows its first row when that row moves, unless it is told to stay.
-                            if (after.target != before.target) {
-                                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-                            }
-                            drag = after
-                            val beyondEdge = distanceBeyondEdge(listState, page.path, after.shift)
-                            if (beyondEdge != 0f) {
-                                scope.launch {
-                                    val scrolled = listState.scrollBy(beyondEdge)
-                                    drag = drag?.movedBy(scrolled, scan.pages.size)
-                                }
-                            }
+                        if (row != null) {
+                            drag = PageDrag(
+                                page,
+                                start = scan.pages.indexOf(page),
+                                lastIndex = scan.pages.lastIndex,
+                                rowHeight = row.size.toFloat(),
+                                startTop = row.offset.toFloat(),
+                                window = listState.windowFor(row),
+                            )
+                            ViewCompat.performHapticFeedback(view, HapticFeedbackConstantsCompat.DRAG_START)
                         }
                     },
+                    onDrag = { distance -> move { it.copy(carried = it.carried + distance) } },
                     onDragEnd = {
                         drag?.let { ended ->
                             drag = null
@@ -141,7 +166,7 @@ fun ManagePagesScreen(
                     },
                     onDragCancel = { drag = null },
                     modifier = if (dragged != null) {
-                        Modifier.zIndex(1f).graphicsLayer { translationY = dragged.shift }
+                        Modifier.zIndex(1f).graphicsLayer { translationY = drag?.let(listState::distanceToFinger) ?: 0f }
                     } else {
                         Modifier.animateItem()
                     },
@@ -162,31 +187,72 @@ fun ManagePagesScreen(
 }
 
 /** A row that a finger carries. Rows have one height, so the distance gives the place. */
-private data class PageDrag(val page: File, val start: Int, val rowHeight: Float, val distance: Float) {
+private data class PageDrag(
+    val page: File,
+    val start: Int,
+    val lastIndex: Int,
+    val rowHeight: Float,
+    /** Where the row was in the list's window when the finger took it. */
+    val startTop: Float,
+    /** The part of the list that no bar covers, and the row's first place. */
+    val window: ClosedFloatingPointRange<Float>,
+    /** How far the finger moved. */
+    val carried: Float = 0f,
+    /** How far the list moved under the finger. */
+    val scrolled: Float = 0f,
+) {
+    private val wantedTop: Float get() = startTop + carried
+
+    private val top: Float
+        get() = wantedTop.coerceIn(window.start, maxOf(window.start, window.endInclusive - rowHeight))
+
+    /** Positive below the window, negative above it, and zero when the finger holds the row inside. */
+    val beyondEdge: Float get() = wantedTop - top
+
+    private val distance: Float
+        get() = (top - startTop + scrolled).coerceIn(-start * rowHeight, (lastIndex - start) * rowHeight)
+
     val target: Int get() = start + (distance / rowHeight).roundToInt()
 
-    /** How far the row is from the place that the list gives it. */
-    val shift: Float get() = distance - (target - start) * rowHeight
-
-    fun movedBy(more: Float, pageCount: Int): PageDrag =
-        copy(distance = (distance + more).coerceIn(-start * rowHeight, (pageCount - 1 - start) * rowHeight))
+    /** Where the row shows. The first and the last place hold it back. */
+    val shownTop: Float get() = startTop + distance - scrolled
 
     fun order(pages: List<File>): List<File> =
         (pages - page).toMutableList().apply { add(target.coerceIn(0, size), page) }
 }
 
-/** Positive below the list, negative above it, and zero when the row is inside. */
-private fun distanceBeyondEdge(list: LazyListState, key: String, shift: Float): Float {
-    val row = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return 0f
-    val top = row.offset + shift
-    val start = list.layoutInfo.viewportStartOffset + list.layoutInfo.beforeContentPadding
-    val end = list.layoutInfo.viewportEndOffset - list.layoutInfo.afterContentPadding
-    return when {
-        top < start -> top - start
-        top + row.size > end -> top + row.size - end
-        else -> 0f
+/** A row that a bar covers in part may stay there. Otherwise it would change its place before the finger moves. */
+private fun LazyListState.windowFor(row: LazyListItemInfo): ClosedFloatingPointRange<Float> {
+    val start = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
+    val end = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    return minOf(start, row.offset).toFloat()..maxOf(end, row.offset + row.size).toFloat()
+}
+
+/** How far the carried row is from the place that the list gives it now, which can be a frame behind the finger. */
+private fun LazyListState.distanceToFinger(drag: PageDrag): Float {
+    val row = layoutInfo.visibleItemsInfo.firstOrNull { it.key == drag.page.path } ?: return 0f
+    return drag.shownTop - row.offset
+}
+
+/** Scrolls also while the finger rests, faster when it is further out. It waits at the end of the list. */
+private suspend fun LazyListState.scrollWhileBeyondEdge(beyondEdge: () -> Float, onScrolled: (Float) -> Unit) {
+    var endReachedAt = 0f
+    while (true) {
+        snapshotFlow(beyondEdge).first { it != 0f && it != endReachedAt }
+        var lastFrame = withFrameNanos { it }
+        do {
+            val frame = withFrameNanos { it }
+            val beyond = beyondEdge()
+            val scrolled = scrollBy(beyond * EDGE_SCROLLS_PER_SECOND * (frame - lastFrame) / NANOS_PER_SECOND)
+            lastFrame = frame
+            endReachedAt = beyond
+            onScrolled(scrolled)
+        } while (scrolled != 0f)
     }
 }
+
+private const val EDGE_SCROLLS_PER_SECOND = 10f
+private const val NANOS_PER_SECOND = 1_000_000_000f
 
 @Composable
 private fun PageRow(

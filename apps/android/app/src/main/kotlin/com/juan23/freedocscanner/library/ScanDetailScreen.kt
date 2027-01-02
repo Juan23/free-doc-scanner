@@ -153,6 +153,7 @@ fun ScanDetailScreen(
                     version = pageVersions[page] ?: 0,
                     number = index + 1,
                     isSelected = if (selection == null) null else page.path in selection,
+                    enabled = !isBusy,
                     onClick = { if (selection == null) onOpenPage(index) else toggle(page) },
                     onLongClick = { toggle(page) },
                 )
@@ -192,9 +193,9 @@ private fun DetailTopBar(
             IconButton(onBack) { Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.library_back)) }
         },
         actions = {
-            TextButton(onSelect) { Text(stringResource(R.string.library_select)) }
+            TextButton(onSelect, enabled = !isBusy) { Text(stringResource(R.string.library_select)) }
             Box {
-                IconButton({ isMenuOpen = true }) {
+                IconButton({ isMenuOpen = true }, enabled = !isBusy) {
                     Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.library_more))
                 }
                 DropdownMenu(isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
@@ -242,6 +243,7 @@ private fun PageTile(
     version: Int,
     number: Int,
     isSelected: Boolean?,
+    enabled: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -258,7 +260,7 @@ private fun PageTile(
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .border(outline, shape)
-            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
+            .combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick)
             .semantics {
                 contentDescription = label
                 if (isSelected != null) {

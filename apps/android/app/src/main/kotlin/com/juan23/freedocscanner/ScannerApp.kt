@@ -28,6 +28,7 @@ import com.juan23.freedocscanner.editor.PageEditing
 import com.juan23.freedocscanner.editor.PageEditorScreen
 import com.juan23.freedocscanner.editor.THUMBNAIL_SIZE
 import com.juan23.freedocscanner.editor.sharedFilter
+import com.juan23.freedocscanner.library.LibraryHaptics
 import com.juan23.freedocscanner.library.LibraryProblemDialog
 import com.juan23.freedocscanner.library.LibraryProgress
 import com.juan23.freedocscanner.library.ManagePagesScreen
@@ -60,10 +61,12 @@ fun ScannerApp(model: AppModel, modifier: Modifier = Modifier) {
     }
     screens.SaveableStateProvider("screens") { Screens(model, state, places, exports, modifier) }
     LibraryProgress(state.activity)
+    LibraryHaptics(state)
     state.problem?.let { problem ->
         LibraryProblemDialog(
             problem,
             state.unfinished,
+            state.isStorageFull,
             onRetry = if (problem == LibraryProblem.ScansNotLoaded) library::load else exports.retry(problem, state),
             library::resume,
             library::discardUnfinished,
@@ -104,14 +107,16 @@ private fun Screens(
                 )
             }
             entry<Place.Detail> { place ->
-                WithScan(state, place, places) { Detail(model, state, it, place, places, exports, snackbar) }
+                WithScan(state, place, places) { scan, isBusy ->
+                    Detail(model, state, scan, isBusy, place, places, exports, snackbar)
+                }
             }
             entry<Place.ManagePages> { place ->
-                WithScan(state, place, places) { scan ->
+                WithScan(state, place, places) { scan, isBusy ->
                     ManagePagesScreen(
                         scan = scan,
                         pageVersions = state.pageVersions,
-                        isBusy = state.isBusy,
+                        isBusy = isBusy,
                         onBack = { places.close(place) },
                         onMovePage = { page, to -> library.movePage(scan, page, to) },
                         onDeletePage = { library.deletePage(scan, it) },
@@ -120,24 +125,30 @@ private fun Screens(
                 }
             }
             entry<Place.Editor> { place ->
-                WithScan(state, place, places) { scan ->
-                    PhotoTheme { Editor(model, state, scan, place, exports, snackbar, onClose = { places.close(place) }) }
+                WithScan(state, place, places) { scan, isBusy ->
+                    PhotoTheme { Editor(model, state, scan, isBusy, place, exports, snackbar, onClose = { places.close(place) }) }
                 }
             }
         },
     )
 }
 
-/** Closes the screens of a scan that is gone. Its last state stays while they move away. */
+/** Closes the screens of a scan that is gone. Its last state stays while they move away, and is busy until then. */
 @Composable
-private fun WithScan(state: LibraryState, place: Place.InScan, places: Places, content: @Composable (Scan) -> Unit) {
+internal fun WithScan(
+    state: LibraryState,
+    place: Place.InScan,
+    places: Places,
+    content: @Composable (scan: Scan, isBusy: Boolean) -> Unit,
+) {
     val scan = state.scan(place.scanId)
     var last by remember { mutableStateOf(scan) }
-    LaunchedEffect(scan, state.isLoading) {
+    val isGone = state.isGone(place.scanId)
+    LaunchedEffect(scan, isGone) {
         if (scan != null) last = scan
-        else if (!state.isLoading) places.closeScan(place.scanId)
+        if (isGone) places.closeScan(place.scanId)
     }
-    (scan ?: last)?.let { content(it) }
+    (scan ?: last)?.let { content(it, state.isBusy || scan == null) }
 }
 
 @Composable
@@ -155,6 +166,7 @@ private fun Detail(
     model: AppModel,
     state: LibraryState,
     scan: Scan,
+    isBusy: Boolean,
     place: Place.Detail,
     places: Places,
     exports: Exports,
@@ -162,10 +174,12 @@ private fun Detail(
 ) {
     val library = model.library
     var filteredPaths by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val filtered = scan.pages.filter { it.path in filteredPaths }
+    val coveredSnackbar = remember { SnackbarHostState() }
     ScanDetailScreen(
         scan = scan,
         pageVersions = state.pageVersions,
-        isBusy = state.isBusy,
+        isBusy = isBusy,
         onBack = { places.close(place) },
         onOpenPage = { places.open(place, Place.Editor(scan.id, it, isNewScan = false)) },
         onAddPages = { library.startCapture(scan) },
@@ -175,14 +189,20 @@ private fun Detail(
         onFilterPages = { pages -> filteredPaths = pages.map(File::getPath) },
         onSaveJpeg = { exports.saveJpegs(scan, it) },
         onSavePdf = { exports.savePdf(scan, it) },
-        snackbarHostState = snackbar,
+        snackbarHostState = if (filtered.isEmpty()) snackbar else coveredSnackbar,
     )
-    val filtered = scan.pages.filter { it.path in filteredPaths }
-    if (filtered.isNotEmpty()) FilterSheet(model, state, scan, filtered, onDismiss = { filteredPaths = emptyList() })
+    if (filtered.isNotEmpty()) FilterSheet(model, state, scan, filtered, snackbar, onDismiss = { filteredPaths = emptyList() })
 }
 
 @Composable
-private fun FilterSheet(model: AppModel, state: LibraryState, scan: Scan, pages: List<File>, onDismiss: () -> Unit) {
+private fun FilterSheet(
+    model: AppModel,
+    state: LibraryState,
+    scan: Scan,
+    pages: List<File>,
+    snackbar: SnackbarHostState,
+    onDismiss: () -> Unit,
+) {
     val editing = rememberEditing(model)
     val stored by editing.stored.collectAsStateWithLifecycle()
     val preview by editing.preview.collectAsStateWithLifecycle()
@@ -208,6 +228,7 @@ private fun FilterSheet(model: AppModel, state: LibraryState, scan: Scan, pages:
             editing.closePhotos()
             onDismiss()
         },
+        snackbarHostState = snackbar,
     )
 }
 
@@ -216,6 +237,7 @@ private fun Editor(
     model: AppModel,
     state: LibraryState,
     scan: Scan,
+    isBusy: Boolean,
     place: Place.Editor,
     exports: Exports,
     snackbar: SnackbarHostState,
@@ -237,7 +259,7 @@ private fun Editor(
         page = scan.pages.indexOf(shown),
         thumbnails = thumbnails[shown],
         preview = preview,
-        isBusy = state.isBusy,
+        isBusy = isBusy,
         isNewScan = place.isNewScan,
         onPageChange = { index = it },
         onPageSpaceChange = { editing.pageSpace = it },

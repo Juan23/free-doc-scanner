@@ -1,9 +1,9 @@
 package com.juan23.freedocscanner
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.juan23.freedocscanner.capture.CACHED_PHOTO_PREFIX
 import com.juan23.freedocscanner.engine.AndroidPhoto
 import com.juan23.freedocscanner.engine.EnginePreviews
 import com.juan23.freedocscanner.engine.PhoneEngine
@@ -42,6 +42,7 @@ class AppModel(
 
     val library = ScanLibrary(
         viewModelScope, worker, engine, scans, drafts, DefaultFilter(application.filesDir), PhoneGallery(application),
+        application.exportsFolder,
     )
 
     private val mutableCapture = MutableStateFlow<CaptureFlow<AndroidPhoto>?>(null)
@@ -62,7 +63,7 @@ class AppModel(
     init {
         // The process can outlive the last model, and the page versions of this one start from zero.
         PagePictures.forget()
-        viewModelScope.launch(worker) { deleteLeftPhotos(application.cacheDir) }
+        viewModelScope.launch(worker) { deleteLeftFiles(application) }
         library.load()
         viewModelScope.launch {
             library.state.map { it.notice }.distinctUntilChanged().collect { notice ->
@@ -84,11 +85,6 @@ class AppModel(
         mutableSaved.value = null
     }
 
-    /** The camera's files that no screen can reach after the system stopped the app. */
-    private fun deleteLeftPhotos(cache: File) {
-        cache.listFiles { file -> file.name.startsWith(CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
-    }
-
     private suspend fun capture(draft: Draft) {
         val flow = CaptureFlow(viewModelScope, worker, engine, drafts, scans, draft)
         setSound(false)
@@ -103,4 +99,35 @@ class AppModel(
         if (end is CaptureEnd.Saved) mutableSaved.value = end else setSound(false)
         library.captureEnded(end)
     }
+}
+
+/** Holds each photo until its page is accepted. Android can empty the cache folder on a full phone. */
+internal val Context.photosFolder: File get() = File(noBackupFilesDir, "photos")
+
+internal fun Context.newPhotoFile(): File {
+    photosFolder.mkdirs()
+    return File.createTempFile("photo", ".jpg", photosFolder)
+}
+
+/** Holds unfinished exports, which backups must not take. */
+internal val Context.exportsFolder: File get() = File(noBackupFilesDir, "exports")
+
+/** Version 2.0.0 test builds kept each photo in the cache. */
+private const val OLD_CACHED_PHOTO_PREFIX = "photo"
+
+private val OLD_APP_CACHE_FOLDERS = listOf("DocumentScanner", "Camera")
+
+/** The app whose left files are deleted. A save can outlive its model, so a later model of this app must keep its files. */
+private var cleanedApp: Application? = null
+
+/** Deletes photos and PDFs that no screen can reach after the system stopped the app, or after an update from the old app. */
+@Synchronized
+private fun deleteLeftFiles(application: Application) {
+    if (cleanedApp === application) return
+    cleanedApp = application
+    application.photosFolder.deleteRecursively()
+    application.exportsFolder.deleteRecursively()
+    val cache = application.cacheDir
+    cache.listFiles { file -> file.name.startsWith(OLD_CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
+    OLD_APP_CACHE_FOLDERS.forEach { File(cache, it).deleteRecursively() }
 }

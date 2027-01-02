@@ -1,13 +1,17 @@
 package com.juan23.freedocscanner.editor
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -213,7 +217,7 @@ class EditorScreensTest {
     }
 
     @Composable
-    private fun Sheet(page: EditedPage, onPageSpaceChange: (IntSize) -> Unit = {}) = AppTheme {
+    private fun Sheet(page: EditedPage, snackbar: SnackbarHostState = SnackbarHostState(), onPageSpaceChange: (IntSize) -> Unit = {}) = AppTheme {
         FilterPagesSheet(
             page,
             pageCount = 3,
@@ -226,7 +230,30 @@ class EditorScreensTest {
             onFilter = { events += "filter ${name(it)}" },
             onUseForNewScans = { events += "default ${name(it)}" },
             onDismiss = { events += "dismiss" },
+            snackbarHostState = snackbar,
         )
+    }
+
+    @Composable
+    private fun SheetWithMessage() {
+        val snackbar = remember { SnackbarHostState() }
+        LaunchedEffect(snackbar) { snackbar.showSnackbar("3 pages changed") }
+        Sheet(pages(1).single(), snackbar)
+    }
+
+    @Test
+    fun theFilterSheetShowsItsMessage() {
+        rule.setContent { SheetWithMessage() }
+
+        rule.onNodeWithText("3 pages changed").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-160dpi")
+    fun theFilterSheetShowsItsMessageOnATurnedPhone() {
+        rule.setContent { SheetWithMessage() }
+
+        rule.onNodeWithText("3 pages changed").assertIsDisplayed()
     }
 
     @Test

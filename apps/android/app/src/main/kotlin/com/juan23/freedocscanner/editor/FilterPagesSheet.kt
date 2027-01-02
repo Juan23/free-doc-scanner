@@ -30,6 +30,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -81,11 +83,15 @@ fun FilterPagesSheet(
     onUseForNewScans: (Filter) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val livePage: @Composable (Modifier) -> Unit = { space ->
-        Box(space.padding(16.dp).onSizeChanged(onPageSpaceChange)) {
-            PageImage(page.file, page.version, null, Modifier.fillMaxSize(), onLoaded = { onPageLoaded(page.file, it) })
-            if (preview != null && preview.page == page.file) Image(preview.image, null, Modifier.fillMaxSize())
+        Box(space) {
+            Box(Modifier.fillMaxSize().padding(16.dp).onSizeChanged(onPageSpaceChange)) {
+                PageImage(page.file, page.version, null, Modifier.fillMaxSize(), onLoaded = { onPageLoaded(page.file, it) })
+                if (preview != null && preview.page == page.file) Image(preview.image, null, Modifier.fillMaxSize())
+            }
+            SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter))
         }
     }
     val title: @Composable (Modifier) -> Unit = { space ->
