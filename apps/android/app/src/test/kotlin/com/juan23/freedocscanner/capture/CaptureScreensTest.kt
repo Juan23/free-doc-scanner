@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.View
 import androidx.activity.compose.LocalActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -159,6 +160,40 @@ class CaptureScreensTest {
 
         assertEquals(listOf("photo"), events)
         assertEquals(listOf(HapticFeedbackType.ContextClick), haptics.given)
+    }
+
+    @Test
+    fun theCameraStaysClosedUntilAPhotoThatWasInReviewIsOpen() {
+        var state by mutableStateOf(CaptureState<Photo>(activity = CaptureActivity.ResumingReview))
+        rule.setContent {
+            PhotoTheme {
+                CaptureScreen(
+                    state,
+                    reviewPicture = null,
+                    CameraAccess.GRANTED,
+                    isCameraReady = false,
+                    hasTorch = false,
+                    isTorchOn = false,
+                    isSoundOn = false,
+                    onTakePhoto = {},
+                    onTorchChange = {},
+                    onSoundChange = {},
+                    onReviewPage = {},
+                    onMoveCorner = { _, _ -> },
+                    onRetake = {},
+                    onNextPage = {},
+                    onFinish = {},
+                    onBack = {},
+                    onClose = {},
+                    onOpenSettings = {},
+                    onDismissProblem = {},
+                ) { Box(it.testTag("viewfinder")) }
+            }
+        }
+        rule.onNodeWithTag("viewfinder").assertDoesNotExist()
+
+        state = CaptureState(problem = CaptureProblem.PageNotOpened)
+        rule.onNodeWithTag("viewfinder").assertExists()
     }
 
     @Test

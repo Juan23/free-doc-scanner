@@ -10,17 +10,21 @@ final class CaptureTests {
   private let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
   private var documents: URL { folder.appending(path: "documents") }
   private var photos: URL { folder.appending(path: "photos") }
-  private let app: AppState
+  private var app: AppState
 
   init() throws {
     let photos = folder.appending(path: "photos")
-    app = AppState(
-      store: ScanStore(documents: folder.appending(path: "documents"), processor: EnginePageProcessor()),
-      newCamera: { SavedPhotosCamera(folder: photos) })
+    app = Self.startApp(in: folder)
     try FileManager.default.createDirectory(at: photos, withIntermediateDirectories: true)
   }
 
   deinit { try? FileManager.default.removeItem(at: folder) }
+
+  private static func startApp(in folder: URL) -> AppState {
+    AppState(
+      store: ScanStore(documents: folder.appending(path: "documents"), processor: EnginePageProcessor()),
+      newCamera: { SavedPhotosCamera(folder: folder.appending(path: "photos")) })
+  }
 
   @Test func theShutterWaitsForTheCropAndFinishOpensTheScan() async throws {
     try savePhotos(300, 310)
@@ -129,11 +133,44 @@ final class CaptureTests {
     #expect(app.scans.map(\.pages.count) == [2])
   }
 
-  @Test func aPhotoThatAStoppedAppLeftIsRemovedAndNothingElse() throws {
-    let other = folder.appending(path: "other.jpg")
-    for file in [Capture.newPhotoFile(in: folder), other] { try Data("x".utf8).write(to: file) }
-    Capture.removeLeftPhotos(in: folder)
-    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["other.jpg", "photos"])
+  @Test func aFirstPhotoInReviewResumesInReviewAfterTheAppStops() async throws {
+    try savePhotos(300)
+    try await openCamera().takePhoto()
+
+    let capture = try await restartAndResume()
+    #expect(capture.review?.image.width == 300)
+    #expect(capture.draft.pages.isEmpty)
+    await app.finishCapture()
+    #expect(app.scans.map(\.pages.count) == [1])
+  }
+
+  @Test func aRetakeInReviewResumesForItsPageOfTheAddedPages() async throws {
+    try savePhotos(300, 310, 320)
+    try put("documents/scans/1000/p1.jpg", Data("x".utf8))
+    await app.load()
+    var capture = try await openCamera(addingTo: app.scans[0])
+    for _ in 1...2 { try await takeAndAccept(capture) }
+    await capture.reviewPage(at: 0)
+    await capture.retake()
+    await capture.takePhoto()
+
+    capture = try await restartAndResume()
+    #expect(capture.review?.image.width == 320)
+    #expect(capture.pageNumber == 2)
+    await capture.acceptPage()
+    #expect(try shotWidths(capture) == [320, 310])
+    await app.finishCapture()
+    #expect(app.path == [.scan("1000")])
+    #expect(app.scans.map(\.pages.count) == [3])
+  }
+
+  @Test func aRejectedPhotoLeavesNoUnfinishedScan() async throws {
+    try savePhotos(300)
+    let capture = try await openCamera()
+    await capture.takePhoto()
+    await capture.retake()
+    await app.closeCapture()
+    #expect(app.unfinishedScan == nil)
   }
 
   @Test func changedCornersOfAnAcceptedPageAreKept() async throws {
@@ -213,6 +250,14 @@ final class CaptureTests {
     let capture = try #require(app.capture)
     await capture.startCamera()
     return capture
+  }
+
+  /// Opens the files of a stopped app in a new one.
+  private func restartAndResume() async throws -> Capture {
+    app = Self.startApp(in: folder)
+    await app.load()
+    await app.resumeScan()
+    return try #require(app.capture)
   }
 
   private func takeAndAccept(_ capture: Capture) async throws {

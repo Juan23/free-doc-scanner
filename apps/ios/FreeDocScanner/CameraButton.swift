@@ -39,7 +39,7 @@ extension UnfinishedScan {
 
   var detail: LocalizedStringKey? {
     switch self {
-    case .ready(let draft): "\(draft.pages.count) pages"
+    case .ready(let draft): "\(draft.pageCount) pages"
     case .targetDeleted: "The scan it adds to was deleted."
     case .unreadable: nil
     }

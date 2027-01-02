@@ -11,18 +11,22 @@ extension ScanStore {
         guard let match = entry.name.wholeMatch(of: /([0-9]+)\.json/), let revision = Int(match.1) else { return nil }
         return (revision, entry.url)
       }
-      for manifest in manifests.sorted(by: { $0.revision > $1.revision }) {
-        var draft = try files.readJSON(Draft.self, from: manifest.url)
-        guard !draft.pages.isEmpty else { continue }
-        // iOS can move the app's container in an update, so saved absolute paths go stale.
-        for index in draft.pages.indices {
-          draft.pages[index].shot = draftFolder.file(draft.pages[index].shot.lastPathComponent)
-          draft.pages[index].output = draftFolder.file(draft.pages[index].output.lastPathComponent)
-        }
-        prune(to: draft)
-        return CaptureDraft(draft, store: self)
+      guard let newest = manifests.max(by: { $0.revision < $1.revision }) else { return nil }
+      var draft = try files.readJSON(Draft.self, from: newest.url)
+      // iOS can move the app's container in an update, so saved absolute paths go stale.
+      for index in draft.pages.indices {
+        draft.pages[index].shot = draftFolder.file(draft.pages[index].shot.lastPathComponent)
+        draft.pages[index].output = draftFolder.file(draft.pages[index].output.lastPathComponent)
       }
-      return nil
+      if let shot = draft.review?.shot {
+        let kept = draftFolder.file(shot.lastPathComponent)
+        draft.review?.shot = kept
+        // The manifest can still name a rejected photo, which is deleted.
+        if !files.fileExists(kept) { draft.review = nil }
+      }
+      guard !draft.pages.isEmpty || draft.review != nil else { return nil }
+      prune(to: draft)
+      return CaptureDraft(draft, store: self)
     } catch {
       throw StorageError("Could not read saved draft", underlying: error)
     }
@@ -50,13 +54,20 @@ extension ScanStore {
     return CaptureDraft(draft, store: self)
   }
 
-  /// Copies the photo into the draft folder and names the files of its page.
-  fileprivate func stageShot(_ photo: URL, corners: [Point], for draft: Draft) throws -> DraftPage {
+  /// Names the file of a new photo, in a draft folder that exists.
+  fileprivate func newShot(for draft: Draft) throws -> URL {
     try files.createFolder(draftFolder)
-    let name = "\(draft.revision + 1)-\(Int(Date().timeIntervalSince1970 * 1000))"
-    let shot = draftFolder.file(name + DraftPage.shotSuffix)
-    try files.copyItem(photo, to: shot)
-    return DraftPage(shot: shot, corners: corners, output: draftFolder.file("\(name)-p1.jpg"))
+    return draftFolder.file("\(draft.revision + 1)-\(Int(Date().timeIntervalSince1970 * 1000))\(shotSuffix)")
+  }
+
+  /// Names the files of the photo's page. Copies the photo, unless the draft has it in review.
+  fileprivate func stageShot(_ photo: URL, corners: [Point], for draft: Draft) throws -> DraftPage {
+    var shot = photo
+    if photo != draft.review?.shot {
+      shot = try newShot(for: draft)
+      try files.copyItem(photo, to: shot)
+    }
+    return DraftPage(shot: shot, corners: corners, output: draftFolder.file("\(captureName(of: shot))-p1.jpg"))
   }
 
   /// Publishes the draft as the next revision, then removes the files it no longer needs.
@@ -73,7 +84,7 @@ extension ScanStore {
 
   fileprivate func prune(to draft: Draft) {
     let manifest = "\(draft.revision).json"
-    let captureNames = draft.pages.map(\.captureName)
+    let captureNames = (draft.pages.map(\.shot) + [draft.review?.shot].compactMap { $0 }).map(captureName)
     for entry in (try? files.list(draftFolder)) ?? []
     where entry.name != manifest && !captureNames.contains(where: entry.name.hasPrefix) {
       try? files.remove(entry.url)
@@ -81,12 +92,10 @@ extension ScanStore {
   }
 }
 
-extension DraftPage {
-  fileprivate static let shotSuffix = "-shot.jpg"
+private let shotSuffix = "-shot.jpg"
 
-  /// The start of the names of the photo, the crop, its original and its filter record.
-  fileprivate var captureName: String { String(shot.lastPathComponent.dropLast(Self.shotSuffix.count)) }
-}
+/// The start of the names of the photo, the crop, its original and its filter record.
+private func captureName(of shot: URL) -> String { String(shot.lastPathComponent.dropLast(shotSuffix.count)) }
 
 /// The open capture. Every accepted photo is saved before it is processed.
 @StorageActor
@@ -99,16 +108,48 @@ public final class CaptureDraft {
     self.store = store
   }
 
+  /// Saves a new photo for corner review, in place of an earlier one. `index` is the page that it retakes.
+  @discardableResult
+  public func keepForReview(photo: Data, replacing index: Int? = nil) throws -> URL {
+    try change { next in
+      let shot = try store.newShot(for: draft)
+      try store.files.writeNew(photo, to: shot)
+      next.review = DraftReview(shot: shot, replacing: index)
+      return shot
+    }
+  }
+
+  /// Removes the photo in review and leaves the accepted pages.
+  public func rejectReview() throws {
+    guard let shot = draft.review?.shot else { return }
+    do {
+      // Needs no space, so a full phone cannot bring the photo back.
+      try store.files.remove(shot)
+      draft.review = nil
+    } catch {
+      try change { $0.review = nil }
+    }
+  }
+
   /// Saves the photo and its corners. `index` replaces that page after a retake.
   @discardableResult
   public func accept(photo: URL, corners: [Point], replacing index: Int? = nil) throws -> DraftPage {
+    try change { next in
+      let page = try store.stageShot(photo, corners: corners, for: draft)
+      if let index { next.pages[index] = page } else { next.pages.append(page) }
+      if photo == draft.review?.shot { next.review = nil }
+      return page
+    }
+  }
+
+  /// Publishes the changed draft. A failure leaves the draft and its files as they were.
+  private func change<Result>(_ edit: (inout Draft) throws -> Result) throws -> Result {
     guard !draft.isFinalizing else { throw StorageError("Finish saving this draft before changing pages.") }
     do {
-      let page = try store.stageShot(photo, corners: corners, for: draft)
       var next = draft
-      if let index { next.pages[index] = page } else { next.pages.append(page) }
+      let result = try edit(&next)
       draft = try store.publish(next)
-      return page
+      return result
     } catch {
       store.prune(to: draft)
       throw error
@@ -123,6 +164,7 @@ public final class CaptureDraft {
     if !draft.isFinalizing {
       var next = draft
       next.finalizing = true
+      next.review = nil
       draft = try store.publish(next)
     }
     try files.createFolder(folder)

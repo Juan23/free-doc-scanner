@@ -102,6 +102,83 @@ struct DraftTests {
     #expect(try await texts(capture.finish()) == ["first", "retake", "last"].map { "clean1.0-crop-\($0)" })
   }
 
+  // MARK: Photo in review
+
+  @Test func theFirstPhotoInReviewSurvivesARestartAndIsNotAPage() throws {
+    try store.newDraft().keepForReview(photo: Data("photo".utf8))
+    let draft = try resume().draft
+    #expect(draft.pages.isEmpty)
+    #expect(draft.pageCount == 1)
+    #expect(draft.review.flatMap { box.text($0.shot) } == "photo")
+  }
+
+  @Test func acceptingTheRetakeInReviewReplacesItsPageOnceWithoutACopy() async throws {
+    try box.putScan("100", "p1.jpg")
+    let capture = try store.newDraft(addingTo: store.scan(id: "100"))
+    try accept("first", "last", in: capture)
+    try capture.keepForReview(photo: Data("retake".utf8), replacing: 0)
+
+    let resumed = try resume()
+    let review = try #require(resumed.draft.review)
+    #expect(review.replacing == 0)
+    #expect(resumed.draft.pageCount == 2)
+    let page = try resumed.accept(photo: review.shot, corners: corners, replacing: review.replacing)
+    #expect(page.shot == review.shot)
+    #expect(try resume().draft.review == nil)
+    #expect(box.names("capture-draft").filter { $0.hasSuffix("-shot.jpg") }.count == 2)
+    await process(resumed)
+    #expect(try await texts(resumed.finish()) == ["img-p1.jpg", "clean1.0-crop-retake", "clean1.0-crop-last"])
+  }
+
+  @Test func aRejectedPhotoDoesNotComeBack() throws {
+    let capture = try store.newDraft()
+    let shot = try capture.keepForReview(photo: Data("photo".utf8))
+    // The manifest that names the photo stays behind.
+    box.failRemove = true
+    try capture.rejectReview()
+    box.failRemove = false
+    #expect(try store.savedDraft() == nil)
+    _ = try store.newDraft()
+    #expect(box.text(shot) == nil)
+  }
+
+  @Test func aPhotoRejectedOnAFullPhoneDoesNotComeBack() throws {
+    let capture = try store.newDraft()
+    try accept("accepted", in: capture)
+    try capture.keepForReview(photo: Data("rejected".utf8))
+    box.failWriteTo = { _ in true }
+    try capture.rejectReview()
+    #expect(capture.draft.review == nil)
+    #expect(try resume().draft.review == nil)
+    box.failWriteTo = { _ in false }
+    try accept("next", in: capture)
+    #expect(try resume().draft.pages.map { box.text($0.shot) } == ["accepted", "next"])
+  }
+
+  @Test func finishSavesOnlyAcceptedPagesAndAFailedOneResumesWithoutAReview() async throws {
+    let capture = try store.newDraft()
+    try accept("accepted", in: capture)
+    try capture.keepForReview(photo: Data("not accepted".utf8))
+    await process(capture)
+    box.failMoveTo = { $0 == "p1.jpg" }
+    await #expect(throws: StorageError.self) { try await capture.finish() }
+    box.failMoveTo = { _ in false }
+    let resumed = try resume()
+    #expect(resumed.draft.review == nil)
+    #expect(try await texts(resumed.finish()) == ["clean1.0-crop-accepted"])
+  }
+
+  @Test func aPhotoInReviewStaysAfterAFailedAcceptance() throws {
+    let capture = try store.newDraft()
+    let shot = try capture.keepForReview(photo: Data("photo".utf8))
+    box.failWriteTo = { $0 == "2.part" }
+    #expect(throws: InjectedFailure.self) { try capture.accept(photo: shot, corners: corners) }
+    #expect(try resume().draft.review?.shot == shot)
+    box.failWriteTo = { _ in false }
+    try capture.accept(photo: shot, corners: corners)
+    #expect(try resume().draft.pages.map { box.text($0.shot) } == ["photo"])
+  }
+
   // MARK: Queue
 
   @Test func cropsOnePageAtATimeAndRetriesOnlyTheFailedPage() async throws {

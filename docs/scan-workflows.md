@@ -16,11 +16,13 @@ One page is cropped at a time, and the shutter waits for it. Each crop also gets
 
 The folder `capture-draft/` holds one unfinished scan:
 
-- `<name>-shot.jpg` is an accepted photo.
+- `<name>-shot.jpg` is a photo in review or an accepted photo.
 - `<name>-p1.jpg`, `<name>-o1.jpg` and `<name>-f1.json` are its crop, the crop before the filter, and its filter record.
 - `<revision>.json` holds the corners, the filter and the target scan. A new revision is published before the old one and unused files go away.
 
-An accepted photo is saved before it is cropped. Scans shows an unfinished scan with Resume and Discard. An unreadable newest record is never replaced by an older one, because the older one can lack accepted pages. It can only be discarded, or read again with Retry on the iPhone. If the target scan was deleted, only Discard remains.
+The draft keeps the photo in corner review and the position of any page it will replace. After a restart, Resume opens that photo and finds its corners again, even if you moved them before the restart. The photo becomes a page only when you accept it.
+
+An accepted photo is saved before it is cropped. Scans shows an unfinished scan with Resume and Discard. An unreadable newest record is never replaced by an older one, because the older one can lack accepted pages. It can only be discarded, or read again with Retry. If the target scan was deleted, only Discard remains.
 
 Finish crops what is left, then copies each page into the scan: first the original, then the page, then the filter record. Page numbers are fixed in the draft, so a failed save can run again. A failure names the pages. Discard keeps pages that were already added.
 
@@ -49,11 +51,14 @@ Each scan is a folder in `scans/`. Its name is the creation time in milliseconds
 | `o<n>.jpg` | The untouched page: straightened and upright, before any filter |
 | `f<n>.json` | The last filter of the page |
 | `name.json` | The name. Without it, the scan shows its date and time |
+| `name.previous.json` | The name before, which the iPhone app keeps. Both apps read it when `name.json` is missing |
 | `pages-<revision>.json` | The page order and the removed page numbers. Without it, the numbers give the order |
 
 The app's files folder (Documents on the iPhone) also holds `filter`, the filter for new scans. An old `clean-up-off` file means Original when there is no valid `filter`.
 
-Every write goes to a staged file in the same folder and is then renamed:
+A write goes to a staged file in the same folder and is then renamed. Only the iPhone app writes `f<n>.json` and `filter` directly, and an incomplete one counts as missing.
+
+The staged files are:
 
 - `.part` is a first copy, which can be incomplete. Reading the folder deletes it.
 - `.tmp` is a complete replacement. Reading the folder publishes it when the old file is gone, and deletes it otherwise.
