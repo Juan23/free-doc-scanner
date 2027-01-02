@@ -1,5 +1,7 @@
 package com.juan23.freedocscanner.library
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,7 +51,7 @@ fun LibraryProblemDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = { Text(problemTitle(problem)) },
-        text = if (detail.isEmpty()) null else ({ Text(detail) }),
+        text = if (detail.isEmpty()) null else ({ Text(detail, Modifier.verticalScroll(rememberScrollState())) }),
         confirmButton = {
             when {
                 blocking is UnfinishedScan.Ready ->
