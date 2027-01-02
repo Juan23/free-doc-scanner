@@ -83,6 +83,7 @@ class AppModel(
 
     fun savedScanShown() {
         mutableSaved.value = null
+        mutableCapture.value = null
     }
 
     private suspend fun capture(draft: Draft) {
@@ -95,9 +96,14 @@ class AppModel(
         } finally {
             flow.close()
         }
-        mutableCapture.value = null
-        if (end is CaptureEnd.Saved) mutableSaved.value = end else setSound(false)
         library.captureEnded(end)
+        if (end is CaptureEnd.Saved) {
+            // The camera covers the other screens until the saved scan is open behind it.
+            mutableSaved.value = end
+        } else {
+            mutableCapture.value = null
+            setSound(false)
+        }
     }
 }
 

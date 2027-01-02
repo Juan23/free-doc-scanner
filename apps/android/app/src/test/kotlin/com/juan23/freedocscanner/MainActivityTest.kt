@@ -122,7 +122,34 @@ class MainActivityTest {
         }
     }
 
-    private fun waitFor(condition: () -> Boolean) = rule.waitUntil(5_000) {
+    @Test
+    fun `Scans never shows between the camera and the saved scan`() {
+        val photo = textPage().saveTo(File(files, "photo.jpg"))
+        // Robolectric's decoder fails when its first use is on a background thread.
+        assertColour(PAPER, read(photo).getPixel(PAGE_WIDTH / 2, 110))
+        ActivityScenario.launch(MainActivity::class.java).use { app ->
+            lateinit var model: AppModel
+            app.onActivity { model = ViewModelProvider(it)[AppModel::class.java] }
+            waitFor { !model.library.state.value.isLoading }
+            app.onActivity { model.library.startCapture() }
+            waitFor { model.capture.value?.state?.value?.canTakePhoto == true }
+            val flow = checkNotNull(model.capture.value)
+            app.onActivity { flow.takePhoto { photo } }
+            waitFor(20_000) { flow.state.value.review != null }
+
+            rule.mainClock.autoAdvance = false
+            app.onActivity { flow.finish() }
+            waitFor(20_000) {
+                rule.mainClock.advanceTimeByFrame()
+                assertEquals(0, rule.onAllNodesWithText("Scans").fetchSemanticsNodes().size)
+                model.capture.value == null
+            }
+            rule.mainClock.advanceTimeByFrame()
+            assertEquals(0, rule.onAllNodesWithText("Scans").fetchSemanticsNodes().size)
+        }
+    }
+
+    private fun waitFor(timeoutMillis: Long = 5_000, condition: () -> Boolean) = rule.waitUntil(timeoutMillis) {
         // Runs the main thread's work, which a condition without a look at the screen does not.
         rule.waitForIdle()
         condition()

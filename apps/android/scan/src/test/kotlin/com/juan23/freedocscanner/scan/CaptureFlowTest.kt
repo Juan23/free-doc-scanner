@@ -331,6 +331,30 @@ class CaptureFlowTest {
     }
 
     @Test
+    fun `the camera stays closed from Finish to the saved scan, and opens again after a problem`() = runTest {
+        val flow = flow()
+        flow.takePhoto(camera("page"))
+        advanceUntilIdle()
+        val whileCropping = mutableListOf<Boolean>()
+        engine.beforeStep = { step ->
+            if (step == "crop page") {
+                whileCropping += flow.state.value.isCameraClosed
+                if (whileCropping.size == 1) throw IOException("first try")
+            }
+        }
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(CaptureProblem.PagesNotPrepared(listOf(1)), flow.state.value.problem)
+        assertFalse(flow.state.value.isCameraClosed)
+
+        flow.finish()
+        advanceUntilIdle()
+        assertEquals(listOf(true, true), whileCropping)
+        assertIs<CaptureEnd.Saved>(flow.state.value.end)
+        assertTrue(flow.state.value.isCameraClosed)
+    }
+
+    @Test
     fun `a page whose crop fails is named, and Finish tries only that page again`() = runTest {
         val flow = flow()
         shoot(flow, "good")
