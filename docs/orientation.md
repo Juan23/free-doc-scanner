@@ -1,10 +1,14 @@
-# Automatic page rotation evaluation (#188)
+# Automatic page rotation
+
+## Evaluation result (#188)
+
+History: this trial ran on the Expo app, which is no longer in the repository. The C++ engine holds the reader that was kept.
 
 **Keep the current reader.** The prototype recovered one more flatbed scan and no additional phone photos. Both readers made zero wrong turns under the existing benchmark labels and kept every additional upright control. That gain is too narrow to justify relaxing a script safeguard in the app.
 
 ## Reader
 
-`cropPage` calls `readUpright` before trimming or JPEG encoding, regardless of the filter. The reader leaves the page as supplied when unsure. Manual Rotate uses `rotatePage` to turn both the stored page and its original by quarter turns.
+The reader is in `engine/src/upright.cpp`. `fds_crop_page` runs it before trimming, regardless of the filter. The reader leaves the page as supplied when unsure. Manual Rotate turns both the stored page and its original by quarter turns.
 
 The reader checks whether stroke shape and baseline punctuation agree about the top of the text. Strong baseline stops can also settle the direction when stroke shape is inconclusive, as on some Chinese, Cyrillic and capital-letter pages. That path requires at least three standard deviations, at most half as much evidence the other way, and passes the stroke lean, bottom weight and script mark checks.
 
@@ -16,7 +20,7 @@ The [acceptance gates](../AGENTS.md#test-photos-and-acceptance-gates) give the f
 
 ## Method
 
-The checkout was `120f237` (Expo SDK 58). Jest and CanvasKit ran on an arm64 Mac. Each real photograph went through the app's page finder and crop. The orientation reader saw the straightened pixels before JPEG encoding. DocUNet flatbed scans went directly to the same reader. Each page was read as supplied and after one, two and three clockwise quarter turns.
+This section and the results below are history. The checkout was `120f237` (Expo SDK 58). Jest and CanvasKit ran on an arm64 Mac. Each real photograph went through the app's page finder and crop. The orientation reader saw the straightened pixels before JPEG encoding. DocUNet flatbed scans went directly to the same reader. Each page was read as supplied and after one, two and three clockwise quarter turns.
 
 A **recovery** put a turned page upright. A **miss** left a turned page as supplied. A **wrong turn** changed an upright page or sent a turned page in the wrong direction. **Upright kept** counts only the controls at their supplied upright orientation. The four readings of a page share the same source image.
 
@@ -39,7 +43,7 @@ For the reported page 64 label concern, a comparison against the paired flat sca
 
 **Local OCR.** The installed Apple SDK exposes `VNRecognizeTextRequest`. On the Mac, the request yielded no observations from either encoded image data or a prebuilt BGRA buffer, including a CPU-only attempt. Vision's text-rectangle request reported failure to create a pixel buffer. The installed Android dependencies had Vision support libraries but no text-recognition model, and the host had no Tesseract executable or model. There is no OCR accuracy or cost result from this run.
 
-**Agreement between the whole page and its centre.** This prototype worked from the reader's existing measurements. It considered a turn only on the undecided path when no quadrant settled or vetoed the turn. The whole-page reading had to fail only the maximum stroke lean gate. The centre had to meet `hasStrokeHint` and fail only the stronger stroke deviation or punctuation gates. Each scale had to give one direction, and both had to give the same nonzero turn. The focused `readUpright` test used the 180° copy of DocUNet flat scan 7. It returned zero quarter turns before the change and the expected two after it. The prototype and test ran in memory. The prototype also passed the existing targeted Cyrillic, Hebrew and quadrant-veto checks.
+**Agreement between the whole page and its centre.** This prototype worked from the reader's existing measurements in the Expo app. It considered a turn only on the undecided path when no quadrant settled or vetoed the turn. The whole-page reading had to fail only the maximum stroke lean gate. The centre had to meet `hasStrokeHint` and fail only the stronger stroke deviation or punctuation gates. Each scale had to give one direction, and both had to give the same nonzero turn. The focused `readUpright` test used the 180° copy of DocUNet flat scan 7. It returned zero quarter turns before the change and the expected two after it. The prototype and test ran in memory. The prototype also passed the existing targeted Cyrillic, Hebrew and quadrant-veto checks.
 
 ## Additional real photographs
 

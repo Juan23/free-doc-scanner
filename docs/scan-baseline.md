@@ -1,6 +1,6 @@
 # Physical phone scan baseline (#183)
 
-This procedure measures normal one-, five- and ten-page scans before tuning. Physical-phone results are pending. The goals below are provisional.
+This procedure measures normal one-, five- and ten-page scans of the native apps before tuning. Physical-phone results are pending. The goals below are provisional.
 
 ## Set up
 
@@ -11,24 +11,24 @@ This procedure measures normal one-, five- and ten-page scans before tuning. Phy
 
 ## Time the scan and edit
 
-Film the finger and screen together with a fixed external camera, preferably at 240 fps. Use the source capture timebase and frame-step the original footage. Use touch-up as the tap marker for press actions and first movement for a drag. Take the first frame that shows each milestone. Record the frame interval and mark overlapping uncertainty at a goal as inconclusive. Keep one timing row per event, with the attempt and page number. Record every shutter and every Next page. Use Finish scan on the last page's corners screen, with the same route on both phones.
+Film the finger and screen together with a fixed external camera, preferably at 240 fps. Use the source capture timebase and frame-step the original footage. Use touch-up as the tap marker for press actions and first movement for a drag. Take the first frame that shows each milestone. Record the frame interval and mark overlapping uncertainty at a goal as inconclusive. Keep one timing row per event, with the attempt and page number. Record every shutter and every Next page. Use Finish on the last page's corners screen, with the same route on both phones.
 
 | Metric | Start → end | Initial goal |
 | --- | --- | --- |
-| `button_feedback` | Tap → first visible acknowledgement, such as the shutter spinner, a dimmed control or a screen transition. Label the button and capture this for Scan, shutter, Next page, Finish scan and both save buttons. | <50 ms |
+| `button_feedback` | Tap → first visible acknowledgement, such as the shutter spinner, a dimmed control or a screen transition. Label the button and capture this for Scan, shutter, Next page, Finish and both save buttons. | <50 ms |
 | `cold_camera` | Scan tap → live image with enabled shutter. | |
 | `corners` | Shutter tap → photo and corner handles visible with review controls enabled. | <500 ms |
-| `next_ready` | Next page tap → live image with shutter ready. Wait until the busy indicator and Preparing pages message clear. The live image can appear earlier. | <1 s |
-| `finish_review` | Final Finish scan tap → populated review with usable controls. Use the auto-opened page editor for one page and the scan detail for five or ten. | |
+| `next_ready` | Next page tap → live image with shutter ready. The live image can appear before the shutter is ready. | <1 s |
+| `finish_review` | Final Finish tap → populated review with usable controls. Use the auto-opened page editor for one page and the scan detail for five or ten. | |
 | `filter_thumbnails` | Open page 1 in the editor → all three thumbnail images visible. For the one-page auto-open, use the first editor frame as the start and label the entry as automatic. Time the first opening and one reopen as separate groups. | |
 | `filter_tap` | Tap Grayscale from Clean → first visible change to the main page image. | <100 ms |
 | `filter_drag` | First clear slider movement toward Strong → first visible change to the main page image. | <100 ms |
-| `pdf_open` | Save PDF tap → folder picker ready for input. Use the detail bar for a consistent path across sizes. | |
-| `pdf_picker` | Picker ready → release on the folder confirmation button. | |
-| `pdf_after_confirm` | Folder confirmation → **PDF saved** toast. This includes picker dismissal and the write. | |
-| `jpeg_save` | Save JPEG tap → **Saved 1 JPEG to Photos** on iOS or **Saved 1 JPEG to Gallery** on Android. For multiple pages, use the matching plural toast. Grant permission before timing. | |
+| `pdf_open` | Save PDF tap → system save screen ready for input. On the iPhone this includes making the PDF. Use the detail bar for a consistent path across sizes. | |
+| `pdf_picker` | Save screen ready → release on its save button. | |
+| `pdf_after_confirm` | Save button → **PDF saved**. On Android this includes making the PDF. | |
+| `jpeg_save` | Save JPEG tap → **Saved to Photos** on the iPhone or **1 JPEG saved to the gallery** on Android. For multiple pages, Android shows the count. Grant permission before timing. | |
 
-Keep each timed scan at Clean/Normal before capture and for both exports. Export from the detail bar before the filter tests. On one page, use the editor's Pages control to reach detail. The auto-opened editor's first thumbnail fill still belongs to the first review. In the filter test, select Grayscale, tap Strength, begin the drag one second after the slider appears, and move from Normal toward Strong over about one second. Use a page with visible pale print and shading so a change is easy to see. Restore the page to Clean/Normal after the edit. Use for new scans changes the default explicitly. Record any unexpected permission dialog, cancellation or save failure. Time an unexpected system prompt separately from prompt-ready to confirmation and label the affected sample. Check the expected page count and order in each export outside the timing interval.
+Keep each timed scan at Clean/Normal before capture and for both exports. Export from the detail bar before the filter tests. On one page, close the editor to reach detail. The auto-opened editor's first thumbnail fill still belongs to the first review. In the filter test, select Grayscale, tap Strength, begin the drag one second after the slider appears, and move from Normal toward Strong over about one second. Use a page with visible pale print and shading so a change is easy to see. Restore the page to Clean/Normal after the edit. Use for new scans changes the default explicitly. Record any unexpected permission dialog, cancellation or save failure. Time an unexpected system prompt separately from prompt-ready to confirmation and label the affected sample. Check the expected page count and order in each export outside the timing interval.
 
 ## Measure frames and memory
 
@@ -43,14 +43,14 @@ Use a separate pass on each phone with the same fixed stack. Before capture, mar
 
 - **Crop.** In the quality pass, take a local screenshot of the corners screen before any hand adjustment. Mark the centres of the proposed handles and the reference page corners on that screenshot. Divide the largest of the four corresponding-corner distances by the diagonal of the displayed photo, in percent. Report how many are within 2%. Also record whether any page content was clipped, desk remains or a hand correction was required. Keep visual-only reviews identifiable when a numeric error cannot be measured.
 - **Turn.** Inspect the saved page before Rotate. Report correct turns, no turn when needed, and wrong turns on the turned inputs. Report false turns separately on the upright controls. Use the intended page top as truth and count pages in each input group.
-- **Filters and exports.** Review Clean and Grayscale at Normal. Compare with Original and the paper reference at fixed zoom and lighting. Inspect the thumbnail at its displayed size (only score visible features), the large editor preview, and the saved PDF and JPEG for each filter. Use **Apply to all N** for each multi-page filter pass, then make fresh exports and verify the page count and order. Score whether faint text is still readable, preselected picture detail remains distinct, and reference colours remain recognisable in Clean. In Grayscale, check that adjoining colours that conveyed information still have distinguishable tones. Record the affected region and symptom by private page ID. Record unscorable features separately and report failures over the number actually scored.
-- **Real-photo pipeline evidence.** Attach the separate local evaluation for the same revision. Use the [local test photos](datasets.md#local-test-photos). Keep its denominators and reference criteria with the results. The existing entry points are `uprightphotos.test.ts` for turns, the `normal pages` case in `cropcore.test.ts` for corner error, and `colourphotos.test.ts` for filter outputs. Use desktop results alongside the phone checks. Desktop outputs do not measure phone latency, editor rendering or export quality.
+- **Filters and exports.** Review Clean and Grayscale at Normal. Compare with Original and the paper reference at fixed zoom and lighting. Inspect the thumbnail at its displayed size (only score visible features), the large editor preview, and the saved PDF and JPEG for each filter. Use Apply to all for each multi-page filter pass, then make fresh exports and verify the page count and order. Score whether faint text is still readable, preselected picture detail remains distinct, and reference colours remain recognisable in Clean. In Grayscale, check that adjoining colours that conveyed information still have distinguishable tones. Record the affected region and symptom by private page ID. Record unscorable features separately and report failures over the number actually scored.
+- **Real-photo pipeline evidence.** Attach the separate local evaluation for the same revision. Use the [local test photos](datasets.md#local-test-photos). Keep its denominators and reference criteria with the results. `engine/check.sh photos <datasets folder>` scores turns, corner errors and filter backgrounds. Use desktop results alongside the phone checks. Desktop outputs do not measure phone latency, editor rendering or export quality.
 
 ## Page detection reference
 
 See [page detection and perspective](crop.md#find-the-corners) for the finder and [the Drive test set](datasets.md#drive-test-set) for the two receipt checks.
 
-The earlier colour contrast change was measured separately. On SmartDoc framed, 89 of 95 photos met the 2% limit, up from 88. The pale letter retained its footer and margins. Its maximum corner error dropped from 4.09% to 0.78%. The remaining misses included five crops with extra desk and one full frame. The desktop median finder time held at 8 ms. On the 18-photo DocUNet and receipt set, no corner moved by more than 0.12 pixels. Two archived Android camera inputs returned the same corners as before.
+The earlier colour contrast change was measured separately in the Expo app. On SmartDoc framed, 89 of 95 photos met the 2% limit, up from 88. The pale letter retained its footer and margins. Its maximum corner error dropped from 4.09% to 0.78%. The remaining misses included five crops with extra desk and one full frame. The desktop median finder time held at 8 ms. On the 18-photo DocUNet and receipt set, no corner moved by more than 0.12 pixels. Two archived Android camera inputs returned the same corners as before. The SmartDoc framed and DocUNet sets are lost.
 
 ## Record and report locally
 
