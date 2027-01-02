@@ -77,6 +77,8 @@ internal class DocumentProvider : ContentProvider() {
     var isReadable = true
     var isWritable = true
 
+    var beforeWrite = {}
+
     /** How many deletions find that the files app has just stopped. */
     var deadDeletions = 0
 
@@ -108,6 +110,7 @@ internal class DocumentProvider : ContentProvider() {
             return reader
         }
         if (mode != "r" && !isWritable) throw FileNotFoundException("Read only")
+        if (mode != "r") beforeWrite()
         if (mode != "r" && hidesAfterWrite) isReadable = false
         if (mode != "r" && cutsWithoutOpening > 0) {
             cutsWithoutOpening--

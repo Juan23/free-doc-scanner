@@ -145,6 +145,27 @@ class ChosenPdfTest {
     }
 
     @Test
+    fun `a document is not emptied when the copy of the old one is gone`() {
+        provider.beforeWrite = { workFolder.listFiles().orEmpty().forEach { it.delete() } }
+        UnsyncedDisk.errors += OsConstants.ENOSPC
+
+        assertEquals(OldPdf.UNCERTAIN, assertFailsWith<OldPdfNotKept> { pdf.replaceWith(newPdf) }.oldPdf)
+
+        assertEquals("new", document.readText())
+    }
+
+    @Test
+    fun `a document is not emptied when the new PDF is gone`() {
+        var writes = 0
+        provider.beforeWrite = { writes++ }
+        newPdf.delete()
+
+        assertFailsWith<FileNotFoundException> { pdf.replaceWith(newPdf) }
+
+        assertEquals(0, writes)
+    }
+
+    @Test
     fun `a files app that cuts the document and does not open it gets the old one back`() {
         provider.cutsWithoutOpening = 1
 

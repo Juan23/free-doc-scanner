@@ -25,9 +25,11 @@ class ChosenPdf(
             val isNew = isOldKnown && old.length() == 0L
             var isOpened = false
             try {
-                openToReplace().use { document ->
-                    isOpened = true
-                    pdf.copyToShared(document.file, isEmptiedOnFailure = isNew)
+                pdf.inputStream().use { bytes ->
+                    openToReplace().use { document ->
+                        isOpened = true
+                        bytes.copyToShared(document.file, isEmptiedOnFailure = isNew)
+                    }
                 }
             } catch (error: Exception) {
                 // An app that stops while it opens the document can already have cut it.
@@ -60,7 +62,8 @@ class ChosenPdf(
         for (wait in WAITS_FOR_SPACE_MS) {
             SystemClock.sleep(wait)
             try {
-                openToReplace().use { old.copyToShared(it.file) }
+                // Opening the document empties it, so the copy must be there first.
+                old.inputStream().use { bytes -> openToReplace().use { bytes.copyToShared(it.file) } }
                 return
             } catch (notBack: Exception) {
                 error.addSuppressed(notBack)

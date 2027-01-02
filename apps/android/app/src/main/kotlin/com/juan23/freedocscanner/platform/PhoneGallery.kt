@@ -32,8 +32,10 @@ class PhoneGallery(private val context: Context) : Gallery {
         val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val picture = resolver.insert(images, hidden) ?: throw IOException("The gallery refused $fileName")
         try {
-            val file = resolver.openFileDescriptor(picture, "w") ?: throw IOException("The gallery did not open $fileName")
-            jpeg.copyToShared(file)
+            jpeg.inputStream().use { bytes ->
+                val file = resolver.openFileDescriptor(picture, "w") ?: throw IOException("The gallery did not open $fileName")
+                bytes.copyToShared(file)
+            }
             if (resolver.update(picture, finished, null, null) == 0) throw IOException("The gallery lost $fileName")
         } catch (error: Exception) {
             try {
@@ -54,7 +56,7 @@ class PhoneGallery(private val context: Context) : Gallery {
         val part = File(album, ".$fileName.part")
         val picture = unusedName(album, fileName)
         try {
-            jpeg.copyToShared(ParcelFileDescriptor.open(part, ParcelFileDescriptor.parseMode("wt")))
+            jpeg.inputStream().use { it.copyToShared(ParcelFileDescriptor.open(part, ParcelFileDescriptor.parseMode("wt"))) }
             if (!part.renameTo(picture)) throw IOException("Could not publish $fileName")
         } catch (error: Exception) {
             part.delete()
