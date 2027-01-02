@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -151,7 +152,7 @@ fun ManagePagesScreen(
                                 lastIndex = scan.pages.lastIndex,
                                 rowHeight = row.size.toFloat(),
                                 startTop = row.offset.toFloat(),
-                                window = listState.openWindow(),
+                                window = listState.windowFor(row),
                             )
                             ViewCompat.performHapticFeedback(view, HapticFeedbackConstantsCompat.DRAG_START)
                         }
@@ -193,7 +194,7 @@ private data class PageDrag(
     val rowHeight: Float,
     /** Where the row was in the list's window when the finger took it. */
     val startTop: Float,
-    /** The part of the list that no bar covers. */
+    /** The part of the list that no bar covers, and the row's first place. */
     val window: ClosedFloatingPointRange<Float>,
     /** How far the finger moved. */
     val carried: Float = 0f,
@@ -220,10 +221,11 @@ private data class PageDrag(
         (pages - page).toMutableList().apply { add(target.coerceIn(0, size), page) }
 }
 
-private fun LazyListState.openWindow(): ClosedFloatingPointRange<Float> {
+/** A row that a bar covers in part may stay there. Otherwise it would change its place before the finger moves. */
+private fun LazyListState.windowFor(row: LazyListItemInfo): ClosedFloatingPointRange<Float> {
     val start = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
     val end = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
-    return start.toFloat()..end.toFloat()
+    return minOf(start, row.offset).toFloat()..maxOf(end, row.offset + row.size).toFloat()
 }
 
 /** How far the carried row is from the place that the list gives it now, which can be a frame behind the finger. */

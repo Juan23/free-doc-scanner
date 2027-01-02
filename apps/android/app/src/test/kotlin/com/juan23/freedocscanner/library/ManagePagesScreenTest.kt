@@ -8,8 +8,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.juan23.freedocscanner.RecordedHaptics
@@ -115,6 +118,23 @@ class ManagePagesScreenTest {
             val tops = handles().map { it.boundsInRoot.top }
             assertTrue(tops.any { abs(it - firstRow) < 2 }, "No row at $firstRow in $tops")
         }
+    }
+
+    @Test fun `a page that is half under the title bar stays in its place after a small move`() {
+        show(Scan("1604432520000", "Taxes", List(40) { missingPage("p$it.jpg") }))
+        val rowHeight = top("Move page 2") - top("Move page 1")
+        rule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { scrollBy -> check(scrollBy(0f, rowHeight * 5.65f)) }
+        rule.waitForIdle()
+        val handle = rule.onNodeWithContentDescription("Move page 6").fetchSemanticsNode().boundsInRoot
+
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput {
+            down(handle.bottomCenter - Offset(0f, 12f))
+            repeat(3) { moveBy(Offset(0f, 20f)) }
+            up()
+        }
+
+        assertEquals(emptyList(), events)
     }
 
     @Test fun `the first page stays under the finger that carries it down`() {
