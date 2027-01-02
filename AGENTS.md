@@ -76,6 +76,8 @@ swift test --package-path Storage
 
 **Known limit:** the iPhone camera has never run on a real iPhone, because there is none. Focus, torch, full-size photos and their rotation are not tested. Write "Not tested on a real iPhone" in the release notes until a real iPhone has passed the [phone baseline](docs/scan-baseline.md).
 
+**Known limit:** the iPhone app installs on iOS 17 or later, but it has run only on iOS 27.3. Xcode 27.3 does not offer an iOS 17 simulator. Write "Not tested on iOS 17" in the release notes until it has run there.
+
 ## Screen map
 
 `App.tsx` switches screens with state. There is no router. Scans stays mounted, and the other screens slide or fade over it (`scannerMotion.tsx`). Shared colours, corner sizes and button styles are in `scannerUi.ts`.

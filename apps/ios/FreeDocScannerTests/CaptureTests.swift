@@ -109,6 +109,26 @@ final class CaptureTests {
     #expect(capture.pageNumber == 1)
   }
 
+  @Test func thePageInReviewCanBeKeptAfterAWriteError() async throws {
+    try savePhotos(300, 310)
+    let capture = try await openCamera()
+    try await takeAndAccept(capture)
+    try await waitUntil { capture.canTakePhoto }
+    await capture.takePhoto()
+
+    let draftFolder = documents.appending(path: "capture-draft")
+    try setPermissions(0o500, of: draftFolder)
+    await capture.acceptPage()
+    #expect(capture.failure?.title == "Could not keep page")
+    await app.finishCapture()
+    #expect(app.capture != nil)
+    try setPermissions(0o700, of: draftFolder)
+
+    await capture.acceptPage()
+    await app.finishCapture()
+    #expect(app.scans.map(\.pages.count) == [2])
+  }
+
   @Test func aPhotoThatAStoppedAppLeftIsRemovedAndNothingElse() throws {
     let other = folder.appending(path: "other.jpg")
     for file in [Capture.newPhotoFile(in: folder), other] { try Data("x".utf8).write(to: file) }
@@ -244,6 +264,10 @@ final class CaptureTests {
          "pages":[{"shot":"file:///1-1-shot.jpg","output":"file:///1-1-p1.jpg",
                    "corners":[{"x":40,"y":50},{"x":240,"y":50},{"x":240,"y":340},{"x":40,"y":340}]}]}
         """.utf8))
+  }
+
+  private func setPermissions(_ permissions: Int, of folder: URL) throws {
+    try FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: folder.path)
   }
 
   private func put(_ path: String, _ data: Data) throws {
