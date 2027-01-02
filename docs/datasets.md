@@ -9,7 +9,7 @@ The photos come from two sets. Both are CC BY 4.0, so credit the authors:
 - [SmartDoc 2015 Challenge 1](https://github.com/jchazalon/smartdoc15-ch1-dataset), J.-C. Burie et al., ICDAR 2015.
 - [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2), by the [CORD](https://github.com/clovaai/cord) authors.
 
-This command checks the engine on all of these folders. It prints the score and the limit of each check, and names each photo that missed. It fails on a missed limit, a missing folder or a wrong number of photos.
+This command checks the engine on all of these folders except `smartdoc-frames/`. It prints the score and the limit of each check, and names each photo that missed. It fails on a missed limit, a missing folder or a wrong number of photos.
 
 ```sh
 engine/check.sh photos "$HOME/.local/share/private-data/Datasets/free-doc-scanner"
