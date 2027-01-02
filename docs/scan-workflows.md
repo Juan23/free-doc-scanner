@@ -16,9 +16,11 @@ One page is cropped at a time, and the shutter waits for it. Each crop also gets
 
 The folder `capture-draft/` holds one unfinished scan:
 
-- `<name>-shot.jpg` is an accepted photo.
+- `<name>-shot.jpg` is a photo in review or an accepted photo.
 - `<name>-p1.jpg`, `<name>-o1.jpg` and `<name>-f1.json` are its crop, the crop before the filter, and its filter record.
 - `<revision>.json` holds the corners, the filter and the target scan. A new revision is published before the old one and unused files go away.
+
+The draft keeps the photo in corner review and the position of any page it will replace. After a restart, Resume opens that photo and finds its corners again, even if you moved them before the restart. The photo becomes a page only when you accept it.
 
 An accepted photo is saved before it is cropped. Scans shows an unfinished scan with Resume and Discard. An unreadable newest record is never replaced by an older one, because the older one can lack accepted pages. It can only be discarded, or read again with Retry on the iPhone. If the target scan was deleted, only Discard remains.
 
