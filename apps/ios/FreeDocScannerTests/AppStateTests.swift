@@ -75,6 +75,27 @@ final class AppStateTests {
     #expect(app.scans[0].pages.map(\.lastPathComponent) == ["p2.jpg"])
   }
 
+  @Test func deletingTheLastPageInViewKeepsAPageWhoseRotationDidNotFinish() async throws {
+    for file in ["p1.jpg", "p2.jpg.rotate", "o2.jpg"] { try put("scans/1000/\(file)") }
+    await app.load()
+    let page = app.scans[0].pages[0]
+    #expect(app.scans[0].pages.count == 1)
+
+    await app.delete(page, in: app.scans[0])
+    #expect(app.failure != nil)
+    #expect(app.scans.first?.pages == [page])
+    #expect(try files(in: "scans/1000") == ["o2.jpg", "p1.jpg", "p2.jpg.rotate"])
+
+    // Now the rotation can finish, so the page comes back into view during the delete.
+    try put("scans/1000/p2.jpg.tmp")
+    await app.delete(page, in: app.scans[0])
+    #expect(app.scans.first?.pages.map(\.lastPathComponent) == ["p2.jpg"])
+
+    await app.delete(app.scans[0].pages[0], in: app.scans[0])
+    #expect(app.scans.isEmpty)
+    #expect(try files(in: "scans") == [])
+  }
+
   @Test func pickedPagesKeepThePageOrder() {
     let pages = [3, 1, 4, 2, 5].map { URL(filePath: "/scans/1000/p\($0).jpg") }
     let scan = Scan(id: "1000", name: "", pages: pages)
@@ -86,6 +107,10 @@ final class AppStateTests {
     let url = documents.appending(path: path)
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try Data(text.utf8).write(to: url)
+  }
+
+  private func files(in folder: String) throws -> [String] {
+    try FileManager.default.contentsOfDirectory(atPath: documents.appending(path: folder).path).sorted()
   }
 
   private func setPermissions(_ permissions: Int, of path: String) throws {

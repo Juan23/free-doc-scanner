@@ -28,10 +28,17 @@ final class AppState {
   enum Notice { case pdfSaved, jpegsSaved, photosDenied }
 
   var path: [Route] = [] {
-    didSet { if path.isEmpty { hasSavedSound = false } }
+    didSet {
+      if path.isEmpty { hasSavedSound = false }
+      if path.first != oldValue.first { picked = nil }
+    }
   }
   /// The open scan comes from a capture with Sound on.
   var hasSavedSound = false
+  /// The picked pages of the open scan. Nil outside Select mode.
+  var picked: Set<URL>? {
+    didSet { if picked != oldValue { notice = nil } }
+  }
   var failure: Failure?
   var notice: Notice?
   /// The system file exporter is open while this is set.
@@ -113,9 +120,9 @@ final class AppState {
   /// The last page takes its scan with it.
   func delete(_ page: URL, in scan: Scan) async {
     await perform("Could not delete page") {
-      guard scan.pages.count == 1 else { return update(scan.id, to: try await edit(page, in: scan, .delete)) }
-      try await checkNoCaptureAdds(to: scan)
-      try await remove(scan)
+      // The store also knows the hidden pages, which must not go with the last page in view.
+      let left = try await edit(page, in: scan, .delete)
+      if left.pages.isEmpty { try await remove(scan) } else { update(scan.id, to: left) }
     }
   }
 

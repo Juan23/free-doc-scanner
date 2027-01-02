@@ -1,4 +1,5 @@
 #if !targetEnvironment(simulator)
+  import AudioToolbox
   import AVFoundation
   import Combine
   import UIKit
@@ -23,7 +24,15 @@
     private nonisolated static func backCamera() -> AVCaptureDevice? {
       // An iPhone app can also run on a Mac, whose camera must stay off.
       if ProcessInfo.processInfo.isiOSAppOnMac { return nil }
-      return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+      let closeUpCamera = [.builtInTripleCamera, .builtInDualWideCamera].lazy
+        .compactMap { AVCaptureDevice.default($0, for: .video, position: .back) }
+        .first { camera in
+          guard let ultraWide = camera.constituentDevices.first(where: { $0.deviceType == .builtInUltraWideCamera }),
+            let wide = camera.constituentDevices.first(where: { $0.deviceType == .builtInWideAngleCamera })
+          else { return false }
+          return focusesCloser(ultraWide: ultraWide.minimumFocusDistance, wide: wide.minimumFocusDistance)
+        }
+      return closeUpCamera ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
     }
 
     init() {
@@ -95,7 +104,7 @@
           if #available(iOS 18, *), self.output.isShutterSoundSuppressionSupported {
             settings.isShutterSoundSuppressionEnabled = !shutterSound
           }
-          self.output.capturePhoto(with: settings, delegate: PhotoReceiver(photo))
+          self.output.capturePhoto(with: settings, delegate: PhotoReceiver(photo, shutterSound: shutterSound))
         }
       }
     }
@@ -103,6 +112,7 @@
     private nonisolated func run() throws {
       guard let device else { throw CameraError.noCamera }
       if session.inputs.isEmpty { try configure(device) }
+      zoomToWideLens(device)
       session.startRunning()
       guard session.isRunning else { throw session.isInterrupted ? CameraError.interrupted : .failed }
     }
@@ -121,6 +131,16 @@
         device.focusMode = .continuousAutoFocus
         device.unlockForConfiguration()
       }
+    }
+
+    /// Zoom factor 1 of a camera with an ultra-wide lens shows the picture of that lens.
+    private nonisolated func zoomToWideLens(_ device: AVCaptureDevice) {
+      // After the commit, because that applies the preset's format, and a new format resets the zoom.
+      guard let wideLens = device.virtualDeviceSwitchOverVideoZoomFactors.first,
+        (try? device.lockForConfiguration()) != nil
+      else { return }
+      device.videoZoomFactor = CGFloat(truncating: wideLens)
+      device.unlockForConfiguration()
     }
 
     private func observe() {
@@ -162,14 +182,21 @@
 
   private final class PhotoReceiver: NSObject, AVCapturePhotoCaptureDelegate {
     private let photo: CheckedContinuation<Data, any Error>
+    private let shutterSound: Bool
     private var jpeg: Data?
     // The output does not keep its delegate alive.
     private var untilFinished: PhotoReceiver?
 
-    init(_ photo: CheckedContinuation<Data, any Error>) {
+    init(_ photo: CheckedContinuation<Data, any Error>, shutterSound: Bool) {
       self.photo = photo
+      self.shutterSound = shutterSound
       super.init()
       untilFinished = self
+    }
+
+    func photoOutput(_: AVCapturePhotoOutput, willCapturePhotoFor _: AVCaptureResolvedPhotoSettings) {
+      // Sound 1108 is the system's shutter, and iOS 17 has no switch for it.
+      if #unavailable(iOS 18), !shutterSound { AudioServicesDisposeSystemSoundID(1108) }
     }
 
     func photoOutput(_: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: (any Error)?) {

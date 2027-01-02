@@ -40,7 +40,8 @@ final class Capture: Identifiable {
 
   private let capture: CaptureDraft
   private let queue: DraftQueue
-  private let newPhoto = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
+  private static let newPhotoPrefix = "new-photo-"
+  private let newPhoto = newPhotoFile()
   private var reviewedFile: URL?
 
   init(_ capture: CaptureDraft, camera: any Camera) async {
@@ -50,6 +51,16 @@ final class Capture: Identifiable {
     queue = await DraftQueue(capture)
     queueStatus = await queue.status
     camera.onProblem = { [weak self] in self?.cameraChanged($0) }
+  }
+
+  static func newPhotoFile(in folder: URL = .temporaryDirectory) -> URL {
+    folder.appending(path: "\(newPhotoPrefix)\(UUID().uuidString).jpg")
+  }
+
+  /// A photo stays when the app stops during corner review. Call this when the app starts, never during a capture.
+  static func removeLeftPhotos(in folder: URL = .temporaryDirectory) {
+    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+    for file in files where file.lastPathComponent.hasPrefix(newPhotoPrefix) { try? FileManager.default.removeItem(at: file) }
   }
 
   /// Once saving has started, the pages cannot change.

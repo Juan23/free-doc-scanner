@@ -67,12 +67,16 @@ Native apps replace the Expo app. Until both are in the stores, the Expo app sta
 engine/check.sh test && ENGINE=$PWD/engine/build/release/fds_cli npx jest engine/parity
 ```
 
-- Test the iPhone app from `apps/ios`. For camera photos in the simulator, set `SIMCTL_CHILD_CAMERA_PHOTOS=<folder>` before `xcrun simctl launch`.
+- Test the iPhone app from `apps/ios`. All app tests run on an iPhone and an iPad at the same time, in about 8 seconds. Do not split the tests over two simulators: that takes 4 seconds, the same as one simulator with all tests (measured 2027-01-02). For camera photos in the simulator, set `SIMCTL_CHILD_CAMERA_PHOTOS=<folder>` before `xcrun simctl launch`.
 
 ```bash
-xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destination 'platform=iOS Simulator,name=iPhone 17' -destination 'platform=iOS Simulator,name=iPad (A16)'
 swift test --package-path Storage
 ```
+
+**Known limit:** the iPhone camera has never run on a real iPhone, because there is none. Focus, torch, full-size photos and their rotation are not tested. Write "Not tested on a real iPhone" in the release notes until a real iPhone has passed the [phone baseline](docs/scan-baseline.md).
+
+**Known limit:** the iPhone app installs on iOS 17 or later, but it has run only on iOS 27.3. Xcode 27.3 does not offer an iOS 17 simulator. Write "Not tested on iOS 17" in the release notes until it has run there.
 
 ## Screen map
 
@@ -95,7 +99,11 @@ swift test --package-path Storage
 
 No accounts, network, cloud or analytics. Don't add any. Keep private photos and test datasets outside Git and the app bundle. Never open or display payroll-register.jpg.
 
-Local datasets are under `~/.local/share/private-data/Datasets/free-doc-scanner/` on `devbox.local`. See [local test photos](docs/datasets.md#local-test-photos) for the folders and commands.
+Local datasets are under `~/.local/share/private-data/Datasets/free-doc-scanner/` on the m5pro. See [local test photos](docs/datasets.md#local-test-photos) for the folders. This command checks the limits below, and the receipt and filter limits, on the engine:
+
+```bash
+engine/check.sh photos "$HOME/.local/share/private-data/Datasets/free-doc-scanner"
+```
 
 Choose realistic documents only, framed as a person who wants a scan frames them.
 

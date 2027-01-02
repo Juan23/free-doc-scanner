@@ -11,21 +11,48 @@ final class ExportTests {
   private var brokenPage: String? = "p2.jpg"
 
   @Test func aRetryAfterAPartialSaveAddsNoPageTwice() async throws {
-    let photos = PhotoLibrary(requestAddAccess: { true }, add: { page, _ in try await self.add(page.lastPathComponent) })
-    let processor = EnginePageProcessor()
-    let app = AppState(
-      store: ScanStore(documents: .temporaryDirectory, processor: processor),
-      exporter: Exporter(folder: .temporaryDirectory, processor: processor, photos: photos))
-
+    let app = appWithOpenScan()
     await app.saveJPEGs(of: scan.pages, in: scan)
     #expect(inPhotos == ["p1.jpg"])
     #expect(app.notice == nil)
+    #expect(app.picked == Set(scan.pages[1...]))
     let retry = try #require(app.failure?.retry)
 
     brokenPage = nil
     retry()
     while app.notice == nil { await Task.yield() }
     #expect(inPhotos == ["p1.jpg", "p2.jpg", "p3.jpg"])
+    #expect(app.picked == nil)
+    #expect(app.notice == .jpegsSaved)
+  }
+
+  @Test func aRetryThatFailsAgainPicksOnlyThePagesNotInPhotos() async throws {
+    let app = appWithOpenScan()
+    await app.saveJPEGs(of: scan.pages, in: scan)
+
+    try retry(in: app)
+    // The user can leave Select mode while the pages save.
+    app.picked = nil
+    while app.failure == nil { await Task.yield() }
+    #expect(app.picked == Set(scan.pages[1...]))
+
+    brokenPage = "p3.jpg"
+    try retry(in: app)
+    while app.failure == nil { await Task.yield() }
+    #expect(app.picked == [scan.pages[2]])
+    #expect(inPhotos == ["p1.jpg", "p2.jpg"])
+  }
+
+  @Test func aSelectionStaysInItsScan() async {
+    let app = appWithOpenScan()
+    await app.saveJPEGs(of: scan.pages, in: scan)
+    app.path = []
+    #expect(app.picked == nil)
+
+    // The user can open another scan while the pages save.
+    app.path = [.scan("2000")]
+    await app.saveJPEGs(of: scan.pages, in: scan)
+    #expect(app.picked == nil)
   }
 
   @Test func aSaveSoundsOnlyForTheScanOfACaptureWithSound() {
@@ -45,6 +72,22 @@ final class ExportTests {
     app.path = [.scan("1000")]
     app.confirmSave(.pdfSaved)
     #expect(sounds == 2)
+  }
+
+  private func appWithOpenScan() -> AppState {
+    let photos = PhotoLibrary(requestAddAccess: { true }, add: { page, _ in try await self.add(page.lastPathComponent) })
+    let processor = EnginePageProcessor()
+    let app = AppState(
+      store: ScanStore(documents: .temporaryDirectory, processor: processor),
+      exporter: Exporter(folder: .temporaryDirectory, processor: processor, photos: photos))
+    app.path = [.scan(scan.id)]
+    return app
+  }
+
+  private func retry(in app: AppState) throws {
+    let retry = try #require(app.failure?.retry)
+    app.failure = nil
+    retry()
   }
 
   private func add(_ page: String) throws {

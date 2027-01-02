@@ -139,11 +139,8 @@ struct ScanStoreTests {
     #expect(try store.nextPageNumber(in: "5") == 3)
   }
 
-  @Test func refusesToDeleteTheLastPageOrAMissingPage() throws {
+  @Test func refusesToDeleteAMissingPage() throws {
     try box.putScan("5", "p1.jpg")
-    #expect { try store.edit(page: box.url("scans/5/p1.jpg"), in: "5", .delete) } throws: {
-      $0.localizedDescription == "Use Delete scan to remove the last page."
-    }
     #expect { try store.edit(page: box.url("scans/5/p7.jpg"), in: "5", .delete) } throws: {
       $0.localizedDescription == "This page is no longer in the scan."
     }
@@ -183,7 +180,7 @@ struct ScanStoreTests {
     #expect(blocked.scans.first?.pages.map(\.lastPathComponent) == ["p1.jpg", "p2.jpg"])
     #expect(try store.nextPageNumber(in: "5") == 4)
     #expect { try store.edit(page: box.url("scans/5/p1.jpg"), in: "5", .move(to: 1)) } throws: {
-      $0.localizedDescription == "could not recover rotation"
+      $0.localizedDescription == "Some pages are hidden because a rotation did not finish."
     }
 
     box.failMoveTo = { _ in false }

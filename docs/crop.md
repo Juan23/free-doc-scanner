@@ -20,13 +20,10 @@ Whole-photo corners skip the warp and trim. An upright whole JPEG with no EXIF b
 
 ## Real-photo checks
 
-Read about the [local test photos](datasets.md#local-test-photos) before selecting inputs. Every crop change must pass the page corner check, the `normal-pages` command below.
+Read about the [local test photos](datasets.md#local-test-photos) before selecting inputs. Every crop change must pass the page corner check of this command.
 
 ```sh
-data="$HOME/.local/share/private-data/Datasets/free-doc-scanner"
-CORD="$data/cord-test/images" npx jest cropcore.test.ts -t shadowed
-NORMAL_PAGES="$data/normal-pages" npx jest cropcore.test.ts -t "normal pages"
-SMARTDOC="$data/smartdoc-sample" npx jest smartdoc.test.ts
+engine/check.sh photos "$HOME/.local/share/private-data/Datasets/free-doc-scanner"
 ```
 
-In an earlier visual review, all 18 crops of the normal bench (photos lost) kept the whole page. Find time was 8–57 ms on this Mac in Jest with CanvasKit, including reading and decoding the JPEG. The CORD command checks five shadowed receipts. The SmartDoc sample command uses annotated corners from 588 frames and checks the estimated A4 aspect. Without the focal clamp, 349 frames were within 2% of A4. See [acceptance gates](../AGENTS.md#test-photos-and-acceptance-gates) for the test floors.
+In an earlier visual review, all 18 crops of the normal bench (photos lost) kept the whole page. Find time was 8–57 ms on this Mac in Jest with CanvasKit, including reading and decoding the JPEG. The command also checks five shadowed receipts and two captured ones. The page shape check uses annotated corners from 588 frames and checks the estimated A4 aspect. Without the focal clamp, 349 frames were within 2% of A4. See [acceptance gates](../AGENTS.md#test-photos-and-acceptance-gates) for the test floors.

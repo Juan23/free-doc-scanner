@@ -18,7 +18,7 @@ Both guides change several times a year. Before you build or change a screen, op
 | Text can be translated | No text literal in a `Text(…)`, a content description, a snackbar or a share title. The script sees text given directly, in `String.format`, and in `append` directly in `buildString`. It can miss text in a loop, a lambda or another call, so the reviewer checks those. | A string catalog, which SwiftUI fills from `Text("…")` |
 | The camera is ours and starts in manual | No Google document scanner | No `VNDocumentCameraViewController` |
 | Scans stay on the phone | `INTERNET` and `ACCESS_NETWORK_STATE` removed in the manifest with `tools:node="remove"`, also when a library adds them | No `URLSession`, no `import Network` |
-| Every warning is an error | Android Lint with the Compose checks: `warningsAsErrors = true`, `abortOnError = true`; Kotlin `allWarningsAsErrors` | `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` |
+| Every warning is an error | Android Lint with the Compose checks: `warningsAsErrors = true`, `abortOnError = true`, without the news of newer versions (`android/lint.xml`); Kotlin `allWarningsAsErrors` | `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` |
 
 A line that must break a rule ends with `design-ok:` and the reason.
 

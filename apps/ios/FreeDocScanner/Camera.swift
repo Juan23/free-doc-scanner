@@ -35,9 +35,12 @@ protocol Camera: AnyObject {
   func start() async throws
   func stop()
   func setTorch(on: Bool) async throws
-  /// The photo file's bytes, with its orientation. Before iOS 18 and in some countries, the shutter always sounds.
+  /// The photo file's bytes, with its orientation. From iOS 18, the shutter always sounds in some countries.
   func takePhoto(shutterSound: Bool) async throws -> Data
 }
+
+/// Compares the nearest distances, in millimetres, at which the two lenses are sharp.
+func focusesCloser(ultraWide: Int, wide: Int) -> Bool { ultraWide > 0 && ultraWide < wide }
 
 /// The simulator serves the photos in the folder that its CAMERA_PHOTOS variable names.
 @MainActor
