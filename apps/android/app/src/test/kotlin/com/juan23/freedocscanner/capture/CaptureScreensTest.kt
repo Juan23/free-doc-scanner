@@ -247,6 +247,18 @@ class CaptureScreensTest {
     }
 
     @Test
+    fun aFailedSaveSaysWhyNoPhotoCanBeTaken() {
+        var state by mutableStateOf(CaptureState<Photo>(pages = pages(1)))
+        rule.setContent { Camera(state) }
+        val reason = rule.onNodeWithText("Saving has started", substring = true)
+        reason.assertDoesNotExist()
+
+        state = state.copy(isSaving = true)
+        reason.assertIsDisplayed()
+        rule.onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+    }
+
+    @Test
     fun theTorchButtonSwitchesTheTorch() {
         rule.setContent { Camera(CaptureState<Photo>()) }
 

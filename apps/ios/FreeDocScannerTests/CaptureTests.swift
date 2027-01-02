@@ -216,6 +216,7 @@ final class CaptureTests {
     await capture.startCamera()
     #expect(capture.cameraStatus == .opening)
     #expect(!capture.canChangePages)
+    #expect(capture.isFinishing)
     await app.finishCapture()
     #expect(app.scans.map(\.pages.count) == [1])
     // The scan can show these files before the save ends, and the save still filters them.
@@ -233,6 +234,24 @@ final class CaptureTests {
     try put("documents/scans/1000/p2.jpg", Data("x".utf8))
     await app.closeCapture()
     #expect(app.scans.map(\.pages.count) == [2])
+  }
+
+  @Test func aPageNoLongerWaitsForItsRetakeOnceSavingHasStarted() async throws {
+    try savePhotos(300)
+    try put("documents/scans/1000/p1.jpg", Data("x".utf8))
+    await app.load()
+    let capture = try await openCamera(addingTo: app.scans[0])
+    try await takeAndAccept(capture)
+    await capture.reviewPage(at: 0)
+    await capture.retake()
+    #expect(capture.replacing == 0)
+
+    // A page that is no picture stops the save at its filter.
+    try put("documents/scans/1000/p2.jpg", Data("x".utf8))
+    await app.finishCapture()
+    #expect(capture.failure != nil)
+    #expect(!capture.canChangePages)
+    #expect(capture.replacing == nil)
   }
 
   @Test func discardedPagesAreGone() async throws {

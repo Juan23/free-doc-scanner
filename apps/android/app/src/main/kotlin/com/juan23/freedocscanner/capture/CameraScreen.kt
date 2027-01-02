@@ -2,6 +2,7 @@ package com.juan23.freedocscanner.capture
 
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
@@ -103,7 +104,7 @@ fun CameraScreen(
     viewfinder: @Composable (Modifier) -> Unit,
 ) {
     var isChoosingPage by rememberSaveable { mutableStateOf(false) }
-    val canUseCamera = access == CameraAccess.GRANTED
+    val canUseCamera = access == CameraAccess.GRANTED && !state.isSaving
     if (state.activity == CaptureActivity.TakingPhoto) ScreenStaysTurned()
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerLowest) {
         BoxWithConstraints {
@@ -113,7 +114,13 @@ fun CameraScreen(
                     if (canUseCamera) viewfinder(Modifier.fillMaxSize())
                     val isOpening = canUseCamera && !isCameraReady && !state.isBusy && state.problem == null
                     if (shownAfterDelay(Unit.takeIf { isOpening }) != null) CameraOpening(Modifier.align(Alignment.Center))
-                    if (access == CameraAccess.REFUSED) CameraRefused(onOpenSettings, Modifier.align(Alignment.Center))
+                    if (state.isSaving) {
+                        CameraMessage(R.string.camera_saving_started, Modifier.align(Alignment.Center))
+                    } else if (access == CameraAccess.REFUSED) {
+                        CameraMessage(R.string.camera_refused, Modifier.align(Alignment.Center)) {
+                            FilledTonalButton(onOpenSettings) { Text(stringResource(R.string.camera_open_settings)) }
+                        }
+                    }
                     TopControls(
                         retaking = state.retaking,
                         isTorchOn = isTorchOn,
@@ -169,10 +176,10 @@ private fun CameraOpening(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CameraRefused(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+private fun CameraMessage(@StringRes message: Int, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
     Column(modifier.padding(24.dp), Arrangement.spacedBy(16.dp), Alignment.CenterHorizontally) {
-        Text(stringResource(R.string.camera_refused), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-        FilledTonalButton(onOpenSettings) { Text(stringResource(R.string.camera_open_settings)) }
+        Text(stringResource(message), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        action()
     }
 }
 

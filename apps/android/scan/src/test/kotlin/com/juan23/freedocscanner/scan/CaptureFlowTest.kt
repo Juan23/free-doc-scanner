@@ -400,6 +400,23 @@ class CaptureFlowTest {
     }
 
     @Test
+    fun `a page no longer waits for its retake once saving has started`() = runTest {
+        val flow = flow()
+        shoot(flow, "first")
+        flow.reviewPage(0)
+        advanceUntilIdle()
+        flow.retake()
+        advanceUntilIdle()
+        File(scans.folder("100"), "p1.jpg").block()
+
+        flow.finish()
+        advanceUntilIdle()
+        assertTrue(flow.state.value.isSaving)
+        assertNull(flow.state.value.retaking)
+        assertFalse(flow.back())
+    }
+
+    @Test
     fun `a page whose filter fails is saved without it, and saving again filters only that page`() = runTest {
         val flow = flow(Draft.addingTo(existingScan(), nextPageNumber = 4, filter))
         engine.broken += "crop second"

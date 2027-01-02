@@ -24,7 +24,7 @@ The draft keeps the photo in corner review and the position of any page it will 
 
 An accepted photo is saved before it is cropped. Scans shows an unfinished scan with Resume and Discard. An unreadable newest record is never replaced by an older one, because the older one can lack accepted pages. It can only be discarded, or read again with Retry. If the target scan was deleted, only Discard remains.
 
-Finish crops what is left, then copies each page into the scan: first the original, then the page, then the filter record. Page numbers are fixed in the draft, so a failed save can run again. A failure names the pages. Discard keeps pages that were already added.
+Finish crops what is left, then copies each page into the scan: first the original, then the page, then the filter record. Page numbers are fixed in the draft, so a failed save can run again. A failure names the pages. Once the copy has started, no photo can be added, and the camera screen says so after a failure. Discard keeps pages that were already added.
 
 Pages of a scan cannot be moved or deleted while an unfinished scan adds to it, because its page numbers are reserved.
 
