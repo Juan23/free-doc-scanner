@@ -116,6 +116,14 @@ struct PDFTests {
     #expect(box.names("exports") == [])
   }
 
+  @Test func removesTheTemporaryFilesOfTheExpoAppAndNothingElse() throws {
+    try box.put("Caches/DocumentScanner/Bills.pdf")
+    try box.put("Caches/Camera/shot.jpg")
+    try box.put("Caches/other/kept")
+    exporter.removeExpoFiles(from: box.url("Caches"))
+    #expect(box.names("Caches") == ["other"])
+  }
+
   @Test func removesExportsAndNothingElse() throws {
     try box.put("exports/Bills.pdf")
     try box.put("p1.jpg")

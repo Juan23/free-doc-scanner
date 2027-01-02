@@ -28,10 +28,17 @@ final class AppState {
   enum Notice { case pdfSaved, jpegsSaved, photosDenied }
 
   var path: [Route] = [] {
-    didSet { if path.isEmpty { hasSavedSound = false } }
+    didSet {
+      if path.isEmpty { hasSavedSound = false }
+      if path.first != oldValue.first { picked = nil }
+    }
   }
   /// The open scan comes from a capture with Sound on.
   var hasSavedSound = false
+  /// The picked pages of the open scan. Nil outside Select mode.
+  var picked: Set<URL>? {
+    didSet { if picked != oldValue { notice = nil } }
+  }
   var failure: Failure?
   var notice: Notice?
   /// The system file exporter is open while this is set.

@@ -86,22 +86,39 @@ extension AppState {
     }
   }
 
-  func saveJPEGs(of pages: [URL], in scan: Scan) async {
+  /// `isRest` is true when the other pages are in Photos already.
+  func saveJPEGs(of pages: [URL], in scan: Scan, isRest: Bool = false) async {
     await perform("Could not save JPEG") {
-      switch try await addToPhotos(pages, in: scan) {
-      case .saved: confirmSave(.jpegsSaved)
+      let result: PhotosResult
+      do {
+        result = try await addToPhotos(pages, in: scan)
+      } catch {
+        if isRest { pick(pages, in: scan) }
+        throw error
+      }
+      switch result {
+      case .saved:
+        if isRest { pick(nil, in: scan) }
+        confirmSave(.jpegsSaved)
       case .denied: notice = .photosDenied
       case .partial(let remaining):
+        pick(remaining, in: scan)
         failure = Failure(
           title: "Could not save all pages",
           message: String(localized: "Saved \(pages.count - remaining.count) of \(pages.count) pages.")
         ) {
-          Task { await self.saveJPEGs(of: remaining, in: scan) }
+          Task { await self.saveJPEGs(of: remaining, in: scan, isRest: true) }
         }
       }
     } retry: {
-      Task { await self.saveJPEGs(of: pages, in: scan) }
+      Task { await self.saveJPEGs(of: pages, in: scan, isRest: isRest) }
     }
+  }
+
+  private func pick(_ pages: [URL]?, in scan: Scan) {
+    // The user can leave the scan while the pages save.
+    guard path.first == .scan(scan.id) else { return }
+    picked = pages.map(Set.init)
   }
 
   private func addToPhotos(_ pages: [URL], in scan: Scan) async throws -> PhotosResult {
