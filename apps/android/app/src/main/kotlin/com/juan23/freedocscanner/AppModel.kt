@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.juan23.freedocscanner.capture.CACHED_PHOTO_PREFIX
 import com.juan23.freedocscanner.engine.AndroidPhoto
 import com.juan23.freedocscanner.engine.EnginePreviews
 import com.juan23.freedocscanner.engine.PhoneEngine
@@ -88,9 +87,10 @@ class AppModel(
 
     /** Photos and PDFs that no screen can reach after the system stopped the app, or after an update from the old app. */
     private fun deleteLeftFiles(application: Application) {
+        application.photosFolder.deleteRecursively()
         application.exportsFolder.deleteRecursively()
         val cache = application.cacheDir
-        cache.listFiles { file -> file.name.startsWith(CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
+        cache.listFiles { file -> file.name.startsWith(OLD_CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
         OLD_APP_CACHE_FOLDERS.forEach { File(cache, it).deleteRecursively() }
     }
 
@@ -110,7 +110,18 @@ class AppModel(
     }
 }
 
+/** Holds each photo until its page is accepted. Android can empty the cache folder on a full phone. */
+internal val Context.photosFolder: File get() = File(noBackupFilesDir, "photos")
+
+internal fun Context.newPhotoFile(): File {
+    photosFolder.mkdirs()
+    return File.createTempFile("photo", ".jpg", photosFolder)
+}
+
 /** Holds unfinished exports, which backups must not take. */
 internal val Context.exportsFolder: File get() = File(noBackupFilesDir, "exports")
+
+/** Version 2.0.0 test builds kept each photo in the cache. */
+private const val OLD_CACHED_PHOTO_PREFIX = "photo"
 
 private val OLD_APP_CACHE_FOLDERS = listOf("DocumentScanner", "Camera")

@@ -22,12 +22,23 @@ class AppModelTest {
 
         val exports = File(application.noBackupFilesDir, "exports/pdf123.tmp").apply { parentFile?.mkdirs() }
         exports.writeText("private")
+        val photo = application.newPhotoFile()
 
         AppModel(application)
         val end = System.currentTimeMillis() + 5_000
-        while (cache.list().orEmpty().size + exports.length() > 1 && System.currentTimeMillis() < end) Thread.sleep(5)
+        while (cache.list().orEmpty().size + exports.length() + photos(application) > 1 && System.currentTimeMillis() < end) Thread.sleep(5)
 
         assertEquals(listOf("image_cache"), cache.list().orEmpty().toList())
         assertFalse(exports.exists())
+        assertFalse(photo.exists())
     }
+
+    @Test
+    fun `a new photo is not in the cache, which Android can empty on a full phone`() {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+
+        assertFalse(application.newPhotoFile().startsWith(application.cacheDir))
+    }
+
+    private fun photos(application: Application) = application.photosFolder.list().orEmpty().size
 }

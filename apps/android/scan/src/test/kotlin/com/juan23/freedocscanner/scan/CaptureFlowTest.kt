@@ -426,6 +426,23 @@ class CaptureFlowTest {
     }
 
     @Test
+    fun `a photo that could not be stored is stored with the next try`() = runTest {
+        val flow = flow()
+        flow.takePhoto(camera("page"))
+        advanceUntilIdle()
+        val inTheWay = File(phone.root, "capture-draft").apply { writeText("no folder") }
+        flow.nextPage()
+        advanceUntilIdle()
+        assertEquals(CaptureProblem.PageNotKept, flow.state.value.problem)
+
+        inTheWay.delete()
+        flow.nextPage()
+        advanceUntilIdle()
+
+        assertEquals(listOf("page"), flow.state.value.pages.map { it.shot.readText() })
+    }
+
+    @Test
     fun `a camera that fails leaves the flow ready for the next photo`() = runTest {
         val flow = flow()
         flow.takePhoto { throw IOException("No camera") }

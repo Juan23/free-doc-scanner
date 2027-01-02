@@ -29,6 +29,7 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.juan23.freedocscanner.newPhotoFile
 import com.juan23.freedocscanner.scan.PhotoLostToTurn
 import java.io.File
 import java.io.IOException
@@ -66,8 +67,6 @@ internal suspend fun Camera.takePhoto(isTurning: () -> Boolean): File = try {
 } catch (error: Exception) {
     throw if (isTurning()) PhotoLostToTurn(error) else error
 }
-
-internal const val CACHED_PHOTO_PREFIX = "photo"
 
 /** The [sizes] whose bitmap Android draws: it stops the app at 100 MB. The smallest when all are larger. */
 internal fun drawableSizes(sizes: List<Size>): List<Size> =
@@ -136,7 +135,7 @@ class PhoneCamera(context: Context) : Camera, AutoCloseable {
     override suspend fun takePhoto(): File {
         checkNotNull(open) { "The camera is not open" }
         capture.targetRotation = displayRotation()
-        val file = withContext(Dispatchers.IO) { File.createTempFile(CACHED_PHOTO_PREFIX, ".jpg", context.cacheDir) }
+        val file = withContext(Dispatchers.IO) { context.newPhotoFile() }
         try {
             capture.takePicture(
                 ImageCapture.OutputFileOptions.Builder(file).build(),
