@@ -23,8 +23,10 @@ internal class WatchedClient : ShadowContentProviderClient() {
 internal object UnsyncedDisk {
     val errors = ArrayDeque<Int>()
 
-    /** "sync" here, and "release" from [WatchedClient]. */
-    val steps = mutableListOf<String>()
+    private val stepsOfThread = ThreadLocal.withInitial { mutableListOf<String>() }
+
+    /** "sync" here, and "release" from [WatchedClient]. The garbage collector releases old clients on its own thread. */
+    val steps: MutableList<String> get() = checkNotNull(stepsOfThread.get())
 
     val cuts = mutableListOf<Long>()
 
