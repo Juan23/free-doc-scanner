@@ -39,7 +39,7 @@ internal fun problemTitle(problem: LibraryProblem): String = when (problem) {
             problem.pages.joinToString(),
         )
     LibraryProblem.DefaultFilterNotSaved -> stringResource(R.string.library_problem_default_filter_not_saved)
-    LibraryProblem.PdfNotSaved -> stringResource(R.string.library_problem_pdf_not_saved)
+    is LibraryProblem.PdfNotSaved -> stringResource(R.string.library_problem_pdf_not_saved)
     is LibraryProblem.JpegsNotSaved ->
         pluralStringResource(R.plurals.library_problem_jpegs_not_saved, problem.remaining.size, problem.remaining.size)
 }
@@ -53,6 +53,7 @@ internal fun problemDetail(problem: LibraryProblem, unfinished: UnfinishedScan?)
         UnfinishedScan.TargetDeleted, UnfinishedScan.Unreadable -> stringResource(R.string.library_problem_discard_first)
         null -> null
     }
+    is LibraryProblem.PdfNotSaved -> if (problem.isOldLost) stringResource(R.string.library_problem_old_pdf_lost) else null
     is LibraryProblem.JpegsNotSaved ->
         if (problem.saved == 0) null
         else pluralStringResource(R.plurals.library_problem_jpegs_already_saved, problem.saved, problem.saved)

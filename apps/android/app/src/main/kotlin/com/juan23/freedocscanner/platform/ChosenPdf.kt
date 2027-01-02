@@ -2,8 +2,9 @@ package com.juan23.freedocscanner.platform
 
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
-import com.juan23.freedocscanner.scan.CACHED_PDF_PREFIX
+import com.juan23.freedocscanner.scan.OldPdfLost
 import com.juan23.freedocscanner.scan.PdfTarget
 import java.io.File
 import java.io.FileNotFoundException
@@ -11,14 +12,22 @@ import java.io.IOException
 import java.io.InputStream
 
 /** The file from the system's "Save to" screen. */
-class ChosenPdf(private val resolver: ContentResolver, private val uri: Uri, private val cache: File) : PdfTarget {
+class ChosenPdf(
+    private val resolver: ContentResolver,
+    private val uri: Uri,
+    /** Keeps the old document during the save. */
+    private val workFolder: File,
+) : PdfTarget {
     override fun replaceWith(pdf: File) {
-        val old = File.createTempFile(CACHED_PDF_PREFIX, null, cache)
+        val old = File.createTempFile("old", null, workFolder)
         try {
             val isOldKept = readInto(old)
+            val document = openToReplace()
             try {
-                write(pdf)
+                pdf.copyToShared(document)
             } catch (error: Exception) {
+                // On a full phone, the old document needs the space of the new one.
+                pdf.delete()
                 if (isOldKept) bringBack(old, error)
                 throw error
             }
@@ -40,17 +49,18 @@ class ChosenPdf(private val resolver: ContentResolver, private val uri: Uri, pri
         null
     }
 
-    private fun bringBack(old: File, error: Exception) = try {
-        write(old)
-    } catch (notBack: Exception) {
-        error.addSuppressed(notBack)
+    private fun bringBack(old: File, error: Exception) {
+        try {
+            old.copyToShared(openToReplace())
+        } catch (notBack: Exception) {
+            error.addSuppressed(notBack)
+            if (old.length() > 0) throw OldPdfLost(error)
+        }
     }
 
-    private fun write(content: File) {
-        // Since Android 10, "w" alone keeps the end of a longer old file.
-        val document = resolver.openOutputStream(uri, "wt") ?: throw IOException("Could not open the chosen file")
-        document.use { out -> content.inputStream().use { it.copyTo(out) } }
-    }
+    // Since Android 10, "w" alone keeps the end of a longer old file.
+    private fun openToReplace(): ParcelFileDescriptor =
+        resolver.openFileDescriptor(uri, "wt") ?: throw IOException("Could not open the chosen file")
 
     override fun deleteIfEmpty() {
         val isEmpty = open()?.use { it.read() == -1 } ?: return

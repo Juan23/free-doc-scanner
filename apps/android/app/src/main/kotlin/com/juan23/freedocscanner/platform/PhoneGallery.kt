@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.MediaStore.MediaColumns
 import androidx.annotation.RequiresApi
@@ -31,8 +32,8 @@ class PhoneGallery(private val context: Context) : Gallery {
         val images = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val picture = resolver.insert(images, hidden) ?: throw IOException("The gallery refused $fileName")
         try {
-            val stream = resolver.openOutputStream(picture) ?: throw IOException("The gallery did not open $fileName")
-            stream.use { out -> jpeg.inputStream().use { it.copyTo(out) } }
+            val file = resolver.openFileDescriptor(picture, "w") ?: throw IOException("The gallery did not open $fileName")
+            jpeg.copyToShared(file)
             if (resolver.update(picture, finished, null, null) == 0) throw IOException("The gallery lost $fileName")
         } catch (error: Exception) {
             try {
@@ -53,7 +54,7 @@ class PhoneGallery(private val context: Context) : Gallery {
         val part = File(album, ".$fileName.part")
         val picture = unusedName(album, fileName)
         try {
-            jpeg.copyTo(part, overwrite = true)
+            jpeg.copyToShared(ParcelFileDescriptor.open(part, ParcelFileDescriptor.parseMode("wt")))
             if (!part.renameTo(picture)) throw IOException("Could not publish $fileName")
         } catch (error: Exception) {
             part.delete()

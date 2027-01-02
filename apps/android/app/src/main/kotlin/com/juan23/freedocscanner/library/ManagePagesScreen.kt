@@ -95,7 +95,7 @@ fun ManagePagesScreen(
     if (drag != null) {
         LaunchedEffect(listState) {
             listState.scrollWhileBeyondEdge(
-                beyondEdge = { drag?.let(listState::distanceBeyondEdge) ?: 0f },
+                beyondEdge = { drag?.beyondEdge ?: 0f },
                 onScrolled = { distance -> move { it.copy(scrolled = it.scrolled + distance) } },
             )
         }
@@ -145,7 +145,14 @@ fun ManagePagesScreen(
                     onDragStart = {
                         val row = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == page.path }
                         if (row != null) {
-                            drag = PageDrag(page, scan.pages.indexOf(page), scan.pages.lastIndex, row.size.toFloat(), row.offset.toFloat())
+                            drag = PageDrag(
+                                page,
+                                start = scan.pages.indexOf(page),
+                                lastIndex = scan.pages.lastIndex,
+                                rowHeight = row.size.toFloat(),
+                                startTop = row.offset.toFloat(),
+                                window = listState.openWindow(),
+                            )
                             ViewCompat.performHapticFeedback(view, HapticFeedbackConstantsCompat.DRAG_START)
                         }
                     },
@@ -158,7 +165,7 @@ fun ManagePagesScreen(
                     },
                     onDragCancel = { drag = null },
                     modifier = if (dragged != null) {
-                        Modifier.zIndex(1f).graphicsLayer { translationY = dragged.shift }
+                        Modifier.zIndex(1f).graphicsLayer { translationY = drag?.let(listState::distanceToFinger) ?: 0f }
                     } else {
                         Modifier.animateItem()
                     },
@@ -186,33 +193,43 @@ private data class PageDrag(
     val rowHeight: Float,
     /** Where the row was in the list's window when the finger took it. */
     val startTop: Float,
+    /** The part of the list that no bar covers. */
+    val window: ClosedFloatingPointRange<Float>,
     /** How far the finger moved. */
     val carried: Float = 0f,
     /** How far the list moved under the finger. */
     val scrolled: Float = 0f,
 ) {
+    private val wantedTop: Float get() = startTop + carried
+
+    private val top: Float
+        get() = wantedTop.coerceIn(window.start, maxOf(window.start, window.endInclusive - rowHeight))
+
+    /** Positive below the window, negative above it, and zero when the finger holds the row inside. */
+    val beyondEdge: Float get() = wantedTop - top
+
     private val distance: Float
-        get() = (carried + scrolled).coerceIn(-start * rowHeight, (lastIndex - start) * rowHeight)
+        get() = (top - startTop + scrolled).coerceIn(-start * rowHeight, (lastIndex - start) * rowHeight)
 
     val target: Int get() = start + (distance / rowHeight).roundToInt()
 
-    /** How far the row is from the place that the list gives it. */
-    val shift: Float get() = distance - (target - start) * rowHeight
+    /** Where the row shows. The first and the last place hold it back. */
+    val shownTop: Float get() = startTop + distance - scrolled
 
     fun order(pages: List<File>): List<File> =
         (pages - page).toMutableList().apply { add(target.coerceIn(0, size), page) }
 }
 
-/** Positive below the list, negative above it, and zero when the finger holds the row inside. */
-private fun LazyListState.distanceBeyondEdge(drag: PageDrag): Float {
-    val top = drag.startTop + drag.carried
+private fun LazyListState.openWindow(): ClosedFloatingPointRange<Float> {
     val start = layoutInfo.viewportStartOffset + layoutInfo.beforeContentPadding
     val end = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
-    return when {
-        top < start -> top - start
-        top + drag.rowHeight > end -> top + drag.rowHeight - end
-        else -> 0f
-    }
+    return start.toFloat()..end.toFloat()
+}
+
+/** How far the carried row is from the place that the list gives it now, which can be a frame behind the finger. */
+private fun LazyListState.distanceToFinger(drag: PageDrag): Float {
+    val row = layoutInfo.visibleItemsInfo.firstOrNull { it.key == drag.page.path } ?: return 0f
+    return drag.shownTop - row.offset
 }
 
 /** Scrolls also while the finger rests, faster when it is further out. It waits at the end of the list. */

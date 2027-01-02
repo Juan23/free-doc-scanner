@@ -107,14 +107,16 @@ private fun Screens(
                 )
             }
             entry<Place.Detail> { place ->
-                WithScan(state, place, places) { Detail(model, state, it, place, places, exports, snackbar) }
+                WithScan(state, place, places) { scan, isBusy ->
+                    Detail(model, state, scan, isBusy, place, places, exports, snackbar)
+                }
             }
             entry<Place.ManagePages> { place ->
-                WithScan(state, place, places) { scan ->
+                WithScan(state, place, places) { scan, isBusy ->
                     ManagePagesScreen(
                         scan = scan,
                         pageVersions = state.pageVersions,
-                        isBusy = state.isBusy,
+                        isBusy = isBusy,
                         onBack = { places.close(place) },
                         onMovePage = { page, to -> library.movePage(scan, page, to) },
                         onDeletePage = { library.deletePage(scan, it) },
@@ -123,17 +125,22 @@ private fun Screens(
                 }
             }
             entry<Place.Editor> { place ->
-                WithScan(state, place, places) { scan ->
-                    PhotoTheme { Editor(model, state, scan, place, exports, snackbar, onClose = { places.close(place) }) }
+                WithScan(state, place, places) { scan, isBusy ->
+                    PhotoTheme { Editor(model, state, scan, isBusy, place, exports, snackbar, onClose = { places.close(place) }) }
                 }
             }
         },
     )
 }
 
-/** Closes the screens of a scan that is gone. Its last state stays while they move away. */
+/** Closes the screens of a scan that is gone. Its last state stays while they move away, and is busy until then. */
 @Composable
-private fun WithScan(state: LibraryState, place: Place.InScan, places: Places, content: @Composable (Scan) -> Unit) {
+internal fun WithScan(
+    state: LibraryState,
+    place: Place.InScan,
+    places: Places,
+    content: @Composable (scan: Scan, isBusy: Boolean) -> Unit,
+) {
     val scan = state.scan(place.scanId)
     var last by remember { mutableStateOf(scan) }
     val isGone = state.isGone(place.scanId)
@@ -141,7 +148,7 @@ private fun WithScan(state: LibraryState, place: Place.InScan, places: Places, c
         if (scan != null) last = scan
         if (isGone) places.closeScan(place.scanId)
     }
-    (scan ?: last)?.let { content(it) }
+    (scan ?: last)?.let { content(it, state.isBusy || scan == null) }
 }
 
 @Composable
@@ -159,6 +166,7 @@ private fun Detail(
     model: AppModel,
     state: LibraryState,
     scan: Scan,
+    isBusy: Boolean,
     place: Place.Detail,
     places: Places,
     exports: Exports,
@@ -171,7 +179,7 @@ private fun Detail(
     ScanDetailScreen(
         scan = scan,
         pageVersions = state.pageVersions,
-        isBusy = state.isBusy,
+        isBusy = isBusy,
         onBack = { places.close(place) },
         onOpenPage = { places.open(place, Place.Editor(scan.id, it, isNewScan = false)) },
         onAddPages = { library.startCapture(scan) },
@@ -229,6 +237,7 @@ private fun Editor(
     model: AppModel,
     state: LibraryState,
     scan: Scan,
+    isBusy: Boolean,
     place: Place.Editor,
     exports: Exports,
     snackbar: SnackbarHostState,
@@ -250,7 +259,7 @@ private fun Editor(
         page = scan.pages.indexOf(shown),
         thumbnails = thumbnails[shown],
         preview = preview,
-        isBusy = state.isBusy,
+        isBusy = isBusy,
         isNewScan = place.isNewScan,
         onPageChange = { index = it },
         onPageSpaceChange = { editing.pageSpace = it },

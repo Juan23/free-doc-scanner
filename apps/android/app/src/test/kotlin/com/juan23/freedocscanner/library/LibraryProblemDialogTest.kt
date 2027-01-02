@@ -42,7 +42,7 @@ class LibraryProblemDialogTest {
         }
 
     @Test fun `Retry closes the problem and runs the action again`() {
-        show(LibraryProblem.PdfNotSaved, canRetry = true)
+        show(LibraryProblem.PdfNotSaved(), canRetry = true)
 
         rule.onNodeWithText("Retry").performClick()
 
@@ -66,6 +66,12 @@ class LibraryProblemDialogTest {
         show(LibraryProblem.JpegsNotSaved(saved = 1, remaining = listOf(File("p2.jpg"))), isStorageFull = true)
 
         rule.onNodeWithText("1 page is in the gallery.\nThe phone is full. Free some space, then try again.").assertIsDisplayed()
+    }
+
+    @Test fun `a lost PDF is named`() {
+        show(LibraryProblem.PdfNotSaved(isOldLost = true))
+
+        rule.onNodeWithText("The PDF that was there before is lost.").assertIsDisplayed()
     }
 
     @Test fun `an unfinished scan in the way can be resumed`() {

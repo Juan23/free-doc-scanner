@@ -41,7 +41,7 @@ class PageEditingTest {
     private val library by lazy {
         ScanLibrary(
             scope.backgroundScope, main, engine, SavedScanStore(File(phone.root, "scans")), DraftStore(phone.root),
-            DefaultFilter(phone.root), gallery = { _, _ -> }, cache = phone.root,
+            DefaultFilter(phone.root), gallery = { _, _ -> }, exports = phone.root,
         )
     }
     private val editing by lazy { PageEditing(library, main, previews).apply { pageSpace = IntSize(300, 400) } }

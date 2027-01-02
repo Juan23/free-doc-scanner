@@ -11,18 +11,22 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import com.juan23.freedocscanner.RecordedHaptics
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.theme.AppTheme
+import kotlin.math.abs
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -59,6 +63,9 @@ class ManagePagesScreenTest {
     private fun top(handle: String) =
         rule.onNodeWithContentDescription(handle).fetchSemanticsNode().boundsInRoot.top
 
+    private fun handles() =
+        rule.onAllNodesWithContentDescription("Move page", substring = true).fetchSemanticsNodes()
+
     @Test fun `a drag on the handle moves the page to the place where it is dropped`() {
         show()
         val twoRows = top("Move page 3") - top("Move page 1")
@@ -87,6 +94,27 @@ class ManagePagesScreenTest {
         rule.onRoot().performTouchInput { up() }
 
         assertEquals(listOf("move p0.jpg to 39"), events)
+    }
+
+    @Test fun `a page that is held above the list stays below the title bar`() {
+        show(Scan("1604432520000", "Taxes", List(40) { missingPage("p$it.jpg") }))
+        val firstRow = top("Move page 1")
+        rule.onRoot().performTouchInput { repeat(3) { swipeUp() } }
+        val carried = handles()[4]
+
+        rule.mainClock.autoAdvance = false
+        rule.onRoot().performTouchInput {
+            down(carried.boundsInRoot.center)
+            repeat(10) { moveBy(Offset(0f, -carried.boundsInRoot.center.y / 10)) }
+        }
+        // With a stopped clock, a look at the screen draws it, and gets the places from before.
+        rule.mainClock.advanceTimeBy(100)
+        handles()
+        repeat(5) {
+            rule.mainClock.advanceTimeBy(100)
+            val tops = handles().map { it.boundsInRoot.top }
+            assertTrue(tops.any { abs(it - firstRow) < 2 }, "No row at $firstRow in $tops")
+        }
     }
 
     @Test fun `the first page stays under the finger that carries it down`() {

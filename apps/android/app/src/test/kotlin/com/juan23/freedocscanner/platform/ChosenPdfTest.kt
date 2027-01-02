@@ -1,10 +1,17 @@
 package com.juan23.freedocscanner.platform
 
 import android.provider.DocumentsContract
+import android.system.ErrnoException
+import android.system.OsConstants
+import com.juan23.freedocscanner.scan.OldPdfLost
+import com.juan23.freedocscanner.scan.isStorageFull
+import java.io.FileNotFoundException
 import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -16,21 +23,23 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], shadows = [UnsyncedDisk::class])
 class ChosenPdfTest {
     @get:Rule val folder = TemporaryFolder()
 
     private val provider by lazy { Robolectric.setupContentProvider(DocumentProvider::class.java, AUTHORITY) }
     private val document by lazy { folder.newFile().apply { writeText("a longer old document") } }
     private val newPdf by lazy { folder.newFile().apply { writeText("new") } }
-    private val cache by lazy { folder.newFolder() }
+    private val workFolder by lazy { folder.newFolder() }
     private val pdf by lazy {
         ChosenPdf(
             RuntimeEnvironment.getApplication().contentResolver,
             DocumentsContract.buildDocumentUri(AUTHORITY, "1"),
-            cache,
+            workFolder,
         )
     }
+
+    @After fun forgetErrors() = UnsyncedDisk.errors.clear()
 
     @Before
     fun setUp() {
@@ -42,7 +51,7 @@ class ChosenPdfTest {
         pdf.replaceWith(newPdf)
 
         assertEquals("new", document.readText())
-        assertEquals(emptyList(), cache.list().orEmpty().toList())
+        assertEquals(emptyList(), workFolder.list().orEmpty().toList())
     }
 
     @Test
@@ -53,7 +62,41 @@ class ChosenPdfTest {
         pdf.deleteIfEmpty()
 
         assertEquals("a longer old document", document.readText())
-        assertEquals(emptyList(), cache.list().orEmpty().toList())
+        assertEquals(emptyList(), workFolder.list().orEmpty().toList())
+    }
+
+    @Test
+    fun `a full phone that reports it only at the end brings the old document back`() {
+        UnsyncedDisk.errors += OsConstants.ENOSPC
+
+        val error = assertFailsWith<ErrnoException> { pdf.replaceWith(newPdf) }
+
+        assertTrue(error.isStorageFull)
+        assertEquals("a longer old document", document.readText())
+    }
+
+    @Test
+    fun `an old document that does not come back is reported as lost`() {
+        UnsyncedDisk.errors += listOf(OsConstants.ENOSPC, OsConstants.ENOSPC)
+
+        assertTrue(assertFailsWith<OldPdfLost> { pdf.replaceWith(newPdf) }.isStorageFull)
+    }
+
+    @Test
+    fun `a document that cannot be written is not reported as lost`() {
+        provider.isWritable = false
+
+        assertFailsWith<FileNotFoundException> { pdf.replaceWith(newPdf) }
+        assertEquals("a longer old document", document.readText())
+    }
+
+    @Test
+    fun `a cloud document that has no disk to wait for is saved`() {
+        UnsyncedDisk.errors += OsConstants.EINVAL
+
+        pdf.replaceWith(newPdf)
+
+        assertEquals("new", document.readText())
     }
 
     @Test

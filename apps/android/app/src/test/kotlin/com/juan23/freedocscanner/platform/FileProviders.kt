@@ -56,11 +56,13 @@ internal class DocumentProvider : ContentProvider() {
     lateinit var document: File
     var failingWrites = 0
     var isReadable = true
+    var isWritable = true
 
     override fun onCreate() = true
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode == "r" && !isReadable) throw FileNotFoundException("Write only")
+        if (mode != "r" && !isWritable) throw FileNotFoundException("Read only")
         if (mode != "r" && failingWrites > 0) {
             failingWrites--
             document.writeText("")

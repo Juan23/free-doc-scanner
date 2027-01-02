@@ -1,13 +1,14 @@
 package com.juan23.freedocscanner.scan
 
 import java.io.File
+import java.io.IOException
 
-/** Starts the names of the PDF files in the cache, which a stopped app leaves there. */
-const val CACHED_PDF_PREFIX = "pdf"
+/** The save failed, and the PDF that the chosen file had before is gone. */
+class OldPdfLost(cause: Exception) : IOException(cause)
 
 /** The PDF file that the user chose. Calls block. */
 interface PdfTarget {
-    /** A failure brings the old content back. */
+    /** Takes [pdf], which can be gone afterwards. A failure brings the old content back, or throws [OldPdfLost]. */
     fun replaceWith(pdf: File)
 
     /** Removes the new file that the system made for a PDF that failed. */

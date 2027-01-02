@@ -25,7 +25,7 @@ class ScanLibraryTest {
     private val drafts by lazy { DraftStore(phone.root) }
     private val defaultFilter by lazy { DefaultFilter(phone.root) }
     private val gallery = FakeGallery()
-    private val cache by lazy { phone.newFolder("cache") }
+    private val exports by lazy { File(phone.root, "exports") }
     private val light = Filter(FilterKind.CLEAN, 0.0)
 
     private class FakeGallery : Gallery {
@@ -45,7 +45,7 @@ class ScanLibraryTest {
         }
 
     private fun TestScope.newLibrary(scans: ScanStore) =
-        ScanLibrary(this, StandardTestDispatcher(testScheduler), engine, scans, drafts, defaultFilter, gallery, cache)
+        ScanLibrary(this, StandardTestDispatcher(testScheduler), engine, scans, drafts, defaultFilter, gallery, exports)
 
     private val ScanLibrary.only get() = state.value.scans.single()
 
@@ -355,8 +355,10 @@ class ScanLibraryTest {
     private class FakePdfTarget : PdfTarget {
         var content: ByteArray? = null
         var isDeletedIfEmpty = false
+        var error: IOException? = null
 
         override fun replaceWith(pdf: File) {
+            error?.let { throw it }
             content = pdf.readBytes()
         }
 
@@ -377,7 +379,7 @@ class ScanLibraryTest {
         assertEquals(Notice.PdfSaved, library.state.value.notice)
         assertEquals(1, Loader.loadPDF(assertNotNull(target.content)).use { it.numberOfPages })
         assertFalse(target.isDeletedIfEmpty)
-        assertEquals(emptyList(), cache.list().orEmpty().toList())
+        assertEquals(emptyList(), exports.list().orEmpty().toList())
     }
 
     @Test
@@ -389,10 +391,35 @@ class ScanLibraryTest {
         library.savePdf(library.only.pages, target)
         advanceUntilIdle()
 
-        assertEquals(LibraryProblem.PdfNotSaved, library.state.value.problem)
+        assertEquals(LibraryProblem.PdfNotSaved(), library.state.value.problem)
         assertNull(target.content)
         assertTrue(target.isDeletedIfEmpty)
-        assertEquals(emptyList(), cache.list().orEmpty().toList())
+        assertEquals(emptyList(), exports.list().orEmpty().toList())
+    }
+
+    @Test
+    fun `a PDF that cannot start removes the new empty file`() = runTest {
+        saveScan("100", "a")
+        val library = library()
+        exports.writeText("a file in the place of the folder")
+        val target = FakePdfTarget()
+        library.savePdf(library.only.pages, target)
+        advanceUntilIdle()
+
+        assertTrue(target.isDeletedIfEmpty)
+    }
+
+    @Test
+    fun `a PDF that takes the old one with it is reported`() = runTest {
+        saveScan("100", "a")
+        val library = library()
+        library.only.pages.single().writeBytes(jpegOf(20, 30))
+        val target = FakePdfTarget().apply { error = OldPdfLost(IOException("No space left on device")) }
+        library.savePdf(library.only.pages, target)
+        advanceUntilIdle()
+
+        assertEquals(LibraryProblem.PdfNotSaved(isOldLost = true), library.state.value.problem)
+        assertTrue(library.state.value.isStorageFull)
     }
 
     @Test

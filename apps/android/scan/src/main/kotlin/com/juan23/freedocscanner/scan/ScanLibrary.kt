@@ -25,7 +25,8 @@ class ScanLibrary(
     private val drafts: DraftStore,
     private val defaultFilter: DefaultFilter,
     private val gallery: Gallery,
-    private val cache: File,
+    /** For unfinished exports. The system can empty the cache folder on a full phone, so do not give a folder in it. */
+    private val exports: File,
 ) {
     private val editor = PageEditor(engine)
     private val pdfWriter = PdfWriter(engine)
@@ -162,25 +163,30 @@ class ScanLibrary(
         notify(Notice.DefaultFilterSaved)
     }
 
-    fun savePdf(pages: List<File>, target: PdfTarget) = act(LibraryProblem.PdfNotSaved) {
-        withContext(worker) {
-            try {
-                writePdf(pages, target)
-            } catch (error: Exception) {
+    fun savePdf(pages: List<File>, target: PdfTarget) = act(LibraryProblem.PdfNotSaved()) {
+        try {
+            withContext(worker) {
                 try {
-                    target.deleteIfEmpty()
-                } catch (notDeleted: Exception) {
-                    error.addSuppressed(notDeleted)
+                    writePdf(pages, target)
+                } catch (error: Exception) {
+                    try {
+                        target.deleteIfEmpty()
+                    } catch (notDeleted: Exception) {
+                        error.addSuppressed(notDeleted)
+                    }
+                    throw error
                 }
-                throw error
             }
+            notify(Notice.PdfSaved)
+        } catch (lost: OldPdfLost) {
+            report(LibraryProblem.PdfNotSaved(isOldLost = true), lost.isStorageFull)
         }
-        notify(Notice.PdfSaved)
     }
 
     /** The chosen file changes only once the whole PDF is ready. */
     private fun writePdf(pages: List<File>, target: PdfTarget) {
-        val pdf = File.createTempFile(CACHED_PDF_PREFIX, null, cache)
+        exports.createFolder()
+        val pdf = File.createTempFile("new", null, exports)
         try {
             pdf.outputStream().buffered().use { file ->
                 pdfWriter.write(pages, file) { page -> show(LibraryActivity.WritingPdf(page, pages.size)) }

@@ -1,6 +1,7 @@
 package com.juan23.freedocscanner
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.juan23.freedocscanner.capture.CACHED_PHOTO_PREFIX
@@ -9,7 +10,6 @@ import com.juan23.freedocscanner.engine.EnginePreviews
 import com.juan23.freedocscanner.engine.PhoneEngine
 import com.juan23.freedocscanner.platform.PhoneGallery
 import com.juan23.freedocscanner.platform.playSavedSound
-import com.juan23.freedocscanner.scan.CACHED_PDF_PREFIX
 import com.juan23.freedocscanner.scan.CaptureEnd
 import com.juan23.freedocscanner.scan.CaptureFlow
 import com.juan23.freedocscanner.scan.DefaultFilter
@@ -43,7 +43,7 @@ class AppModel(
 
     val library = ScanLibrary(
         viewModelScope, worker, engine, scans, drafts, DefaultFilter(application.filesDir), PhoneGallery(application),
-        application.cacheDir,
+        application.exportsFolder,
     )
 
     private val mutableCapture = MutableStateFlow<CaptureFlow<AndroidPhoto>?>(null)
@@ -64,7 +64,7 @@ class AppModel(
     init {
         // The process can outlive the last model, and the page versions of this one start from zero.
         PagePictures.forget()
-        viewModelScope.launch(worker) { deleteLeftFiles(application.cacheDir) }
+        viewModelScope.launch(worker) { deleteLeftFiles(application) }
         library.load()
         viewModelScope.launch {
             library.state.map { it.notice }.distinctUntilChanged().collect { notice ->
@@ -87,9 +87,10 @@ class AppModel(
     }
 
     /** Photos and PDFs that no screen can reach after the system stopped the app, or after an update from the old app. */
-    private fun deleteLeftFiles(cache: File) {
-        val prefixes = listOf(CACHED_PHOTO_PREFIX, CACHED_PDF_PREFIX)
-        cache.listFiles { file -> prefixes.any(file.name::startsWith) }?.forEach(File::delete)
+    private fun deleteLeftFiles(application: Application) {
+        application.exportsFolder.deleteRecursively()
+        val cache = application.cacheDir
+        cache.listFiles { file -> file.name.startsWith(CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
         OLD_APP_CACHE_FOLDERS.forEach { File(cache, it).deleteRecursively() }
     }
 
@@ -108,5 +109,8 @@ class AppModel(
         library.captureEnded(end)
     }
 }
+
+/** Holds unfinished exports, which backups must not take. */
+internal val Context.exportsFolder: File get() = File(noBackupFilesDir, "exports")
 
 private val OLD_APP_CACHE_FOLDERS = listOf("DocumentScanner", "Camera")
