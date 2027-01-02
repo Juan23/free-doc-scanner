@@ -96,7 +96,7 @@ struct ScanFolder {
     // An interrupted rename can leave the last published name in the backup.
     let source = files.fileExists(current) ? current : url.file("name.previous.json")
     guard let name = try? files.readJSON(String.self, from: source) else { return nil }
-    return name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : name
+    return name.trimmedLikeJavaScript.isEmpty ? nil : name
   }
 
   private static func layoutRevisions(in entries: [FolderEntry]) -> [(number: Int, url: URL)] {

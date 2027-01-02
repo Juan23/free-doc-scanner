@@ -4,7 +4,7 @@
 
 ## Photos and labels
 
-The quality set contains 12 existing SmartDoc 2015 Challenge 1 photographs from the local `smartdoc-framed` set. It includes real blur, local washout, faint print and illustrations. Each photo shows a document filling much of the frame. The harness uses the supplied frames and stores only their IDs. [Dataset reference](datasets.md#local-test-photos)
+The quality set contains 12 existing SmartDoc 2015 Challenge 1 photographs from the local `smartdoc-framed` set, which is lost. It includes real blur, local washout, faint print and illustrations. Each photo shows a document filling much of the frame. The trial used the supplied frames and stored only their IDs. [Dataset reference](datasets.md#local-test-photos)
 
 One visual pass assigned labels before the comparative run. The paired frames show the same printed page. Compare the indicated regions at native pixel size, using the sharper frame to confirm which features were present. `Blur` means visible smearing or softening of strokes. Some smearing is directional, but there is no motion telemetry to distinguish all motion blur from missed focus. `Glare` is a visible local veil that removes detail in a printed illustration. It is labeled visually and does not require the camera to clip a colour channel. `Detail` means content visible in the comparison photo is hard to distinguish. Labels can overlap.
 
@@ -20,7 +20,7 @@ The two extra controls are `background02_datasheet005` (faint diagram labels) an
 
 ## Trial check
 
-The test calls the app's `reviewPhoto` and reuses the decoded photo and its detected corners. The check reads a bilinearly sampled copy at up to 640 pixels on the long side. It insets the proposed page and measures only the tiles entirely inside it. The blur proxy is the square root of Laplacian energy divided by central-gradient energy. The glare proxy counts tiles whose RGB channels all reach 250 or higher on at least 90% of their pixels. The detail proxy is the fourth-highest tile luma standard deviation. The trial marks blur below 0.86, glare at two bright tiles and detail below 12. The blur cutoff was calibrated on one visible smear. The other cutoffs were exploratory and were fixed before reviewing aggregate results.
+The trial test called the app's `reviewPhoto` and reused the decoded photo and its detected corners. The check reads a bilinearly sampled copy at up to 640 pixels on the long side. It insets the proposed page and measures only the tiles entirely inside it. The blur proxy is the square root of Laplacian energy divided by central-gradient energy. The glare proxy counts tiles whose RGB channels all reach 250 or higher on at least 90% of their pixels. The detail proxy is the fourth-highest tile luma standard deviation. The trial marks blur below 0.86, glare at two bright tiles and detail below 12. The blur cutoff was calibrated on one visible smear. The other cutoffs were exploratory and were fixed before reviewing aggregate results.
 
 ## Quality results
 
@@ -49,15 +49,3 @@ The run used app revision `6466783`, Expo SDK 58, Node 26.9.0 and Jest 30.5.2 wi
 | Combined | 60 | 91.72 ms | 269.68 ms |
 
 #183's provisional goal is under 500 ms from shutter tap to a usable corners screen. The desktop stages omit camera capture, native rendering and touch feedback. Physical-phone baseline measurements are pending, so the effect on the 500 ms goal is unknown. [#183 baseline](scan-baseline.md)
-
-## Reproduce
-
-Run these commands from the repository root with the existing local dataset and installed dependencies.
-
-```sh
-export RETAKE_SMARTDOC="$HOME/Datasets/free-doc-scanner/smartdoc-framed"
-./node_modules/.bin/jest docs/retake.test.ts --runInBand --no-watchman
-./node_modules/.bin/tsc --noEmit
-```
-
-Jest prints each fixture's labels, candidate warnings and scores, plus timing percentiles. The suite skips when the dataset variable is absent. It reads only the 12 named JPEGs and writes no images. CanvasKit provides the actual pixel operations. A local file adapter supplies the same JPEG bytes that `reviewPhoto` would get from Expo FileSystem.

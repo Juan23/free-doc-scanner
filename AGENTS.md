@@ -6,7 +6,7 @@ This is a scanner app. Its user wants a scan: they put a page, a receipt, a form
 
 - Do not build or test for photos that a user who wants a scan does not take: a small page in a corner of the frame, a page partly outside the photo, a striped or checked tablecloth, objects in odd places next to the page. Leave such photos as the code handles them today.
 - Do not add grids of synthetic test cases (sizes times angles times backgrounds) for one rule. One test for each behaviour a real user needs.
-- Judge a change on real scans of normal pages: DocUNet and SmartDoc photos, and photos taken with the app. A change that helps only synthetic or odd photos is not worth its code.
+- Judge a change on real scans of normal pages: SmartDoc and CORD photos, and photos taken with the app. A change that helps only synthetic or odd photos is not worth its code.
 - When an edge-case rule costs scan or filter quality, speed or clear code, remove it rather than add another rule around it.
 - A review finding that only an odd or synthetic photo shows does not block: list it under "Not filed" in the pull request and move on.
 
@@ -53,6 +53,27 @@ For a store build, bump `ios.buildNumber` and `android.versionCode` in `app.json
 
 The iOS Simulator has no camera, so scanning on iOS needs a real iPhone. An Android emulator runs the camera screen and takes real photos. Start it with `-camera-back imagefile:<a 1200x1600 JPEG of a page> -gpu host`: its camera shows that picture after a few seconds, and the shutter saves it as 960x1280. The emulator reads the file again each time the camera opens, so to shoot a different page, overwrite the file and send the app to the home screen and back. Measured 2026-11-21 on the emulator's Android 16.
 
+## Native apps and the C++ engine
+
+Native apps replace the Expo app. Until both are in the stores, the Expo app stays and can still ship.
+
+- `engine/` holds the scanner's image work in C++ for both native apps. Read [its coding rules](engine/CODING_RULES.md) before a change, and run `engine/check.sh` before a pull request.
+- `apps/` holds the native apps. Read [the design rules](apps/DESIGN_RULES.md) before a change to a screen, and run `apps/check_design.sh`.
+- [Set up a Linux machine for the Android app](docs/android-linux-setup.md), then build, lint and test it there.
+- The Android unit tests load the engine on the computer. Run `apps/android/build_host_engine.sh <folder outside the repository>` first, and set `FDS_HOST_ENGINE` to that folder.
+- While both versions exist, a change to `cropcore.ts`, `crop.ts`, `upright.ts` or `cleancore.ts` also goes into the engine. This compares the two, and with `PHOTOS=<folder of JPEGs>` it compares them on real photos too:
+
+```bash
+engine/check.sh test && ENGINE=$PWD/engine/build/release/fds_cli npx jest engine/parity
+```
+
+- Test the iPhone app from `apps/ios`. For camera photos in the simulator, set `SIMCTL_CHILD_CAMERA_PHOTOS=<folder>` before `xcrun simctl launch`.
+
+```bash
+xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destination 'platform=iOS Simulator,name=iPhone 17'
+swift test --package-path Storage
+```
+
 ## Screen map
 
 `App.tsx` switches screens with state. There is no router. Scans stays mounted, and the other screens slide or fade over it (`scannerMotion.tsx`). Shared colours, corner sizes and button styles are in `scannerUi.ts`.
@@ -66,7 +87,7 @@ The iOS Simulator has no camera, so scanning on iOS needs a real iPhone. An Andr
 
 - **Capture, page editing, storage or export.** Read [scan workflows](docs/scan-workflows.md) for camera and draft recovery, editor and selection behavior, scan files, and export naming, progress and retry behavior.
 - **Page detection or perspective.** Read [crop and perspective](docs/crop.md) for the finder, straightening, edge trim and real-photo checks.
-- **Automatic rotation.** Read [orientation](docs/orientation.md) for the reader's safeguards and DocUNet commands.
+- **Automatic rotation.** Read [orientation](docs/orientation.md) for the reader's safeguards and rotation commands.
 - **Clean, Grayscale or previews.** Read [filters](docs/filters.md) for paper and artwork handling, saved filters, previews and real-photo checks.
 - **Test fixtures or scoring.** Read [local test photos](docs/datasets.md#local-test-photos) before selecting inputs or writing outputs. For physical timing or scan quality measurements, follow the [phone baseline](docs/scan-baseline.md).
 
@@ -74,12 +95,13 @@ The iOS Simulator has no camera, so scanning on iOS needs a real iPhone. An Andr
 
 No accounts, network, cloud or analytics. Don't add any. Keep private photos and test datasets outside Git and the app bundle. Never open or display payroll-register.jpg.
 
-Local datasets are under `~/Datasets/free-doc-scanner/` on `devbox.local`. See the [training dataset safeguard](docs/datasets.md#training-crop-check) before running the training crop command.
+Local datasets are under `~/.local/share/private-data/Datasets/free-doc-scanner/` on `devbox.local`. See [local test photos](docs/datasets.md#local-test-photos) for the folders and commands.
 
-- Every crop change must pass the training corner check. All 12 photos must be within 2% of the photo diagonal, with the owner's 2.2% allowance for `cord-test-01.jpg`.
-- SmartDoc framed corners. At least 89 of 95 within 2% of the photo diagonal.
-- SmartDoc perspective. At least 367 of 588 within 2% of A4 and 561 within 5%.
-- DocUNet orientation. Zero false or wrong turns. Recover at least 24 of 90 turned copies for photos 1–15, 148 of 300 for photos 16–65, and 143 of 195 flat scan copies.
+Choose realistic documents only, framed as a person who wants a scan frames them.
+
+- Page corners. At least 63 of the 64 `normal-pages` photos within 2% of the photo diagonal. Every crop change must pass this.
+- SmartDoc perspective. At least 367 of 588 within 2% of A4 and 561 within 5% (`smartdoc-sample`).
+- Rotation. Zero false or wrong turns. Recover at least 61 of 90 turned copies of the 30 sharp photos (`smartdoc-models/03-captured-nexus`) and 72 of 90 of the 30 flat pages (`smartdoc-models/02-edited`).
 
 ## Rules
 

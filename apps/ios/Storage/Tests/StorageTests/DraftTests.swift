@@ -108,14 +108,12 @@ struct DraftTests {
     let capture = try store.newDraft()
     try accept("first", "second", in: capture)
     box.processor.failCrop = { $0 == 1 }
-    let changes = Counter()
-    let queue = DraftQueue(capture) { _ in changes.count += 1 }
+    let queue = DraftQueue(capture)
     #expect(queue.status == .init(pending: 2, failedPages: []))
     let run = queue.start()
     await queue.start().value
     await run.value
     #expect(queue.status == .init(pending: 0, failedPages: [1]))
-    #expect(changes.count == 2)
     await queue.retry().value
     #expect(queue.status == .init(pending: 0, failedPages: []))
     #expect(box.processor.peak == 1)
@@ -211,7 +209,7 @@ struct DraftTests {
     box.processor.failRender = { _ in true }
     box.failMoveTo = { $0 == "p4.jpg" }
     await #expect { try await capture.finish() } throws: {
-      $0.localizedDescription == "Could not save page 3. Could not filter page 4. Tap Finish scan to retry."
+      $0.localizedDescription == "Could not save page 3. Could not filter page 4."
     }
     #expect(try box.pageNames() == ["p2.jpg", "p1.jpg", "p5.jpg", "p6.jpg"])
     #expect { try accept("late", in: capture) } throws: {

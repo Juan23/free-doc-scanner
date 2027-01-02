@@ -22,16 +22,14 @@ public final class DraftQueue {
   }
 
   private let capture: CaptureDraft
-  private let changed: @Sendable (Status) -> Void
   private var pending: [DraftPage]
   private var failed: [DraftPage] = []
   private var reviewed: (page: DraftPage, photo: ReviewedPhoto)?
   private var running: Task<Void, Never>?
   private var isPaused = false
 
-  public init(_ capture: CaptureDraft, changed: @escaping @Sendable (Status) -> Void = { _ in }) {
+  public init(_ capture: CaptureDraft) {
     self.capture = capture
-    self.changed = changed
     pending = capture.draft.pages.filter { !capture.store.files.fileExists($0.output) }
   }
 
@@ -84,7 +82,6 @@ public final class DraftQueue {
         failed.append(page)
       }
       pending.removeAll { $0 == page }
-      changed(status)
     }
     running = nil
   }

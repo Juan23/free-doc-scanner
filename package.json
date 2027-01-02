@@ -39,8 +39,7 @@
   "jest": {
     "preset": "jest-expo",
     "modulePathIgnorePatterns": [
-      "<rootDir>/\\.claude/worktrees/",
-      "<rootDir>/apps/android/"
+      "<rootDir>/\\.claude/worktrees/"
     ],
     "testPathIgnorePatterns": [
       "/node_modules/",

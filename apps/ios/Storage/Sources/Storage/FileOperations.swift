@@ -6,6 +6,13 @@ struct FolderEntry {
   var name: String { url.lastPathComponent }
 }
 
+/// Differs after any write to the file.
+struct FileVersion: Equatable {
+  let url: URL
+  let modified: Date?
+  let size: Int?
+}
+
 /// The closures are the operations that tests make fail or count.
 struct FileOperations: Sendable {
   var list: @Sendable (URL) throws -> [FolderEntry] = { folder in
@@ -26,6 +33,11 @@ struct FileOperations: Sendable {
   func folderExists(_ url: URL) -> Bool {
     var isFolder: ObjCBool = false
     return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue
+  }
+
+  func version(of url: URL) throws -> FileVersion {
+    let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+    return FileVersion(url: url, modified: attributes[.modificationDate] as? Date, size: attributes[.size] as? Int)
   }
 
   func createFolder(_ url: URL) throws {

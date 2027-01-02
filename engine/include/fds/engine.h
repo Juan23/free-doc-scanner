@@ -32,7 +32,8 @@ typedef enum {
   FDS_INTERNAL_ERROR = 4
 } fds_status;
 
-typedef enum { FDS_COLOUR = 0, FDS_GRAYSCALE = 1 } fds_tone;
+// The fixed type lets the engine refuse an unknown number. Without it, reading one is undefined.
+typedef enum : int32_t { FDS_COLOUR = 0, FDS_GRAYSCALE = 1 } fds_tone;
 
 typedef struct fds_bitmap fds_bitmap;
 typedef struct fds_clean fds_clean;
@@ -61,7 +62,8 @@ FDS_CHECKED fds_status fds_shrink(const fds_image* image, int32_t width, int32_t
 // Analyses a page once for any number of fds_clean_draw calls, which may run on several threads.
 FDS_CHECKED fds_status fds_clean_prepare(const fds_image* page, fds_clean** prepared);
 
-// `source` is the analysed page at any size. Strength runs from 0 (Light) through 1 (Normal) to 2 (Strong).
+// `source` is the analysed page at any size.
+// Strength runs from 0 (Light) through 1 (Normal) to 2 (Strong), and a value past an end counts as that end.
 FDS_CHECKED fds_status fds_clean_draw(const fds_clean* prepared, const fds_image* source, double strength,
                                       fds_tone tone, fds_bitmap** cleaned);
 

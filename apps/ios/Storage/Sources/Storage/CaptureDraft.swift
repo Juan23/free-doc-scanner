@@ -143,10 +143,10 @@ public final class CaptureDraft {
 
     let failures = [failureMessage(.save, pages: unsaved), failureMessage(.filter, pages: unfiltered)].compactMap { $0 }
     guard failures.isEmpty else {
-      throw StorageError("\(failures.joined(separator: " ")) Tap Finish scan to retry.")
+      throw StorageError(failures.joined(separator: " "))
     }
     let scan = try store.read(scan: draft.scanID).scan
-    guard !scan.pages.isEmpty else { throw StorageError("Could not read saved scan. Tap Finish scan to retry.") }
+    guard !scan.pages.isEmpty else { throw StorageError("Could not read saved scan.") }
     try store.discardDraft()
     return scan
   }

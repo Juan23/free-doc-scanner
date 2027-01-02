@@ -9,6 +9,8 @@ final class Sandbox: @unchecked Sendable {
   var failMoveTo: (String) -> Bool = { _ in false }
   var failWriteTo: (String) -> Bool = { _ in false }
   var failRemove = false
+  /// The writes, moves and removals that still work before the app stops. Nil when it keeps running.
+  var changesBeforeStop: Int?
   var listed: [String] = []
   let processor = FakeProcessor()
 
@@ -26,18 +28,29 @@ final class Sandbox: @unchecked Sendable {
       return try live.list($0)
     }
     files.move = { [unowned self] in
+      try countChange()
       if failMoveTo($1.lastPathComponent) { throw InjectedFailure() }
       try live.move($0, $1)
     }
     files.write = { [unowned self] in
+      // A stopped write leaves part of its file.
+      if changesBeforeStop == 0, !$0.isEmpty { try live.write($0.prefix(3), $1) }
+      try countChange()
       if failWriteTo($1.lastPathComponent) { throw InjectedFailure() }
       try live.write($0, $1)
     }
     files.remove = { [unowned self] in
+      try countChange()
       if failRemove { throw InjectedFailure() }
       try live.remove($0)
     }
     return files
+  }
+
+  private func countChange() throws {
+    guard let left = changesBeforeStop else { return }
+    guard left > 0 else { throw InjectedFailure() }
+    changesBeforeStop = left - 1
   }
 
   func url(_ path: String) -> URL { documents.appending(path: path, directoryHint: .notDirectory) }
@@ -77,6 +90,8 @@ final class Sandbox: @unchecked Sendable {
 final class FakeProcessor: PageProcessor, @unchecked Sendable {
   var crops: [URL] = []
   var renders: [URL] = []
+  var turns = 0
+  var failTurn: (Int) -> Bool = { _ in false }
   var failCrop: (Int) -> Bool = { _ in false }
   var failRender: (Int) -> Bool = { _ in false }
   var active = 0
@@ -98,4 +113,16 @@ final class FakeProcessor: PageProcessor, @unchecked Sendable {
     if failRender(renders.count) { throw InjectedFailure() }
     return try Data("\(filter.kind)\(filter.strength)-".utf8) + Data(contentsOf: original)
   }
+
+  func turn(jpeg: Data, clockwiseQuarterTurns: Int) async throws -> Data {
+    turns += 1
+    if failTurn(turns) { throw InjectedFailure() }
+    return Data("turn\(clockwiseQuarterTurns)-".utf8) + jpeg
+  }
+
+  func shrink(jpeg: Data, width: Int, height: Int) async throws -> Data { try blankJPEG(width, height) }
+}
+
+final class Recorder<Value>: @unchecked Sendable {
+  var values: [Value] = []
 }

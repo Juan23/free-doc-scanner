@@ -3,16 +3,16 @@ import Testing
 
 @testable import FreeDocScanner
 
-private struct Colour: Equatable {
+struct Colour: Equatable {
   var red: UInt8
   var green: UInt8
   var blue: UInt8
 }
 
-private let brick = Colour(red: 200, green: 40, blue: 10)
-private let leaf = Colour(red: 20, green: 180, blue: 60)
-private let ink = Colour(red: 30, green: 50, blue: 220)
-private let straw = Colour(red: 240, green: 210, blue: 90)
+let brick = Colour(red: 200, green: 40, blue: 10)
+let leaf = Colour(red: 20, green: 180, blue: 60)
+let ink = Colour(red: 30, green: 50, blue: 220)
+let straw = Colour(red: 240, green: 210, blue: 90)
 
 struct EngineTests {
   @Test func turnsAPhotoClockwise() throws {
@@ -47,7 +47,7 @@ struct EngineTests {
 private let bgra = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 private let rowPadding = 24
 
-private func paddedBGRAImage(_ rows: [[Colour]]) throws -> CGImage {
+func paddedBGRAImage(_ rows: [[Colour]]) throws -> CGImage {
   let context = try paddedBGRAContext(width: rows[0].count, height: rows.count)
   let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
   for (y, row) in rows.enumerated() {
@@ -59,7 +59,7 @@ private func paddedBGRAImage(_ rows: [[Colour]]) throws -> CGImage {
   return try #require(context.makeImage())
 }
 
-private func colours(of image: CGImage) throws -> [[Colour]] {
+func colours(of image: CGImage) throws -> [[Colour]] {
   let context = try paddedBGRAContext(width: image.width, height: image.height)
   context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
   let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)

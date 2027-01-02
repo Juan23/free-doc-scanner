@@ -6,7 +6,8 @@ cd "$(dirname "$0")"
 
 readonly MIN_BRANCH_COVERAGE=90
 readonly FUZZ_INPUTS=5000
-readonly BANNED='\b(hypotf?|powf?|expf?|exp2|log|log2|log10|logf|sinf?|cosf?|tanf?|a(sin|cos|tan)2?|cbrt|lerp|rand|random_device|mt19937|unordered_(map|set)|system_clock|steady_clock)\b *[({<]'
+readonly BANNED_CALLS='\b(hypot|pow|exp|exp2|expm1|log|log2|log10|log1p|a?(sin|cos|tan)h?|atan2|cbrt|lerp|erfc?|[tl]gamma|fma|s?rand|s?random|[dlm]rand48|arc4random[a-z_]*|time|clock|clock_gettime|gettimeofday)[fl]? *\('
+readonly BANNED_TYPES='\b(random_device|default_random_engine|[a-z_]*_distribution|minstd_rand0?|mt19937(_64)?|ranlux[a-z0-9_]*|knuth_b|unordered_(multi)?(map|set)|(system|steady|high_resolution)_clock)\b'
 
 readonly SKIPPED=77
 
@@ -16,12 +17,11 @@ llvm_bin() {
 LLVM="$(llvm_bin)"
 readonly LLVM
 
-# Apple's Clang has no libFuzzer, and it counts branches differently from LLVM's.
-needs_llvm_clang() {
-  if "${LLVM}clang++" --version | grep -q '^Apple'; then
-    echo "needs LLVM's Clang: run it on Linux, or install Homebrew's llvm"
-    return "$SKIPPED"
-  fi
+# Xcode keeps its LLVM tools out of PATH.
+llvm_tool() {
+  local name=$1
+  shift
+  if [[ -z $LLVM && $(uname) == Darwin ]]; then xcrun "$name" "$@"; else "$LLVM$name" "$@"; fi
 }
 
 build() {
@@ -42,9 +42,13 @@ tools() {
 check_lint() {
   tools
   local sources=(src/*.cpp tools/*.cpp)
-  build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp include/fds/*
-  if grep -nE "$BANNED" src/*; then
+  build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp tests/*.h include/fds/*
+  if grep -nE "$BANNED_CALLS|$BANNED_TYPES" src/*; then
     echo "These calls can give different results on different phones."
+    return 1
+  fi
+  if grep -nE '\b(static|thread_local)\b' src/*; then
+    echo "A static can hold changeable state: use an unnamed namespace, or constexpr outside the function."
     return 1
   fi
   if grep -nE 'NOLINT' -r src tools include | grep -vE 'NOLINT(NEXTLINE|BEGIN|END)?\([a-z0-9.,-]+\)(: .+)?' ; then
@@ -57,7 +61,10 @@ check_lint() {
   fi
   build lint
   local extra=()
-  if [[ $(uname) == Darwin ]]; then extra=(--extra-arg="-isysroot$(xcrun --show-sdk-path)"); fi
+  if [[ $(uname) == Darwin ]]; then
+    # Lambdas given to std::ranges trigger cert-err58-cpp inside Apple's own headers. Linux checks our code for it.
+    extra=(--extra-arg="-isysroot$(xcrun --show-sdk-path)" --checks=-cert-err58-cpp)
+  fi
   printf '%s\n' "${sources[@]}" |
     xargs -P 4 -n 1 build/tools/bin/clang-tidy --quiet -p build/lint ${extra[@]+"${extra[@]}"}
 }
@@ -78,18 +85,22 @@ check_threads() {
 }
 
 check_coverage() {
-  needs_llvm_clang
-  build coverage -DFDS_COVERAGE=ON -DCMAKE_BUILD_TYPE=Debug
+  build coverage -DFDS_COVERAGE=ON -DCMAKE_BUILD_TYPE=Release
   LLVM_PROFILE_FILE=build/coverage/tests.profraw build/coverage/fds_tests >/dev/null
-  "${LLVM}llvm-profdata" merge -o build/coverage/tests.profdata build/coverage/tests.profraw
-  "${LLVM}llvm-cov" report build/coverage/fds_tests -instr-profile build/coverage/tests.profdata src |
+  llvm_tool llvm-profdata merge -o build/coverage/tests.profdata build/coverage/tests.profraw
+  # Xcode's llvm-cov also counts the tests when it only gets the folder.
+  llvm_tool llvm-cov report build/coverage/fds_tests -instr-profile build/coverage/tests.profdata \
+    -ignore-filename-regex='engine/tests/' src |
     tee build/coverage/report.txt
   awk -v least="$MIN_BRANCH_COVERAGE" '$1 == "TOTAL" { found = 1; if ($NF + 0 < least) exit 1 } END { if (!found) exit 1 }' \
     build/coverage/report.txt || { echo "The tests reach less than $MIN_BRANCH_COVERAGE% of the branches."; return 1; }
 }
 
 check_fuzz() {
-  needs_llvm_clang
+  if "${LLVM}clang++" --version | grep -q '^Apple'; then
+    echo "Apple's Clang has no fuzzer. Run it on Linux, or install Homebrew's llvm."
+    return "$SKIPPED"
+  fi
   build fuzz -DFDS_FUZZ=ON -DFDS_SANITIZE=address,undefined -DFDS_DEVELOP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo
   mkdir -p build/fuzz/crashes
   build/fuzz/fds_fuzz -seed=1 -runs="$FUZZ_INPUTS" -max_len=4096 -timeout=10 -artifact_prefix=build/fuzz/crashes/ \

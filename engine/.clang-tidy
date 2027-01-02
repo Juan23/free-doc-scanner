@@ -1,8 +1,7 @@
 # The rules of CODING_RULES.md that clang-tidy can check. Every finding fails check.sh.
 # Checks that are off, and why:
 # - bugprone-easily-swappable-parameters: pixel code takes width and height, x and y; names and tests guard them.
-# - cert-err58-cpp: fires only on test registration.
-# - performance-enum-size: the C interface needs plain enums.
+# - performance-enum-size: the C interface needs int-sized enums.
 Checks: >
   -*,
   clang-analyzer-*,
@@ -25,12 +24,13 @@ Checks: >
   cppcoreguidelines-special-member-functions,
   misc-const-correctness,
   misc-no-recursion,
+  modernize-make-unique,
   modernize-use-nodiscard,
   readability-function-size,
   -bugprone-easily-swappable-parameters,
-  -cert-err58-cpp,
   -performance-enum-size
 WarningsAsErrors: '*'
 HeaderFilterRegex: 'engine/(src|include)/.*'
 CheckOptions:
+  bugprone-unused-return-value.CheckedFunctions: '^::fds::.*;^::fds_.*;^::\(anonymous namespace\)::.*'
   readability-function-size.LineThreshold: '60'

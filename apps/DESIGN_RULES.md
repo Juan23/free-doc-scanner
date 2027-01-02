@@ -15,12 +15,14 @@ Both guides change several times a year. Before you build or change a screen, op
 | Only the current design system | No Material 2. No parts that Material 3 replaced: segmented buttons, bottom app bar | No `NavigationView`, `ActionSheet` or `Alert` types, which SwiftUI replaced |
 | No layout depends on one screen size | No fixed orientation in the manifest | No `UIScreen.main` |
 | Short messages use the design system | No Android `Toast`; use a snackbar | |
-| Text can be translated | No text literal in a `Text(…)` or a content description | A string catalog, which SwiftUI fills from `Text("…")` |
+| Text can be translated | No text literal in a `Text(…)`, a content description, a snackbar or a share title. The script sees text given directly, in `String.format`, and in `append` directly in `buildString`. It can miss text in a loop, a lambda or another call, so the reviewer checks those. | A string catalog, which SwiftUI fills from `Text("…")` |
 | The camera is ours and starts in manual | No Google document scanner | No `VNDocumentCameraViewController` |
-| Scans stay on the phone | No `INTERNET` permission | No `URLSession`, no `import Network` |
+| Scans stay on the phone | `INTERNET` and `ACCESS_NETWORK_STATE` removed in the manifest with `tools:node="remove"`, also when a library adds them | No `URLSession`, no `import Network` |
 | Every warning is an error | Android Lint with the Compose checks: `warningsAsErrors = true`, `abortOnError = true`; Kotlin `allWarningsAsErrors` | `SWIFT_TREAT_WARNINGS_AS_ERRORS = YES` |
 
 A line that must break a rule ends with `design-ok:` and the reason.
+
+After a change to `check_design.sh`, run `check_design_test.sh`. It gives the script one good app and one app for each mistake.
 
 ## Checked in review
 
@@ -38,7 +40,7 @@ Both apps:
 
 Android only:
 
-- Draw behind the system bars. Keep buttons and drag targets out of the bar, cutout and back-gesture areas. The photo in corner review stays inside the gesture insets, so that a corner drag never starts a back gesture.
+- Draw behind the system bars. Keep buttons and drag targets out of the bar, cutout and back-gesture areas. The photo in corner review stays inside the gesture insets, and its corner handles exclude the system gestures, so that a corner drag never starts a back gesture.
 - Support predictive back. Use the built-in transitions.
 - Colours come from the wallpaper on Android 12 and later, and from our own scheme on older phones.
 - A top bar has at most two icon buttons. More page actions go in a toolbar at the bottom.
@@ -62,16 +64,16 @@ Manual capture is the default on both phones.
 
 | Screen | Android parts | iPhone parts |
 | --- | --- | --- |
-| **Scans** | Large flexible top app bar, adaptive grid of cards, extended floating button "Scan" that shrinks on scroll | Navigation stack with a large title, adaptive grid, prominent "Scan" button in the bottom toolbar; `ContentUnavailableView` when empty |
-| **Unfinished scan** | Card above the grid with Resume and Discard | Row above the grid with Resume and Discard |
+| **Scans** | Large flexible top app bar, adaptive grid of cards, extended floating button "Scan" that shrinks on scroll. On a turned phone: small top app bar | Navigation stack with a large title, adaptive grid, prominent "Scan" button in the bottom toolbar; `ContentUnavailableView` when empty |
+| **Unfinished scan** | Card above the grid with Resume and Discard, beside the text in a wide window | Row above the grid with Resume and Discard |
 | **Camera** | CameraX preview, our shutter, icon toggle buttons for torch and sound, close icon, page thumbnail, "Finish" text button | AVFoundation preview in a full-screen cover, our shutter, system buttons for torch and sound, Close, page thumbnail, "Finish" button |
-| **Corner review** | Top app bar, our corner handles and magnifier, button row: Retake, Next page, Finish (filled) | Our corner handles and magnifier, bottom toolbar: Retake, Next Page, Finish (prominent) |
+| **Corner review** | Top app bar, our corner handles and magnifier, button row: Retake, Next page, Finish (filled). In a window that is wider than tall: no bar, back before the photo, title and buttons after it | Our corner handles and magnifier, bottom toolbar: Retake, Next Page, Finish (prominent) |
 | **Scan detail** | Top app bar with Back, Select and More (dropdown menu: Rename, Manage pages, Delete scan); adaptive grid with an Add pages tile at the end; docked toolbar: Save JPEG, Save PDF (filled) | Navigation bar with Back, Select and More (menu: Rename, Manage Pages, Delete Scan last in red); adaptive grid with an Add Pages tile at the end; bottom toolbar: Save JPEG, Save PDF (prominent) |
 | **Select pages** | Top app bar becomes Close, "3 selected", Select all; docked toolbar: Filter, Save JPEG, Save PDF | Navigation bar becomes Cancel, "3 Selected", Select All; bottom toolbar: Filter, Save JPEG, Save PDF |
-| **Filter several pages** | Modal bottom sheet with a drag handle, filter thumbnails and slider, live page above it | Sheet at medium height with a grabber, filter thumbnails and slider, live page above it |
-| **Page editor** | Full-screen dark page, top app bar with Close and More, `HorizontalPager` with our zoom, connected button group Before / After, icon buttons for Rotate, Strength and Apply to all, filter thumbnails, slider | Full-screen cover, paged scroll view with our zoom, segmented control Before / After, bottom toolbar: Rotate, Strength, Apply to All; filter thumbnails, slider, Done (prominent) |
-| **Manage pages** | List with drag handles and a delete icon on each row | `List` in edit mode: drag to move, swipe or tap to delete |
-| **Rename** | Dialog with one text field, Cancel and Save | Alert with one text field, Cancel and Save |
+| **Filter several pages** | Modal bottom sheet with a drag handle, filter thumbnails and slider, live page above it. In a wide window: modal side sheet, live page beside it | Sheet at medium height with a grabber, filter thumbnails and slider, live page above it |
+| **Page editor** | Full-screen dark page, top app bar with Close and More, `HorizontalPager` with our zoom, connected button group Before / After, icon buttons for Rotate, Strength and Apply to all, filter thumbnails, slider | Full-screen cover, paged scroll view with our zoom, segmented control Before / After, bottom toolbar: Rotate, Strength, More with Use for New Scans, Apply to All; filter thumbnails, slider, Done (prominent) at the top right, because large text moves it into an overflow menu at the bottom |
+| **Manage pages** | List with drag handles and a delete icon on each row | `List` in edit mode: drag to move, our own minus button to delete, with a confirmation |
+| **Rename** | Dialog with one text field, Cancel and Save. On a turned phone the buttons are beside the field. A tap beside the dialog keeps it open, so a typed name is not lost | Alert with one text field, Cancel and Save |
 | **Delete a page or a scan** | Dialog: "Delete this scan?", Cancel, Delete | Confirmation dialog with a destructive Delete and Cancel |
 | **Save PDF** | System "Save to" screen (`CreateDocument`) | System file exporter |
 | **Save JPEG** | Gallery through `MediaStore` | Photos with add-only access |
@@ -94,6 +96,6 @@ Add `.md` to an Apple address, or `.md.txt` to a `developer.android.com` address
 
 Apple, under `https://developer.apple.com/design/human-interface-guidelines/`: `designing-for-ios`, `layout`, `toolbars`, `collections`, `buttons`, `menus`, `sheets`, `action-sheets`, `alerts`, `sliders`, `segmented-controls`, `progress-indicators`, `loading`, `feedback`, `playing-haptics`, `privacy`, `camera-control`, `dark-mode`, `color`, `typography`, `text-fields`, `drag-and-drop`, `gestures`, `undo-and-redo`.
 
-Material 3, under `https://m3.material.io/components/`, each with `/guidelines`: `app-bars`, `toolbars`, `extended-fab`, `cards`, `button-groups`, `icon-buttons`, `sliders`, `bottom-sheets`, `menus`, `dialogs`, `snackbar`, `progress-indicators`.
+Material 3, under `https://m3.material.io/components/`, each with `/guidelines`: `app-bars`, `toolbars`, `extended-fab`, `cards`, `button-groups`, `icon-buttons`, `sliders`, `bottom-sheets`, `side-sheets`, `menus`, `dialogs`, `snackbar`, `progress-indicators`.
 
 Android, under `https://developer.android.com/design/ui/mobile/guides/`: `layout-and-content/edge-to-edge`, `layout-and-content/adapt-layout`, `patterns/predictive-back`, `styles/color`, `styles/themes`, `foundations/translate-designs`. Compose lint: `https://developer.android.com/develop/ui/compose/tooling/lint`.

@@ -41,35 +41,6 @@ jest.mock('expo-file-system', () => {
 
 beforeEach(() => mockFiles.clear());
 
-const docunet = process.env.DOCUNET;
-(docunet ? it : it.skip)('reviews and saves each photo with one decode and the same page bytes as cropPage', async () => {
-  const { readFileSync } = jest.requireActual<{ readFileSync(path: string): Uint8Array }>('fs');
-  const { join } = jest.requireActual<{ join(...parts: string[]): string }>('path');
-  for (const name of ['11_2.jpg', '14_1.jpg', '10_1.jpg']) {
-    const uri = `file:///cache/${name}`;
-    mockFiles.set(uri, new Uint8Array(readFileSync(join(docunet!, name))));
-    const expected = 'file:///expected/p1.jpg';
-    const actual = 'file:///actual/p1.jpg';
-    await cropPage(uri, (await findPage(uri)).corners, expected);
-
-    const decode = jest.spyOn(Skia.Image, 'MakeImageFromEncoded');
-    try {
-      const photo = await reviewPhoto(uri);
-      try {
-        await photo.crop(photo.corners, actual);
-      } finally {
-        photo.dispose();
-      }
-      expect(decode).toHaveBeenCalledTimes(1);
-    } finally {
-      decode.mockRestore();
-    }
-
-    expect(mockFiles.get(actual)).toEqual(mockFiles.get(expected));
-    mockFiles.clear();
-  }
-}, 60000);
-
 const W = 900;
 const H = 1200;
 
@@ -111,6 +82,31 @@ const wholePhoto: Quad = [
   { x: W, y: H },
   { x: 0, y: H },
 ];
+
+it('reviews and saves a photo with one decode and the same page bytes as cropPage', async () => {
+  const uri = 'file:///cache/photo.jpg';
+  const expected = 'file:///cache/expected.jpg';
+  const actual = 'file:///cache/actual.jpg';
+  mockFiles.set(uri, photo(tilted, 'rgb(92,70,52)'));
+  const { corners } = await findPage(uri);
+  await cropPage(uri, corners, expected);
+
+  const decode = jest.spyOn(Skia.Image, 'MakeImageFromEncoded');
+  try {
+    const reviewed = await reviewPhoto(uri);
+    try {
+      expect(reviewed.corners).toEqual(corners);
+      await reviewed.crop(reviewed.corners, actual);
+    } finally {
+      reviewed.dispose();
+    }
+    expect(decode).toHaveBeenCalledTimes(1);
+  } finally {
+    decode.mockRestore();
+  }
+
+  expect(mockFiles.get(actual)).toEqual(mockFiles.get(expected));
+}, 30000);
 
 it('rejects cropping a reviewed photo after use or disposal', async () => {
   const uri = 'file:///cache/photo.jpg';
