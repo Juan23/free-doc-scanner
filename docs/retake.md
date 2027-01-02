@@ -1,5 +1,7 @@
 # Retake warnings at corner review (#197)
 
+History: this trial ran on the Expo app, which is no longer in the repository. The native apps show no retake warning.
+
 **Keep the existing corner review.** The offline trial missed most impaired photos and flagged two usable ones. The measured benefit falls short of the confidence needed to ship a warning.
 
 ## Photos and labels
