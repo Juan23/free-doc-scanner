@@ -67,10 +67,10 @@ Native apps replace the Expo app. Until both are in the stores, the Expo app sta
 engine/check.sh test && ENGINE=$PWD/engine/build/release/fds_cli npx jest engine/parity
 ```
 
-- Test the iPhone app from `apps/ios`. For camera photos in the simulator, set `SIMCTL_CHILD_CAMERA_PHOTOS=<folder>` before `xcrun simctl launch`.
+- Test the iPhone app from `apps/ios`. All app tests run on an iPhone and an iPad at the same time, in about 8 seconds. Do not split the tests over two simulators: that takes 4 seconds, the same as one simulator with all tests (measured 2027-01-02). For camera photos in the simulator, set `SIMCTL_CHILD_CAMERA_PHOTOS=<folder>` before `xcrun simctl launch`.
 
 ```bash
-xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destination 'platform=iOS Simulator,name=iPhone 17'
+xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destination 'platform=iOS Simulator,name=iPhone 17' -destination 'platform=iOS Simulator,name=iPad (A16)'
 swift test --package-path Storage
 ```
 

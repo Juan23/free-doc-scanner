@@ -102,7 +102,8 @@ final class CaptureTests {
     await capture.retake()
 
     let photo = Task { await capture.takePhoto() }
-    try await waitUntil { capture.isBusy }
+    // A wait with pauses can miss the short time that the photo takes.
+    while !capture.isBusy { await Task.yield() }
     await capture.cancelReplacing()
     await photo.value
     #expect(capture.pageNumber == 1)
