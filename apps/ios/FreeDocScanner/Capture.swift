@@ -235,7 +235,6 @@ final class Capture: Identifiable {
     if isTorchOn { try? await camera.setTorch(on: true) }
   }
 
-  /// On a full phone the photo stays in the draft until the next one replaces it.
   private func rejectReview() async {
     try? await capture.rejectReview()
     draft = await capture.draft

@@ -13,14 +13,18 @@ extension ScanStore {
       }
       guard let newest = manifests.max(by: { $0.revision < $1.revision }) else { return nil }
       var draft = try files.readJSON(Draft.self, from: newest.url)
-      // An older manifest can still name a photo that was rejected.
-      guard !draft.pages.isEmpty || draft.review != nil else { return nil }
       // iOS can move the app's container in an update, so saved absolute paths go stale.
       for index in draft.pages.indices {
         draft.pages[index].shot = draftFolder.file(draft.pages[index].shot.lastPathComponent)
         draft.pages[index].output = draftFolder.file(draft.pages[index].output.lastPathComponent)
       }
-      if let shot = draft.review?.shot { draft.review?.shot = draftFolder.file(shot.lastPathComponent) }
+      if let shot = draft.review?.shot {
+        let kept = draftFolder.file(shot.lastPathComponent)
+        draft.review?.shot = kept
+        // The manifest can still name a rejected photo, which is deleted.
+        if !files.fileExists(kept) { draft.review = nil }
+      }
+      guard !draft.pages.isEmpty || draft.review != nil else { return nil }
       prune(to: draft)
       return CaptureDraft(draft, store: self)
     } catch {
@@ -117,7 +121,14 @@ public final class CaptureDraft {
 
   /// Removes the photo in review and leaves the accepted pages.
   public func rejectReview() throws {
-    try change { $0.review = nil }
+    guard let shot = draft.review?.shot else { return }
+    do {
+      // Needs no space, so a full phone cannot bring the photo back.
+      try store.files.remove(shot)
+      draft.review = nil
+    } catch {
+      try change { $0.review = nil }
+    }
   }
 
   /// Saves the photo and its corners. `index` replaces that page after a retake.

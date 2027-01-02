@@ -32,6 +32,9 @@ sealed interface CaptureActivity {
     data object TakingPhoto : CaptureActivity
     data object FindingCorners : CaptureActivity
     data object OpeningPage : CaptureActivity
+
+    /** Opens the photo that was in corner review when the app stopped. The camera stays closed. */
+    data object ResumingReview : CaptureActivity
     data object PreparingPages : CaptureActivity
     data object Closing : CaptureActivity
     data class SavingPage(val page: Int, val total: Int) : CaptureActivity

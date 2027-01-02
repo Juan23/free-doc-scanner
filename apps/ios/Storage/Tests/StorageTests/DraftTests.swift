@@ -142,6 +142,19 @@ struct DraftTests {
     #expect(box.text(shot) == nil)
   }
 
+  @Test func aPhotoRejectedOnAFullPhoneDoesNotComeBack() throws {
+    let capture = try store.newDraft()
+    try accept("accepted", in: capture)
+    try capture.keepForReview(photo: Data("rejected".utf8))
+    box.failWriteTo = { _ in true }
+    try capture.rejectReview()
+    #expect(capture.draft.review == nil)
+    #expect(try resume().draft.review == nil)
+    box.failWriteTo = { _ in false }
+    try accept("next", in: capture)
+    #expect(try resume().draft.pages.map { box.text($0.shot) } == ["accepted", "next"])
+  }
+
   @Test func finishSavesOnlyAcceptedPagesAndAFailedOneResumesWithoutAReview() async throws {
     let capture = try store.newDraft()
     try accept("accepted", in: capture)

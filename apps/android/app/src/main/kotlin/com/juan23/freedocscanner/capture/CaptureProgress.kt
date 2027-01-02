@@ -84,7 +84,7 @@ private fun ProgressCard(activity: CaptureActivity) {
 private fun progressText(activity: CaptureActivity): String = when (activity) {
     CaptureActivity.TakingPhoto -> stringResource(R.string.capture_taking_photo)
     CaptureActivity.FindingCorners -> stringResource(R.string.capture_finding_corners)
-    CaptureActivity.OpeningPage -> stringResource(R.string.capture_opening_page)
+    CaptureActivity.OpeningPage, CaptureActivity.ResumingReview -> stringResource(R.string.capture_opening_page)
     CaptureActivity.PreparingPages -> stringResource(R.string.capture_preparing_pages)
     CaptureActivity.Closing -> stringResource(R.string.capture_closing)
     is CaptureActivity.SavingPage -> stringResource(R.string.page_of_pages, activity.page, activity.total)

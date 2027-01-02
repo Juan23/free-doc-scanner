@@ -71,7 +71,7 @@ class CaptureFlow<P : Photo>(
         }
     }
 
-    private fun reviewPending(pending: PendingPhoto) = act(CaptureActivity.OpeningPage, CaptureProblem.PageNotOpened) {
+    private fun reviewPending(pending: PendingPhoto) = act(CaptureActivity.ResumingReview, CaptureProblem.PageNotOpened) {
         retakenIndex = pending.replacing
         mutableState.update { it.copy(retaking = pending.replacing?.let(draft::positionOf)) }
         try {

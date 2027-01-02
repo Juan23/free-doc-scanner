@@ -1,9 +1,13 @@
 package com.juan23.freedocscanner.capture
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
+import com.juan23.freedocscanner.scan.CaptureActivity
 import com.juan23.freedocscanner.scan.CaptureState
 import com.juan23.freedocscanner.scan.Point
 import com.juan23.freedocscanner.scan.Review
@@ -40,6 +44,8 @@ fun CaptureScreen(
     Box(modifier) {
         if (review != null && reviewPicture != null) {
             CornerReviewScreen(review, reviewPicture, state.isBusy, onMoveCorner, onRetake, onNextPage, onFinish, onBack)
+        } else if (state.activity == CaptureActivity.ResumingReview) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
         } else {
             CameraScreen(
                 state,

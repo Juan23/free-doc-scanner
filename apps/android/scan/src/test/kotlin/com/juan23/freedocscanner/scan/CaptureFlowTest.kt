@@ -293,7 +293,15 @@ class CaptureFlowTest {
     fun `a first photo in corner review when the system stops the app is reviewed again and not accepted by itself`() = runTest {
         stopDuringReview(newDraft, "page")
 
-        val resumed = flow(assertNotNull(DraftStore(phone.root).read()))
+        val whileOpening = mutableListOf<CaptureActivity?>()
+        lateinit var resumed: CaptureFlow<*>
+        engine.beforeStep = { step -> if (step == "open page") whileOpening += resumed.state.value.activity }
+        resumed = CaptureFlow(
+            this, StandardTestDispatcher(testScheduler), engine, drafts, scans, assertNotNull(DraftStore(phone.root).read()),
+        )
+        resumed.start()
+        advanceUntilIdle()
+        assertEquals(listOf<CaptureActivity?>(CaptureActivity.ResumingReview), whileOpening)
         assertEquals("page", resumed.state.value.review?.photo?.content)
         assertEquals(emptyList(), resumed.state.value.pages)
         resumed.finish()
