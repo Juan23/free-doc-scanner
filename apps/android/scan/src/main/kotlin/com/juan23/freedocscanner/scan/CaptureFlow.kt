@@ -63,7 +63,23 @@ class CaptureFlow<P : Photo>(
 
     /** Continues a resumed scan where it stopped. */
     fun start() {
-        if (draft.isSaving) finish() else startCropping()
+        val pending = draft.pending
+        when {
+            draft.isSaving -> finish()
+            pending != null -> reviewPending(pending)
+            else -> startCropping()
+        }
+    }
+
+    private fun reviewPending(pending: PendingPhoto) = act(CaptureActivity.OpeningPage, CaptureProblem.PageNotOpened) {
+        retakenIndex = pending.replacing
+        mutableState.update { it.copy(retaking = pending.replacing?.let(draft::positionOf)) }
+        try {
+            openReview(pending.shot, pending.replacing ?: draft.pages.size) { photo -> photo.findPage() }
+        } catch (error: Exception) {
+            startCropping()
+            throw error
+        }
     }
 
     fun cameraOpened(camera: suspend () -> File) {
@@ -86,15 +102,27 @@ class CaptureFlow<P : Photo>(
     fun takePhoto(camera: suspend () -> File) {
         if (!state.value.canTakePhoto) return
         act(CaptureActivity.TakingPhoto, CaptureProblem.PhotoNotTaken) {
-            val file = withTimeoutOrNull(CAMERA_ANSWER_LIMIT) { photoDespiteTurn(camera) }
+            val taken = withTimeoutOrNull(CAMERA_ANSWER_LIMIT) { photoDespiteTurn(camera) }
                 ?: return@act report(CaptureProblem.CameraNotAnswering)
+            show(CaptureActivity.FindingCorners)
+            val file = keepPending(taken)
             try {
-                show(CaptureActivity.FindingCorners)
                 openReview(file, retakenIndex ?: draft.pages.size) { photo -> photo.findPage() }
             } catch (error: Exception) {
-                file.delete()
+                deleteUnlessAccepted(file)
                 throw error
             }
+        }
+    }
+
+    /** Returns the photo's place in the unfinished scan, or its old place when it cannot be stored there. */
+    private suspend fun keepPending(photo: File): File = withContext(NonCancellable) {
+        try {
+            draft = withContext(worker) { drafts.keepPending(draft, photo, retakenIndex) }
+            checkNotNull(draft.pending).shot
+        } catch (_: IOException) {
+            // On a full phone the user can still review the photo. Accepting it stores it again and reports a failure.
+            photo
         }
     }
 
@@ -172,8 +200,11 @@ class CaptureFlow<P : Photo>(
         }
     }
 
-    /** Frees the photo in memory. Call it when no screen shows this flow any more. */
-    fun close() = closeReview()
+    /** Frees the photo in memory. Call it when no screen shows this flow any more. A pending photo stays stored. */
+    fun close() {
+        val photo = freeReviewedPhoto() ?: return
+        if (photo != draft.pending?.shot) deleteUnlessAccepted(photo)
+    }
 
     fun cameraNotOpened() = report(CaptureProblem.CameraNotOpened)
 
@@ -199,15 +230,21 @@ class CaptureFlow<P : Photo>(
     }
 
     private fun closeReview() {
-        val open = reviewed ?: return
+        freeReviewedPhoto()?.let(::deleteUnlessAccepted)
+    }
+
+    private fun freeReviewedPhoto(): File? {
+        val open = reviewed ?: return null
         reviewed = null
         mutableState.update { it.copy(review = null) }
         open.photo.close()
-        deleteUnlessAccepted(open.file)
+        return open.file
     }
 
     private fun deleteUnlessAccepted(photo: File) {
-        if (draft.pages.none { it.shot == photo }) photo.delete()
+        if (draft.pages.any { it.shot == photo }) return
+        photo.delete()
+        if (photo == draft.pending?.shot) draft = draft.copy(pending = null)
     }
 
     private suspend fun keepReviewedPage() {

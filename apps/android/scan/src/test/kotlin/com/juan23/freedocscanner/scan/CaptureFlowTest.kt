@@ -276,6 +276,52 @@ class CaptureFlowTest {
         assertEquals(listOf("clean@1.0 crop first", "clean@1.0 crop second"), savedPages())
     }
 
+    /** The system stops the app: the flow ends without a word from the user. */
+    private fun TestScope.stopDuringReview(draft: Draft, photo: String, before: (CaptureFlow<*>) -> Unit = {}) {
+        val app = CoroutineScope(StandardTestDispatcher(testScheduler) + Job())
+        val flow = CaptureFlow(app, StandardTestDispatcher(testScheduler), engine, drafts, scans, draft)
+        flow.start()
+        advanceUntilIdle()
+        before(flow)
+        flow.takePhoto(camera(photo))
+        advanceUntilIdle()
+        app.cancel()
+        flow.close()
+    }
+
+    @Test
+    fun `a first photo in corner review when the system stops the app is reviewed again and not accepted by itself`() = runTest {
+        stopDuringReview(newDraft, "page")
+
+        val resumed = flow(assertNotNull(DraftStore(phone.root).read()))
+        assertEquals("page", resumed.state.value.review?.photo?.content)
+        assertEquals(emptyList(), resumed.state.value.pages)
+        resumed.finish()
+        advanceUntilIdle()
+        assertEquals(listOf("clean@1.0 crop page"), savedPages())
+        assertNull(drafts.read())
+    }
+
+    @Test
+    fun `a retake in corner review when the system stops the app still replaces its page in the scan that it is for`() = runTest {
+        val target = Draft.addingTo(existingScan(), nextPageNumber = 4, filter)
+        stopDuringReview(target, "sharp") { flow ->
+            shoot(flow, "blurred", "last")
+            flow.reviewPage(0)
+            advanceUntilIdle()
+            flow.retake()
+            advanceUntilIdle()
+        }
+
+        val resumed = flow(assertNotNull(drafts.read()))
+        assertEquals("sharp", resumed.state.value.review?.photo?.content)
+        assertEquals(2, resumed.state.value.review?.position)
+        assertEquals(listOf("blurred", "last"), resumed.state.value.pages.map { it.shot.readText() })
+        resumed.finish()
+        advanceUntilIdle()
+        assertEquals(listOf("existing", "clean@1.0 crop sharp", "clean@1.0 crop last"), savedPages("50"))
+    }
+
     @Test
     fun `a page whose crop fails is named, and Finish tries only that page again`() = runTest {
         val flow = flow()
@@ -344,7 +390,7 @@ class CaptureFlowTest {
     fun `a save that cannot be recorded keeps the accepted pages`() = runTest {
         val flow = flow()
         shoot(flow, "first")
-        val blocked = File(phone.root, "capture-draft/2.json").block()
+        val blocked = File(phone.root, "capture-draft/3.json").block()
         flow.finish()
         advanceUntilIdle()
         assertEquals(CaptureProblem.ScanNotSaved, flow.state.value.problem)
@@ -417,20 +463,24 @@ class CaptureFlowTest {
         val flow = flow()
         flow.takePhoto(camera("page"))
         advanceUntilIdle()
-        File(phone.root, "camera-page.jpg").delete()
+        val blocked = File(phone.root, "capture-draft/2.json").block()
         flow.nextPage()
         advanceUntilIdle()
-
         assertEquals(CaptureProblem.PageNotKept, flow.state.value.problem)
         assertEquals("page", flow.state.value.review?.photo?.content)
+
+        blocked.deleteRecursively()
+        flow.nextPage()
+        advanceUntilIdle()
+        assertEquals(listOf("page"), flow.state.value.pages.map { it.shot.readText() })
     }
 
     @Test
     fun `a photo that could not be stored is stored with the next try`() = runTest {
         val flow = flow()
+        val inTheWay = File(phone.root, "capture-draft").apply { writeText("no folder") }
         flow.takePhoto(camera("page"))
         advanceUntilIdle()
-        val inTheWay = File(phone.root, "capture-draft").apply { writeText("no folder") }
         flow.nextPage()
         advanceUntilIdle()
         assertEquals(CaptureProblem.PageNotKept, flow.state.value.problem)

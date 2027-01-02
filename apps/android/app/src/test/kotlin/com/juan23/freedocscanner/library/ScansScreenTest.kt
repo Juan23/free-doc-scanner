@@ -20,9 +20,13 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
 import com.juan23.freedocscanner.scan.Draft
+import com.juan23.freedocscanner.scan.DraftPage
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
 import com.juan23.freedocscanner.scan.LibraryState
+import com.juan23.freedocscanner.scan.PendingPhoto
+import com.juan23.freedocscanner.scan.Point
+import com.juan23.freedocscanner.scan.Quad
 import com.juan23.freedocscanner.scan.Scan
 import com.juan23.freedocscanner.scan.UnfinishedScan
 import com.juan23.freedocscanner.theme.AppTheme
@@ -148,6 +152,17 @@ class ScansScreenTest {
         // A card under the app bar also counts as displayed.
         val scroll = rule.onNode(hasScrollToIndexAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange]
         assertEquals(0f, scroll.value())
+    }
+
+    @Test fun `an unfinished scan counts a new photo in corner review, and not a retake of its page`() {
+        val shot = missingPage("shot.jpg")
+        var draft by mutableStateOf(ready.draft.copy(pending = PendingPhoto(shot)))
+        rule.setContent { Screen(LibraryState(isLoading = false, unfinished = UnfinishedScan.Ready(draft))) }
+        rule.onNodeWithText("1 page").assertIsDisplayed()
+
+        val page = DraftPage(shot, Quad(List(4) { Point(0.0, 0.0) }), shot)
+        draft = ready.draft.copy(pages = listOf(page), pending = PendingPhoto(shot, replacing = 0))
+        rule.onNodeWithText("1 page").assertIsDisplayed()
     }
 
     @Test fun `a new scan shows when it comes in above a scrolled list`() {

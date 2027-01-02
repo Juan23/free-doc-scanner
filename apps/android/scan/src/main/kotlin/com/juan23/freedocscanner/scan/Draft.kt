@@ -5,7 +5,10 @@ import java.io.File
 /** An accepted photo. [output] is where its cropped page goes. */
 data class DraftPage(val shot: File, val corners: Quad, val output: File)
 
-/** An unfinished scan, which is saved after each accepted photo. */
+/** A photo in corner review, which the user has not accepted yet. [replacing] is the index of the page that it retakes. */
+data class PendingPhoto(val shot: File, val replacing: Int? = null)
+
+/** An unfinished scan, which is saved after each new photo and each accepted one. */
 data class Draft(
     val revision: Int,
     val scanId: String,
@@ -18,7 +21,11 @@ data class Draft(
     val filter: Filter,
     /** True once saving has started. From then on the pages cannot change. */
     val isSaving: Boolean = false,
+    val pending: PendingPhoto? = null,
 ) {
+    /** Counts a new photo in corner review too. */
+    val photoCount: Int get() = pages.size + if (pending != null && pending.replacing == null) 1 else 0
+
     fun positionOf(index: Int): Int = firstPosition + index
 
     companion object {

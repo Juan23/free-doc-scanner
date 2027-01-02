@@ -190,7 +190,7 @@ fun UnfinishedScanCard(
         else R.string.library_unfinished,
     )
     val detail = when (unfinished) {
-        is UnfinishedScan.Ready -> unfinished.draft.pages.size.let { pluralStringResource(R.plurals.library_pages, it, it) }
+        is UnfinishedScan.Ready -> unfinished.draft.photoCount.let { pluralStringResource(R.plurals.library_pages, it, it) }
         UnfinishedScan.TargetDeleted -> stringResource(R.string.library_unfinished_target_deleted)
         UnfinishedScan.Unreadable -> null
     }

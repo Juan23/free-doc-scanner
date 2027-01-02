@@ -101,7 +101,7 @@ class AppModel(
     }
 }
 
-/** Holds each photo until its page is accepted. Android can empty the cache folder on a full phone. */
+/** Holds each photo until the unfinished scan keeps it. Android can empty the cache folder on a full phone. */
 internal val Context.photosFolder: File get() = File(noBackupFilesDir, "photos")
 
 internal fun Context.newPhotoFile(): File {
