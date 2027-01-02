@@ -23,12 +23,11 @@ A lightweight, free document scanner for iOS and Android. Scan a document and sa
 
 ## Privacy
 
-Scanning and saving happen on your phone. The app makes no network requests. It asks for the camera when you scan. On iPhone it also asks for permission to add photos, never to read them. On Android 13 and later it asks for nothing else; older Android versions show the system storage prompt the first time you save JPEGs. Scans are kept inside the app until you delete them; deleting a scan leaves files you already saved untouched. On Android the app's scans are left out of Google's device backup. On iPhone, the phone's own iCloud Backup, if you have it turned on, includes the app's scans like any other app's data.
+Scanning and saving happen on your phone. The app makes no network requests. It asks for the camera when you scan. On iPhone it also asks for permission to add photos, never to read them. On Android 10 and later it asks for nothing else; Android 9 and older show the system storage prompt the first time you save JPEGs. Scans are kept inside the app until you delete them; deleting a scan leaves files you already saved untouched. On Android the app's scans are left out of Google's device backup. On iPhone, the phone's own iCloud Backup, if you have it turned on, includes the app's scans like any other app's data.
 
 ## How saving works
 
 - **Save PDF** opens the system folder picker first. Choose a folder to create and save the PDF there. Cancel the picker to leave without creating a PDF.
-- A PDF gets its final name when saving finishes. If saving stops, you may see an `Incomplete PDF.part` file. Retry to save a fresh copy. If the folder does not allow renaming, choose another folder.
 - **Save JPEG** saves each page to Photos on iPhone or Gallery on Android.
 - Both formats export the whole scan from the detail bar. To export specific pages, tap **Select**, pick the pages and choose a format from **Save or filter**. Exports follow the saved page order.
 - Filenames use the saved scan name, with file-safe characters. The default name is `Scan YYYY-MM-DD HH.MM`. The PDF uses `<scan name>.pdf`. Each JPEG adds its position in the full scan, such as `<scan name> p3.jpg`.
