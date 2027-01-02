@@ -58,7 +58,7 @@ fun CaptureScreen(
                 viewfinder = viewfinder,
             )
         }
-        CaptureProgress(state.activity)
+        CaptureProgress(state.activity, hasProblem = state.problem != null)
     }
     state.problem?.let { CaptureProblemDialog(it, state.isStorageFull, onDismissProblem, onRetry = onFinish, onClose = onClose) }
     CaptureHaptics(state)

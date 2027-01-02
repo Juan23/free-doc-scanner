@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
@@ -18,14 +19,17 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -217,12 +221,61 @@ class CaptureScreensTest {
     @Test
     fun progressShowsOnlyAfterOneSecondWithThePageCount() {
         rule.mainClock.autoAdvance = false
-        rule.setContent { PhotoTheme { CaptureProgress(CaptureActivity.SavingPage(2, 5)) } }
+        rule.setContent { PhotoTheme { CaptureProgress(CaptureActivity.SavingPage(2, 5), hasProblem = false) } }
 
         rule.mainClock.advanceTimeBy(900)
         rule.onNodeWithText("Page 2 of 5").assertDoesNotExist()
         rule.mainClock.advanceTimeBy(200)
         rule.onNodeWithText("Page 2 of 5").assertExists()
+    }
+
+    @Test
+    fun theCoverStaysUnderTheProblemThatEndsALongCapture() {
+        var activity by mutableStateOf<CaptureActivity?>(CaptureActivity.TakingPhoto)
+        var hasProblem by mutableStateOf(false)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { PhotoTheme { CaptureProgress(activity, hasProblem, Modifier.testTag("cover")) } }
+        rule.mainClock.advanceTimeBy(1_200)
+
+        rule.runOnIdle {
+            hasProblem = true
+            activity = null
+        }
+        rule.mainClock.advanceTimeBy(100)
+        rule.onNodeWithTag("cover").assertExists()
+        rule.onNodeWithText("Hold still").assertDoesNotExist()
+
+        rule.mainClock.autoAdvance = true
+        rule.runOnIdle { hasProblem = false }
+        rule.onNodeWithTag("cover").assertDoesNotExist()
+    }
+
+    @Test
+    fun theCoverStaysUnderTheProblemWhenThePhoneTurns() {
+        var activity by mutableStateOf<CaptureActivity?>(CaptureActivity.TakingPhoto)
+        val screen = StateRestorationTester(rule)
+        rule.mainClock.autoAdvance = false
+        screen.setContent { PhotoTheme { CaptureProgress(activity, hasProblem = activity == null, Modifier.testTag("cover")) } }
+        rule.mainClock.advanceTimeBy(1_200)
+        rule.runOnIdle { activity = null }
+        rule.mainClock.autoAdvance = true
+
+        screen.emulateSavedInstanceStateRestore()
+
+        rule.onNodeWithTag("cover").assertExists()
+    }
+
+    @Test
+    fun aProblemAfterAShortCaptureBringsNoCover() {
+        var activity by mutableStateOf<CaptureActivity?>(CaptureActivity.TakingPhoto)
+        rule.mainClock.autoAdvance = false
+        rule.setContent { PhotoTheme { CaptureProgress(activity, hasProblem = activity == null, Modifier.testTag("cover")) } }
+        rule.mainClock.advanceTimeBy(500)
+
+        rule.runOnIdle { activity = null }
+        rule.mainClock.advanceTimeBy(2_000)
+
+        rule.onNodeWithTag("cover").assertDoesNotExist()
     }
 
     @Test
