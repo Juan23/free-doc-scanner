@@ -74,6 +74,8 @@ xcodebuild test -project FreeDocScanner.xcodeproj -scheme FreeDocScanner -destin
 swift test --package-path Storage
 ```
 
+**Known limit:** the iPhone camera has never run on a real iPhone, because there is none. Focus, torch, full-size photos and their rotation are not tested. Write "Not tested on a real iPhone" in the release notes until a real iPhone has passed the [phone baseline](docs/scan-baseline.md).
+
 ## Screen map
 
 `App.tsx` switches screens with state. There is no router. Scans stays mounted, and the other screens slide or fade over it (`scannerMotion.tsx`). Shared colours, corner sizes and button styles are in `scannerUi.ts`.
@@ -95,7 +97,11 @@ swift test --package-path Storage
 
 No accounts, network, cloud or analytics. Don't add any. Keep private photos and test datasets outside Git and the app bundle. Never open or display payroll-register.jpg.
 
-Local datasets are under `~/.local/share/private-data/Datasets/free-doc-scanner/` on `devbox.local`. See [local test photos](docs/datasets.md#local-test-photos) for the folders and commands.
+Local datasets are under `~/.local/share/private-data/Datasets/free-doc-scanner/` on `devbox.local`. See [local test photos](docs/datasets.md#local-test-photos) for the folders. This command checks the limits below, and the receipt and filter limits, on the engine:
+
+```bash
+engine/check.sh photos "$HOME/.local/share/private-data/Datasets/free-doc-scanner"
+```
 
 Choose realistic documents only, framed as a person who wants a scan frames them.
 

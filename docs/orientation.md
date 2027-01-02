@@ -70,9 +70,7 @@ Latency, peak memory and release package size remain unmeasured on iOS and Andro
 ## Score rotation
 
 ```sh
-data="$HOME/.local/share/private-data/Datasets/free-doc-scanner"
-SHARP_PHOTOS="$data/smartdoc-models/03-captured-nexus" npx jest uprightphotos.test.ts --runInBand
-FLAT_PAGES="$data/smartdoc-models/02-edited" npx jest uprightphotos.test.ts --runInBand
+engine/check.sh photos "$HOME/.local/share/private-data/Datasets/free-doc-scanner"
 ```
 
-The test accepts `OUT` for per-case tab-separated results.
+The command turns each straightened photo and each flat page by 0, 90, 180 and 270 degrees and gives each copy to the engine's reader. It names each page that the reader left or turned the wrong way.

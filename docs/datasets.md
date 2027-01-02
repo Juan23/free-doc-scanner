@@ -9,19 +9,19 @@ The photos come from two sets. Both are CC BY 4.0, so credit the authors:
 - [SmartDoc 2015 Challenge 1](https://github.com/jchazalon/smartdoc15-ch1-dataset), J.-C. Burie et al., ICDAR 2015.
 - [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2), by the [CORD](https://github.com/clovaai/cord) authors.
 
-Set `data` first, then run the command of the folder you need:
+This command checks the engine on all of these folders except `smartdoc-frames/`. It prints the score and the limit of each check, and names each photo that missed. It fails on a missed limit, a missing folder or a wrong number of photos.
 
 ```sh
-data="$HOME/.local/share/private-data/Datasets/free-doc-scanner"
+engine/check.sh photos "$HOME/.local/share/private-data/Datasets/free-doc-scanner"
 ```
 
-- `normal-pages/`: 64 SmartDoc photos of flat A4 pages on 3 desks, framed as a person frames a scan, with true corners in `corners.json`. `SELECTION.txt` gives the rules for the choice. `NORMAL_PAGES="$data/normal-pages" npx jest cropcore.test.ts -t "normal pages"` scores the page corners. `OUT=<file>` writes a line for each photo, and a picture of each miss beside it.
-- `normal-receipts/`: 61 CORD receipts, each whole and on a table or plain cloth. `SELECTION.txt` gives the rules. `COLOUR="$data/normal-receipts" npx jest colourphotos.test.ts -t "cropped background"` crops each photo as the app does, runs Clean and Grayscale, and fails where flat areas that were even in the photo come out in blocks. `COLOUR_OUT=<folder>` writes each crop and filtered page. It flags 1 of the 61 photos (2027-01-01). It works with any folder of photos.
-- `smartdoc-models/03-captured-nexus/`: 30 sharp SmartDoc photos of pages. `SHARP_PHOTOS="$data/smartdoc-models/03-captured-nexus" npx jest uprightphotos.test.ts` scores rotation after the app's crop.
-- `smartdoc-models/02-edited/`: the same 30 SmartDoc pages as flat images. `FLAT_PAGES="$data/smartdoc-models/02-edited" npx jest uprightphotos.test.ts` scores rotation.
-- `smartdoc-sample/`: 588 SmartDoc video frames with true corners. `SMARTDOC="$data/smartdoc-sample" npx jest smartdoc.test.ts` scores the page shape.
+- `normal-pages/`: 64 SmartDoc photos of flat A4 pages on 3 desks, framed as a person frames a scan, with true corners in `corners.json`. `SELECTION.txt` gives the rules for the choice. The check scores the page corners. It also measures the faint dotted guides on `background03-tax001.jpg`.
+- `normal-receipts/`: 61 CORD receipts, each whole and on a table or plain cloth. `SELECTION.txt` gives the rules. The check crops each photo as the app does, runs Clean and Grayscale, and counts the photos where flat areas that were even come out in blocks. 1 of the 61 photos did (2027-01-01), so 1 is the limit.
+- `smartdoc-models/03-captured-nexus/`: 30 sharp SmartDoc photos of pages. The check scores rotation on the straightened page.
+- `smartdoc-models/02-edited/`: the same 30 SmartDoc pages as flat images. The check scores rotation.
+- `smartdoc-sample/`: 588 SmartDoc video frames with true corners. The check scores the page shape.
 - `smartdoc-frames/`: the SmartDoc frames that `normal-pages` comes from.
-- `cord-test/images/` and `cord-validation/images/`: 100 CORD receipts each, the source of `normal-receipts`. `CORD="$data/cord-test/images" npx jest cropcore.test.ts colourphotos.test.ts -t "phone shadow|shadowed"` checks the receipts with a phone shadow. Receipt `058` fails the corner check on this copy (2027-01-01).
+- `cord-test/images/` and `cord-validation/images/`: 100 CORD receipts each, the source of `normal-receipts`. The check finds the corners of 5 `cord-test` receipts with a phone shadow, filters `032`, and finds the corners of `009` and `010` of `cord-validation`. Receipt `058` fails the corner check on this copy (2027-01-01), so only `058` may miss.
 
 The owner's training photos and the `smartdoc-framed`, `normal-bench`, `colour-pages` and DocUNet sets are lost, so results on them in these documents are history.
 

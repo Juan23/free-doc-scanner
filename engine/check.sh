@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Every check that CODING_RULES.md promises. Runs on macOS and Linux.
 # Usage: ./check.sh [lint|test|memory|threads|coverage|fuzz]...   With no name, all of them run side by side.
+#        ./check.sh photos <datasets folder>   Checks the limits for real photos (docs/datasets.md).
 set -euo pipefail
+readonly CALLER_FOLDER=$PWD
 cd "$(dirname "$0")"
 
 readonly MIN_BRANCH_COVERAGE=90
@@ -40,7 +42,6 @@ tools() {
 }
 
 check_lint() {
-  tools
   local sources=(src/*.cpp tools/*.cpp)
   build/tools/bin/clang-format --dry-run --Werror src/* tools/* tests/*.cpp tests/*.h include/fds/*
   if grep -nE "$BANNED_CALLS|$BANNED_TYPES" src/*; then
@@ -72,6 +73,15 @@ check_lint() {
 check_test() {
   build release
   build/release/fds_tests
+  build/tools/bin/python -B photos/photos_test.py build/release/fds_cli
+}
+
+check_photos() {
+  local datasets
+  datasets="$(cd "$CALLER_FOLDER" && cd "${1:?Give the datasets folder.}" && pwd)"
+  tools
+  build release
+  build/tools/bin/python -B photos/photos.py build/release/fds_cli "$datasets"
 }
 
 check_memory() {
@@ -110,8 +120,15 @@ check_fuzz() {
 
 main() {
   mkdir -p build
+  if [[ ${1:-} == photos ]]; then
+    shift
+    check_photos "$@"
+    return
+  fi
   local names=("$@")
   if [[ $# -eq 0 ]]; then names=(lint test memory threads coverage fuzz); fi
+  # Lint and test share these, so they are installed before the checks run side by side.
+  if [[ " ${names[*]} " == *" lint "* || " ${names[*]} " == *" test "* ]]; then tools; fi
   local jobs=()
   for name in "${names[@]}"; do
     "check_$name" >"build/check-$name.txt" 2>&1 &
