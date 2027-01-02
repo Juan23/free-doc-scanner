@@ -76,10 +76,11 @@ class ChosenPdfTest {
     }
 
     @Test
-    fun `an old document that does not come back is reported as lost`() {
+    fun `an old document that does not come back is reported as lost, and leaves no broken one`() {
         UnsyncedDisk.errors += listOf(OsConstants.ENOSPC, OsConstants.ENOSPC)
 
         assertTrue(assertFailsWith<OldPdfLost> { pdf.replaceWith(newPdf) }.isStorageFull)
+        assertEquals("", document.readText())
     }
 
     @Test

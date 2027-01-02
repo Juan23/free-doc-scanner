@@ -10,9 +10,23 @@ import java.io.FileDescriptor
 /** Returns once the bytes are on the disk. Shared folders accept every write, and report a full phone only then. */
 internal fun File.copyToShared(destination: ParcelFileDescriptor) =
     ParcelFileDescriptor.AutoCloseOutputStream(destination).use { out ->
-        inputStream().use { it.copyTo(out) }
-        syncIfOnDisk(out.fd)
+        try {
+            inputStream().use { it.copyTo(out) }
+            syncIfOnDisk(out.fd)
+        } catch (error: Exception) {
+            // Android's Downloads app needs space when the file closes. On a full phone it stops, and then deletes nothing.
+            empty(out.fd, error)
+            throw error
+        }
     }
+
+private fun empty(file: FileDescriptor, error: Exception) {
+    try {
+        Os.ftruncate(file, 0)
+    } catch (notEmptied: ErrnoException) {
+        error.addSuppressed(notEmptied)
+    }
+}
 
 private fun syncIfOnDisk(file: FileDescriptor) {
     try {
