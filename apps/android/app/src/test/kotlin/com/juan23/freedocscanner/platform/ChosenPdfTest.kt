@@ -24,7 +24,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], shadows = [UnsyncedDisk::class, WatchedClient::class])
+@Config(sdk = [36], shadows = [UnsyncedDisk::class, WatchedClient::class, BrokenDownload::class])
 class ChosenPdfTest {
     @get:Rule val folder = TemporaryFolder()
 
@@ -40,7 +40,11 @@ class ChosenPdfTest {
         )
     }
 
-    @After fun forgetErrors() = UnsyncedDisk.reset()
+    @After
+    fun forgetErrors() {
+        UnsyncedDisk.reset()
+        BrokenDownload.isBroken = false
+    }
 
     @Before
     fun setUp() {
@@ -192,6 +196,28 @@ class ChosenPdfTest {
         pdf.deleteIfEmpty()
 
         assertFalse(document.exists())
+    }
+
+    @Test
+    fun `a files app that stops before it deletes the empty document is asked again`() {
+        document.writeText("")
+        provider.deadDeletions = 1
+
+        pdf.deleteIfEmpty()
+
+        assertFalse(document.exists())
+    }
+
+    @Test
+    fun `a cloud document whose download stops is not replaced and not deleted`() {
+        provider.brokenDownload = "a longer"
+        assertFailsWith<IOException> { pdf.replaceWith(newPdf) }
+
+        provider.brokenDownload = ""
+        assertFailsWith<IOException> { pdf.replaceWith(newPdf) }
+        assertFailsWith<IOException> { pdf.deleteIfEmpty() }
+
+        assertEquals("a longer old document", document.readText())
     }
 
     @Test

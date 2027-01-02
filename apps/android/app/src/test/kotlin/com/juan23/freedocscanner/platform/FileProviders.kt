@@ -10,6 +10,11 @@ import android.os.DeadObjectException
 import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
+import java.io.IOException
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowParcelFileDescriptor
 
 /** A MediaStore that keeps its pictures in [folder]. */
 internal class MediaProvider : ContentProvider() {
@@ -52,12 +57,31 @@ internal class MediaProvider : ContentProvider() {
     ): Cursor? = null
 }
 
+/** Robolectric's pipes do not carry the error of the writer. */
+@Implements(ParcelFileDescriptor::class)
+internal class BrokenDownload : ShadowParcelFileDescriptor() {
+    @Implementation
+    fun checkError() {
+        if (isBroken) throw IOException("No network")
+    }
+
+    companion object {
+        var isBroken = false
+    }
+}
+
 /** The phone's files app with one document. */
 internal class DocumentProvider : ContentProvider() {
     lateinit var document: File
     var failingWrites = 0
     var isReadable = true
     var isWritable = true
+
+    /** How many deletions find that the files app has just stopped. */
+    var deadDeletions = 0
+
+    /** What the reader of a cloud document gets before the download stops. */
+    var brokenDownload: String? = null
 
     /** How many writes cut the document and then do not open it. */
     var cutsWithoutOpening = 0
@@ -76,6 +100,13 @@ internal class DocumentProvider : ContentProvider() {
             throw DeadObjectException()
         }
         if (mode == "r" && !isReadable) throw FileNotFoundException("Write only")
+        brokenDownload?.takeIf { mode == "r" }?.let { start ->
+            val (reader, writer) = ParcelFileDescriptor.createReliablePipe()
+            FileOutputStream(writer.fileDescriptor).write(start.toByteArray())
+            writer.close()
+            BrokenDownload.isBroken = true
+            return reader
+        }
         if (mode != "r" && !isWritable) throw FileNotFoundException("Read only")
         if (mode != "r" && hidesAfterWrite) isReadable = false
         if (mode != "r" && cutsWithoutOpening > 0) {
@@ -92,6 +123,10 @@ internal class DocumentProvider : ContentProvider() {
     }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        if (deadDeletions > 0) {
+            deadDeletions--
+            throw DeadObjectException()
+        }
         // DocumentsContract.METHOD_DELETE_DOCUMENT is hidden.
         if (method == "android:deleteDocument") document.delete()
         return null

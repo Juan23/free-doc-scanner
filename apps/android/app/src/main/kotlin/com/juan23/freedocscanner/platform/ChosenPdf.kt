@@ -3,7 +3,6 @@ package com.juan23.freedocscanner.platform
 import android.content.ContentResolver
 import android.net.Uri
 import android.os.SystemClock
-import android.provider.DocumentsContract
 import com.juan23.freedocscanner.scan.OldPdf
 import com.juan23.freedocscanner.scan.OldPdfNotKept
 import com.juan23.freedocscanner.scan.PdfTarget
@@ -47,7 +46,7 @@ class ChosenPdf(
     /** False when the app that holds the document lets nobody read it. */
     private fun readInto(copy: File): Boolean {
         val document = openToRead() ?: return false
-        document.use { opened -> opened.stream().use { from -> copy.outputStream().use { from.copyTo(it) } } }
+        document.use { opened -> copy.outputStream().use { to -> opened.read { it.copyTo(to) } } }
         return true
     }
 
@@ -74,7 +73,7 @@ class ChosenPdf(
     /** Null when the document cannot be read. */
     private fun holds(content: File): Boolean? = try {
         openToRead()?.use { document ->
-            document.stream().buffered().use { actual -> content.inputStream().buffered().use { hasSameBytes(actual, it) } }
+            content.inputStream().buffered().use { expected -> document.read { hasSameBytes(it.buffered(), expected) } }
         }
     } catch (_: Exception) {
         null
@@ -93,8 +92,8 @@ class ChosenPdf(
         OpenDocument.open(resolver, uri, "wt") ?: throw IOException("Could not open the chosen file")
 
     override fun deleteIfEmpty() {
-        val isEmpty = openToRead()?.use { document -> document.stream().use { it.read() == -1 } } ?: return
-        if (isEmpty && !DocumentsContract.deleteDocument(resolver, uri)) throw IOException("Could not delete the empty PDF")
+        val isEmpty = openToRead()?.use { document -> document.read { it.read() == -1 } } ?: return
+        if (isEmpty) OpenDocument.delete(resolver, uri)
     }
 
     private companion object {
