@@ -80,6 +80,11 @@ public final class Exporter {
 
   /// Removes exported files, also those that a stopped app left. Call it when the app starts, never during an export.
   public func removeFiles() { try? files.remove(folder) }
+
+  /// Removes the photos and PDFs that the Expo app left. It deleted them only at its next start.
+  public func removeExpoFiles(from caches: URL = .cachesDirectory) {
+    for name in ["Camera", "DocumentScanner"] { try? files.remove(caches.folder(name)) }
+  }
 }
 
 extension Scan {

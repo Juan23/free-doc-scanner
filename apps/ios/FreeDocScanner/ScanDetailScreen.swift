@@ -4,22 +4,21 @@ import SwiftUI
 struct ScanDetailScreen: View {
   let scan: Scan
   @Environment(AppState.self) private var app
-  /// Nil outside Select mode.
-  @State private var picked: Set<URL>?
   @State private var isConfirmingDelete = false
   @State private var isRenaming = false
   @State private var name = ""
 
   var body: some View {
     @Bindable var app = app
+    let picked = app.picked
     ScrollView {
       PageGrid {
         ForEach(Array(scan.pages.enumerated()), id: \.element) { index, page in
           PageCell(page: page, number: index + 1, isPicked: picked?.contains(page))
             .onTapGesture { tap(page) }
-            .onLongPressGesture { picked = (picked ?? []).union([page]) }
+            .onLongPressGesture { app.picked = (picked ?? []).union([page]) }
             .accessibilityAction { tap(page) }
-            .accessibilityAction(named: "Select") { picked = (picked ?? []).union([page]) }
+            .accessibilityAction(named: "Select") { app.picked = (picked ?? []).union([page]) }
         }
         if picked == nil { addPagesTile }
       }
@@ -33,9 +32,8 @@ struct ScanDetailScreen: View {
     .toolbar(app.filtering == nil ? .automatic : .hidden, for: .navigationBar, .bottomBar)
     .sheet(item: $app.filtering) { FilterSheet(filtering: $0) }
     .onAppear { app.notice = nil }
-    .onChange(of: picked) { app.notice = nil }
     .sensoryFeedback(.selection, trigger: picked)
-    .navigationTitle(picked.map { Text("\($0.count) Selected") } ?? Text(scan.title()))
+    .navigationTitle(picked.map { Text("\(scan.pages(in: $0).count) Selected") } ?? Text(scan.title()))
     .navigationBarTitleDisplayMode(.inline)
     .navigationBarBackButtonHidden(picked != nil)
     .toolbar {
@@ -53,8 +51,8 @@ struct ScanDetailScreen: View {
   }
 
   private func tap(_ page: URL) {
-    guard let picked else { return app.openEditor(at: page, in: scan) }
-    self.picked = picked.symmetricDifference([page])
+    guard let picked = app.picked else { return app.openEditor(at: page, in: scan) }
+    app.picked = picked.symmetricDifference([page])
   }
 
   private var addPagesTile: some View {
@@ -66,7 +64,7 @@ struct ScanDetailScreen: View {
 
   @ToolbarContentBuilder private var pageBar: some ToolbarContent {
     ToolbarItem(placement: .topBarTrailing) {
-      Button("Select") { picked = [] }
+      Button("Select") { app.picked = [] }
     }
     ToolbarItem(placement: .topBarTrailing) {
       Menu("More", systemImage: "ellipsis") {
@@ -87,15 +85,16 @@ struct ScanDetailScreen: View {
 
   @ToolbarContentBuilder private func selectionBar(_ picked: Set<URL>) -> some ToolbarContent {
     ToolbarItem(placement: .cancellationAction) {
-      Button("Cancel") { self.picked = nil }
+      Button("Cancel") { app.picked = nil }
     }
     ToolbarItem(placement: .topBarTrailing) {
-      Button("Select All") { self.picked = Set(scan.pages) }
+      Button("Select All") { app.picked = Set(scan.pages) }
         .disabled(picked.count == scan.pages.count)
     }
   }
 
   @ToolbarContentBuilder private var bottomBar: some ToolbarContent {
+    let picked = app.picked
     let pages = picked.map(scan.pages(in:)) ?? scan.pages
     let isDisabled = pages.isEmpty || app.isBusy
     ToolbarItemGroup(placement: .bottomBar) {

@@ -12,6 +12,7 @@ struct FreeDocScannerApp: App {
         .task {
           // Here and not in `load`, which the user can repeat during an export.
           await app.exporter.removeFiles()
+          await app.exporter.removeExpoFiles()
           await app.load()
         }
     }

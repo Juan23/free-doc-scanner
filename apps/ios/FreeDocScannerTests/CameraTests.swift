@@ -59,6 +59,13 @@ final class CameraTests {
     await #expect(throws: CameraError.photoFailed) { try await onePhoto.takePhoto(shutterSound: false) }
   }
 
+  @Test func onlyAnUltraWideThatFocusesCloserTakesClosePhotos() {
+    #expect(focusesCloser(ultraWide: 20, wide: 150))
+    #expect(!focusesCloser(ultraWide: 150, wide: 120))
+    // AVFoundation reports -1 for an unknown distance.
+    #expect(!focusesCloser(ultraWide: -1, wide: 120))
+  }
+
   private func savePhoto(_ name: String, width: CGFloat) throws -> Data {
     let size = CGSize(width: width, height: 4)
     let jpeg = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 1) {
