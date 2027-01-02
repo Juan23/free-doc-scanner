@@ -89,6 +89,20 @@ class ManagePagesScreenTest {
         assertEquals(listOf("move p0.jpg to 39"), events)
     }
 
+    @Test fun `the first page stays under the finger that carries it down`() {
+        show(Scan("1604432520000", "Taxes", List(40) { missingPage("p$it.jpg") }))
+        val twoRows = top("Move page 3") - top("Move page 1")
+        val before = top("Move page 1")
+
+        rule.onNodeWithContentDescription("Move page 1").performTouchInput { down(center) }
+        repeat(20) {
+            rule.onRoot().performTouchInput { moveBy(Offset(0f, twoRows / 20)) }
+            rule.waitForIdle()
+        }
+
+        assertEquals(before + twoRows, top("Move page 3"), absoluteTolerance = 60f)
+    }
+
     @Test fun `a page gives a haptic when it is picked up and at each new place`() {
         val haptics = RecordedHaptics()
         show(haptics = haptics)

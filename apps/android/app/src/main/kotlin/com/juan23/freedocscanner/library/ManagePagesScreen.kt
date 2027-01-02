@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -89,10 +90,7 @@ fun ManagePagesScreen(
         val before = drag ?: return
         val after = change(before)
         drag = after
-        if (after.target == before.target) return
-        // The list follows its first row when that row moves, unless it is told to stay.
-        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        if (after.target != before.target) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
     }
     if (drag != null) {
         LaunchedEffect(listState) {
@@ -120,6 +118,13 @@ fun ManagePagesScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { bars ->
+        // The list follows its first row when that row moves, unless it is told to stay together with the new order.
+        DisposableEffect(drag?.target) {
+            if (drag != null) {
+                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+            onDispose {}
+        }
         LazyColumn(
             // A drag that starts in the Back gesture area would go to the system.
             Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.systemGestures.only(WindowInsetsSides.Horizontal)),
