@@ -13,6 +13,7 @@ struct FreeDocScannerApp: App {
           // Here and not in `load`, which the user can repeat during an export.
           await app.exporter.removeFiles()
           await app.exporter.removeExpoFiles()
+          Capture.removeLeftPhotos()
           await app.load()
         }
     }
