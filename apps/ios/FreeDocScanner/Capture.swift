@@ -37,7 +37,7 @@ final class Capture: Identifiable {
   private(set) var progress: Progress?
   private(set) var isBusy = false
   /// True from Finish to the saved scan, or to a problem. The live picture stays away.
-  private(set) var isFinishing = false
+  private(set) var isFinishing: Bool
   var failure: Failure?
 
   private let capture: CaptureDraft
@@ -47,7 +47,10 @@ final class Capture: Identifiable {
   init(_ capture: CaptureDraft, camera: any Camera) async {
     self.capture = capture
     self.camera = camera
-    draft = await capture.draft
+    let savedDraft = await capture.draft
+    draft = savedDraft
+    // A resumed save runs at once, and the camera screen shows before it starts.
+    isFinishing = savedDraft.isFinalizing
     queue = await DraftQueue(capture)
     queueStatus = await queue.status
     camera.onProblem = { [weak self] in self?.cameraChanged($0) }
@@ -202,7 +205,10 @@ final class Capture: Identifiable {
         }
       } catch {
         draft = await capture.draft
-        if !canChangePages { camera.stop() }
+        if !canChangePages {
+          replacing = nil
+          camera.stop()
+        }
         throw error
       }
     }

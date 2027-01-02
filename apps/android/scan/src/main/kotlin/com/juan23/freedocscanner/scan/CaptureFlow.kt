@@ -273,7 +273,8 @@ class CaptureFlow<P : Photo>(
         }
         if (!withContext(worker) { publisher.hasTarget(draft) }) return report(CaptureProblem.TargetDeleted)
         if (!draft.isSaving) draft = withContext(worker) { drafts.save(draft.copy(isSaving = true, pending = null)) }
-        mutableState.update { it.copy(isSaving = true) }
+        retakenIndex = null
+        mutableState.update { it.copy(isSaving = true, retaking = null) }
         val result = withContext(worker) {
             publisher.publish(draft) { page -> show(CaptureActivity.SavingPage(page, draft.pages.size)) }
                 .also { if (it is DraftPublisher.Result.Published) drafts.discard() }

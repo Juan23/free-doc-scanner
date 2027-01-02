@@ -111,7 +111,7 @@ struct CameraScreen: View {
       Toggle(
         "Sound", systemImage: hasSound ? "speaker.wave.2.fill" : "speaker.slash.fill",
         isOn: Binding { hasSound } set: { capture.hasSound = $0 })
-      if capture.camera.hasTorch {
+      if capture.camera.hasTorch, capture.canChangePages {
         let isOn = capture.isTorchOn
         Toggle(
           "Torch", systemImage: isOn ? "flashlight.on.fill" : "flashlight.off.fill",
@@ -175,19 +175,10 @@ private struct Viewfinder: View {
       .opacity(isLive ? (capture.stage == .takingPhoto ? 0.5 : 1) : 0)
       .accessibilityHidden(true)
       .overlay {
-        switch capture.cameraStatus {
-        case .refused:
-          notice(Text("Camera access is off.")) {
-            Button("Open Settings") {
-              if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
-            }
-          }
-        case .failed(let error):
-          notice(Text(error.localizedDescription)) {
-            Button("Retry") { Task { await capture.startCamera() } }
-          }
-        case .opening, .ready:
-          EmptyView()
+        if capture.canChangePages {
+          cameraNotice
+        } else {
+          notice(Text("Saving has started, so you cannot add photos. Tap Finish to try again.")) {}
         }
       }
       .overlay(alignment: .bottom) {
@@ -201,6 +192,23 @@ private struct Viewfinder: View {
             .padding()
         }
       }
+  }
+
+  @ViewBuilder private var cameraNotice: some View {
+    switch capture.cameraStatus {
+    case .refused:
+      notice(Text("Camera access is off.")) {
+        Button("Open Settings") {
+          if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
+        }
+      }
+    case .failed(let error):
+      notice(Text(error.localizedDescription)) {
+        Button("Retry") { Task { await capture.startCamera() } }
+      }
+    case .opening, .ready:
+      EmptyView()
+    }
   }
 
   private var isLive: Bool { capture.cameraStatus == .ready && capture.canChangePages }
