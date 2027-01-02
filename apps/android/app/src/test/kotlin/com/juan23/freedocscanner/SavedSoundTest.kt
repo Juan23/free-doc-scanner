@@ -5,7 +5,6 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.juan23.freedocscanner.scan.PdfTarget
 import java.io.File
-import java.io.OutputStream
 import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -28,9 +27,9 @@ class SavedSoundTest {
         waitFor { !model.library.state.value.isBusy && !model.library.state.value.isLoading }
         model.library.dismissNotice()
         model.library.savePdf(listOf(page), object : PdfTarget {
-            override fun open() = OutputStream.nullOutputStream()
+            override fun replaceWith(pdf: File) = Unit
 
-            override fun delete() = Unit
+            override fun deleteIfEmpty() = Unit
         })
         waitFor { model.library.state.value.notice != null }
     }

@@ -175,6 +175,27 @@ class CaptureFlowTest {
     }
 
     @Test
+    fun `a full phone is the cause when a page is not prepared and when a photo is not read`() = runTest {
+        val flow = flow()
+        flow.takePhoto(camera("page"))
+        advanceUntilIdle()
+        engine.beforeStep = { throw IOException("write failed: ENOSPC (No space left on device)") }
+        flow.finish()
+        advanceUntilIdle()
+        assertIs<CaptureProblem.PagesNotPrepared>(flow.state.value.problem)
+        assertTrue(flow.state.value.isStorageFull)
+
+        flow.takePhoto(camera("next"))
+        advanceUntilIdle()
+        assertEquals(CaptureProblem.PhotoNotTaken, flow.state.value.problem)
+        assertTrue(flow.state.value.isStorageFull)
+        engine.beforeStep = { throw IOException("Broken") }
+        flow.takePhoto(camera("last"))
+        advanceUntilIdle()
+        assertFalse(flow.state.value.isStorageFull)
+    }
+
+    @Test
     fun `a photo that cannot be read is reported and removed`() = runTest {
         engine.broken += "dark"
         val flow = flow()

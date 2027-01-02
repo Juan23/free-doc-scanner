@@ -9,8 +9,8 @@ import androidx.exifinterface.media.ExifInterface
 import com.juan23.freedocscanner.scan.JpegPart
 import com.juan23.freedocscanner.scan.hasJpegMarker
 import com.juan23.freedocscanner.scan.jpegParts
+import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.OutputStream
 
 internal object Jpeg {
     private const val QUALITY = 90
@@ -48,10 +48,13 @@ internal object Jpeg {
     }
 
     /** Closes [picture] before it encodes, because the encoder needs its own copy. */
-    fun encode(picture: Pixels, jpeg: OutputStream) {
+    fun encode(picture: Pixels): ByteArray {
         val bitmap = picture.use { it.toBitmap() }
-        val isWritten = bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
+        // Android hides the error of a stream that writes to a full phone, so the JPEG goes to memory first.
+        val jpeg = ByteArrayOutputStream()
+        val isEncoded = bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, jpeg)
         bitmap.recycle()
-        if (!isWritten) throw IOException("Could not write the JPEG")
+        if (!isEncoded) throw IOException("Could not encode the JPEG")
+        return jpeg.toByteArray()
     }
 }

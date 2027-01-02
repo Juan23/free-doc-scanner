@@ -26,12 +26,13 @@ class LibraryProblemDialogTest {
     private val events = mutableListOf<String>()
     private val ready = UnfinishedScan.Ready(Draft.forNewScan("1", Filter(FilterKind.CLEAN)))
 
-    private fun show(problem: LibraryProblem, unfinished: UnfinishedScan? = null, canRetry: Boolean = false) =
+    private fun show(problem: LibraryProblem, unfinished: UnfinishedScan? = null, canRetry: Boolean = false, isStorageFull: Boolean = false) =
         rule.setContent {
             AppTheme {
                 LibraryProblemDialog(
                     problem = problem,
                     unfinished = unfinished,
+                    isStorageFull = isStorageFull,
                     onRetry = if (canRetry) ({ events += "retry" }) else null,
                     onResume = { events += "resume" },
                     onDiscard = { events += "discard" },
@@ -59,6 +60,12 @@ class LibraryProblemDialogTest {
 
         rule.onNodeWithText("Could not save 3 JPEGs").assertIsDisplayed()
         rule.onNodeWithText("2 pages are in the gallery.").assertIsDisplayed()
+    }
+
+    @Test fun `a full phone is named beside what it stopped`() {
+        show(LibraryProblem.JpegsNotSaved(saved = 1, remaining = listOf(File("p2.jpg"))), isStorageFull = true)
+
+        rule.onNodeWithText("1 page is in the gallery.\nThe phone is full. Free some space, then try again.").assertIsDisplayed()
     }
 
     @Test fun `an unfinished scan in the way can be resumed`() {

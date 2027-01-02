@@ -53,7 +53,7 @@ fun rememberExports(library: ScanLibrary): Exports {
     var isGalleryRefused by rememberSaveable { mutableStateOf(false) }
 
     val placeQuestion = rememberLauncherForActivityResult(CreateDocument("application/pdf")) { place ->
-        if (place != null) library.savePdf(askedPaths.map(::File), ChosenPdf(context.contentResolver, place))
+        if (place != null) library.savePdf(askedPaths.map(::File), ChosenPdf(context.contentResolver, place, context.cacheDir))
     }
     val galleryQuestion = rememberLauncherForActivityResult(RequestPermission()) { isGranted ->
         if (!isGranted) {

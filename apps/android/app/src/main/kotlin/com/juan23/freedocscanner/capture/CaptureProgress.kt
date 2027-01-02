@@ -80,6 +80,7 @@ private fun progressText(activity: CaptureActivity): String = when (activity) {
 @Composable
 fun CaptureProblemDialog(
     problem: CaptureProblem,
+    isStorageFull: Boolean,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
@@ -125,6 +126,7 @@ fun CaptureProblemDialog(
             action = R.string.camera_close to onClose
         }
     }
+    if (isStorageFull) help = listOfNotNull(help, stringResource(R.string.phone_full)).joinToString("\n")
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {

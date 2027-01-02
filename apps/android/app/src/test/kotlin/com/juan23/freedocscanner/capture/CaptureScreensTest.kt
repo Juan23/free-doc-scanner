@@ -229,10 +229,10 @@ class CaptureScreensTest {
     fun aSaveProblemSaysWhichPagesFailedAndRetries() {
         val problem = CaptureProblem.PagesNotSaved(unsaved = listOf(2, 3), unfiltered = listOf(5))
         rule.setContent {
-            PhotoTheme { CaptureProblemDialog(problem, { events += "dismiss" }, { events += "retry" }, { events += "close" }) }
+            PhotoTheme { CaptureProblemDialog(problem, isStorageFull = true, { events += "dismiss" }, { events += "retry" }, { events += "close" }) }
         }
 
-        rule.onNodeWithText("Pages 2, 3 are not saved.\nPage 5 is saved without its filter.").assertExists()
+        rule.onNodeWithText("Pages 2, 3 are not saved.\nPage 5 is saved without its filter.\nThe phone is full. Free some space, then try again.").assertExists()
         rule.onNodeWithText("Retry").performClick()
 
         assertEquals(listOf("retry"), events)

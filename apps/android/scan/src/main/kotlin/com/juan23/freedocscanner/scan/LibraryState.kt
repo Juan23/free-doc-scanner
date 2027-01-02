@@ -7,6 +7,8 @@ data class LibraryState(
     /** Newest first. */
     val scans: List<Scan> = emptyList(),
     val isLoading: Boolean = true,
+    /** Scans that left the list, which other scans can still join while [isLoading]. */
+    val goneIds: Set<String> = emptySet(),
     /** True when an unfinished rotation hides pages. Loading again tries to finish it. */
     val hasHiddenPages: Boolean = false,
     val unfinished: UnfinishedScan? = null,
@@ -16,11 +18,16 @@ data class LibraryState(
     val pageVersions: Map<File, Int> = emptyMap(),
     val activity: LibraryActivity? = null,
     val problem: LibraryProblem? = null,
+    /** True when [problem] came from a full phone. */
+    val isStorageFull: Boolean = false,
     val notice: Notice? = null,
 ) {
     val isBusy: Boolean get() = activity != null
 
     fun scan(id: String): Scan? = scans.firstOrNull { it.id == id }
+
+    /** False while the scan can still load. */
+    fun isGone(id: String): Boolean = scan(id) == null && (!isLoading || id in goneIds)
 }
 
 sealed interface UnfinishedScan {

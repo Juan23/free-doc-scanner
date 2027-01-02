@@ -54,11 +54,20 @@ internal class MediaProvider : ContentProvider() {
 /** The phone's files app with one document. */
 internal class DocumentProvider : ContentProvider() {
     lateinit var document: File
+    var failingWrites = 0
+    var isReadable = true
 
     override fun onCreate() = true
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(document, ParcelFileDescriptor.parseMode(mode))
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        if (mode == "r" && !isReadable) throw FileNotFoundException("Write only")
+        if (mode != "r" && failingWrites > 0) {
+            failingWrites--
+            document.writeText("")
+            return ParcelFileDescriptor.open(document, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        return ParcelFileDescriptor.open(document, ParcelFileDescriptor.parseMode(mode))
+    }
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         // DocumentsContract.METHOD_DELETE_DOCUMENT is hidden.

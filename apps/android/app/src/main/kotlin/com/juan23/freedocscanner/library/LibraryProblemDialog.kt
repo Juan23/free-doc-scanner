@@ -23,6 +23,7 @@ import com.juan23.freedocscanner.scan.UnfinishedScan
 fun LibraryProblemDialog(
     problem: LibraryProblem,
     unfinished: UnfinishedScan?,
+    isStorageFull: Boolean,
     onRetry: (() -> Unit)?,
     onResume: () -> Unit,
     onDiscard: () -> Unit,
@@ -40,12 +41,15 @@ fun LibraryProblemDialog(
         )
         return
     }
-    val detail = problemDetail(problem, unfinished)
+    val detail = listOfNotNull(
+        problemDetail(problem, unfinished),
+        if (isStorageFull) stringResource(R.string.phone_full) else null,
+    ).joinToString("\n")
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = modifier,
         title = { Text(problemTitle(problem)) },
-        text = detail?.let { { Text(it) } },
+        text = if (detail.isEmpty()) null else ({ Text(detail) }),
         confirmButton = {
             when {
                 blocking is UnfinishedScan.Ready ->

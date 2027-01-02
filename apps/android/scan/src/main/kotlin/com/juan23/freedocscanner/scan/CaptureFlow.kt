@@ -49,7 +49,7 @@ class CaptureFlow<P : Photo>(
 
     /** The photo of the page that was accepted last, which saves a second decode. */
     private var decoded: Pair<DraftPage, P>? = null
-    private val failedCrops = mutableSetOf<DraftPage>()
+    private val failedCrops = mutableMapOf<DraftPage, Exception>()
     private var cropping: Job? = null
     private var isCroppingPaused = false
 
@@ -219,7 +219,7 @@ class CaptureFlow<P : Photo>(
         reviewed = null
         retakenIndex = null
         deleteUnlessAccepted(open.file)
-        failedCrops.retainAll(draft.pages.toSet())
+        failedCrops.keys.retainAll(draft.pages.toSet())
         mutableState.update { it.copy(review = null, retaking = null) }
         showPages()
         startCropping()
@@ -229,8 +229,10 @@ class CaptureFlow<P : Photo>(
         failedCrops.clear()
         startCropping().join()
         showPages()
-        val unprepared = positionsOf(failedCrops)
-        if (unprepared.isNotEmpty()) return report(CaptureProblem.PagesNotPrepared(unprepared))
+        val unprepared = positionsOf(failedCrops.keys)
+        if (unprepared.isNotEmpty()) {
+            return report(CaptureProblem.PagesNotPrepared(unprepared), failedCrops.values.any { it.isStorageFull })
+        }
         if (!withContext(worker) { publisher.hasTarget(draft) }) return report(CaptureProblem.TargetDeleted)
         if (!draft.isSaving) draft = withContext(worker) { drafts.save(draft.copy(isSaving = true)) }
         mutableState.update { it.copy(isSaving = true) }
@@ -241,8 +243,10 @@ class CaptureFlow<P : Photo>(
         when (result) {
             is DraftPublisher.Result.Published ->
                 mutableState.update { it.copy(end = CaptureEnd.Saved(result.scan, draft.addsToScan)) }
-            is DraftPublisher.Result.Failed ->
-                report(CaptureProblem.PagesNotSaved(positionsOf(result.unsaved), positionsOf(result.unfiltered)))
+            is DraftPublisher.Result.Failed -> report(
+                CaptureProblem.PagesNotSaved(positionsOf(result.unsaved), positionsOf(result.unfiltered)),
+                result.isStorageFull,
+            )
         }
     }
 
@@ -282,8 +286,8 @@ class CaptureFlow<P : Photo>(
                     part.publishAs(page.output)
                 }
             }
-        } catch (_: Exception) {
-            failedCrops += page
+        } catch (error: Exception) {
+            failedCrops[page] = error
             showPages()
             return
         }
@@ -309,7 +313,8 @@ class CaptureFlow<P : Photo>(
 
     private fun show(activity: CaptureActivity) = mutableState.update { it.copy(activity = activity) }
 
-    private fun report(problem: CaptureProblem) = mutableState.update { it.copy(problem = problem) }
+    private fun report(problem: CaptureProblem, isStorageFull: Boolean = false) =
+        mutableState.update { it.copy(problem = problem, isStorageFull = isStorageFull) }
 
     /** Runs one action at a time. A press during another action does nothing. */
     private fun act(activity: CaptureActivity, problem: CaptureProblem, action: suspend () -> Unit) {
@@ -329,8 +334,8 @@ class CaptureFlow<P : Photo>(
             action()
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
-            report(problem)
+        } catch (error: Exception) {
+            report(problem, error.isStorageFull)
         }
     }
 }

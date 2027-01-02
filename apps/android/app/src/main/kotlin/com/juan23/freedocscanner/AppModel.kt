@@ -9,6 +9,7 @@ import com.juan23.freedocscanner.engine.EnginePreviews
 import com.juan23.freedocscanner.engine.PhoneEngine
 import com.juan23.freedocscanner.platform.PhoneGallery
 import com.juan23.freedocscanner.platform.playSavedSound
+import com.juan23.freedocscanner.scan.CACHED_PDF_PREFIX
 import com.juan23.freedocscanner.scan.CaptureEnd
 import com.juan23.freedocscanner.scan.CaptureFlow
 import com.juan23.freedocscanner.scan.DefaultFilter
@@ -42,6 +43,7 @@ class AppModel(
 
     val library = ScanLibrary(
         viewModelScope, worker, engine, scans, drafts, DefaultFilter(application.filesDir), PhoneGallery(application),
+        application.cacheDir,
     )
 
     private val mutableCapture = MutableStateFlow<CaptureFlow<AndroidPhoto>?>(null)
@@ -62,7 +64,7 @@ class AppModel(
     init {
         // The process can outlive the last model, and the page versions of this one start from zero.
         PagePictures.forget()
-        viewModelScope.launch(worker) { deleteLeftPhotos(application.cacheDir) }
+        viewModelScope.launch(worker) { deleteLeftFiles(application.cacheDir) }
         library.load()
         viewModelScope.launch {
             library.state.map { it.notice }.distinctUntilChanged().collect { notice ->
@@ -84,9 +86,11 @@ class AppModel(
         mutableSaved.value = null
     }
 
-    /** The camera's files that no screen can reach after the system stopped the app. */
-    private fun deleteLeftPhotos(cache: File) {
-        cache.listFiles { file -> file.name.startsWith(CACHED_PHOTO_PREFIX) }?.forEach(File::delete)
+    /** Photos and PDFs that no screen can reach after the system stopped the app, or after an update from the old app. */
+    private fun deleteLeftFiles(cache: File) {
+        val prefixes = listOf(CACHED_PHOTO_PREFIX, CACHED_PDF_PREFIX)
+        cache.listFiles { file -> prefixes.any(file.name::startsWith) }?.forEach(File::delete)
+        OLD_APP_CACHE_FOLDERS.forEach { File(cache, it).deleteRecursively() }
     }
 
     private suspend fun capture(draft: Draft) {
@@ -104,3 +108,5 @@ class AppModel(
         library.captureEnded(end)
     }
 }
+
+private val OLD_APP_CACHE_FOLDERS = listOf("DocumentScanner", "Camera")

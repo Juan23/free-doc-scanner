@@ -14,7 +14,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -24,8 +27,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.LibraryActivity
+import com.juan23.freedocscanner.scan.LibraryState
 import com.juan23.freedocscanner.scan.Notice
 import com.juan23.freedocscanner.shownAfterDelay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 /** Covers the screen once [activity] has lasted a second. Shorter work shows nothing. */
 @Composable
@@ -80,6 +88,23 @@ private fun activityTitle(activity: LibraryActivity): String = stringResource(
         is LibraryActivity.SavingJpeg -> R.string.library_saving_jpeg
     },
 )
+
+/** Only what happens while this is on the screen vibrates, so a turn of the phone repeats nothing. */
+@Composable
+fun LibraryHaptics(state: LibraryState) {
+    val haptics = LocalHapticFeedback.current
+    val current by rememberUpdatedState(state)
+    LaunchedEffect(haptics) {
+        launch {
+            snapshotFlow { current.problem }.drop(1).filterNotNull().collect {
+                haptics.performHapticFeedback(HapticFeedbackType.Reject)
+            }
+        }
+        snapshotFlow { current.notice }.drop(1).filter { it is Notice.PdfSaved || it is Notice.JpegsSaved }.collect {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        }
+    }
+}
 
 /** Shows [notice] in the snackbar of [hostState], then calls [onShown]. */
 @Composable

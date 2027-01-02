@@ -1,6 +1,5 @@
 package com.juan23.freedocscanner.scan
 
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlin.test.assertEquals
@@ -26,6 +25,7 @@ class ScanLibraryTest {
     private val drafts by lazy { DraftStore(phone.root) }
     private val defaultFilter by lazy { DefaultFilter(phone.root) }
     private val gallery = FakeGallery()
+    private val cache by lazy { phone.newFolder("cache") }
     private val light = Filter(FilterKind.CLEAN, 0.0)
 
     private class FakeGallery : Gallery {
@@ -39,10 +39,13 @@ class ScanLibraryTest {
     }
 
     private fun TestScope.library() =
-        ScanLibrary(this, StandardTestDispatcher(testScheduler), engine, scans, drafts, defaultFilter, gallery).also {
+        newLibrary(scans).also {
             it.load()
             advanceUntilIdle()
         }
+
+    private fun TestScope.newLibrary(scans: ScanStore) =
+        ScanLibrary(this, StandardTestDispatcher(testScheduler), engine, scans, drafts, defaultFilter, gallery, cache)
 
     private val ScanLibrary.only get() = state.value.scans.single()
 
@@ -310,39 +313,86 @@ class ScanLibraryTest {
     }
 
     @Test
+    fun `a full phone is the cause of a failed filter and a failed rotation, and another fault is not`() = runTest {
+        saveScan("100", "a", "b")
+        val library = library()
+        val isFullAfter = { action: () -> Unit ->
+            action()
+            advanceUntilIdle()
+            assertNotNull(library.state.value.problem)
+            library.state.value.isStorageFull
+        }
+        val page = library.only.pages.first()
+        engine.beforeStep = { throw IOException("Could not write", IOException("write failed: ENOSPC (No space left on device)")) }
+
+        assertTrue(isFullAfter { library.applyFilter(library.only, library.only.pages, light) })
+        assertTrue(isFullAfter { library.rotate(page, Turns()) })
+        engine.beforeStep = { throw IOException("Broken") }
+        assertFalse(isFullAfter { library.rotate(page, Turns()) })
+    }
+
+    @Test
+    fun `a scan that is deleted while older ones load is gone at once`() = runTest {
+        listOf("100", "200", "300").forEach { saveScan(it, "a") }
+        lateinit var library: ScanLibrary
+        val seen = mutableListOf<String>()
+        library = newLibrary(object : ScanStore by scans {
+            override fun read(id: String): StoredScan? {
+                when (id) {
+                    "200" -> library.delete(assertNotNull(library.state.value.scan("300")))
+                    "100" -> seen += listOf("300", "100").filter(library.state.value::isGone)
+                }
+                return scans.read(id)
+            }
+        })
+        library.load()
+        advanceUntilIdle()
+
+        assertEquals(listOf("300"), seen)
+        assertEquals(listOf("200", "100"), library.state.value.scans.map(Scan::id))
+    }
+
+    private class FakePdfTarget : PdfTarget {
+        var content: ByteArray? = null
+        var isDeletedIfEmpty = false
+
+        override fun replaceWith(pdf: File) {
+            content = pdf.readBytes()
+        }
+
+        override fun deleteIfEmpty() {
+            isDeletedIfEmpty = true
+        }
+    }
+
+    @Test
     fun `a PDF goes to the chosen file`() = runTest {
         saveScan("100", "a")
         val library = library()
         library.only.pages.single().writeBytes(jpegOf(20, 30))
-        val file = ByteArrayOutputStream()
-        library.savePdf(library.only.pages, object : PdfTarget {
-            override fun open() = file
-
-            override fun delete() = error("Deleted a good PDF")
-        })
+        val target = FakePdfTarget()
+        library.savePdf(library.only.pages, target)
         advanceUntilIdle()
 
         assertEquals(Notice.PdfSaved, library.state.value.notice)
-        assertEquals(1, Loader.loadPDF(file.toByteArray()).use { it.numberOfPages })
+        assertEquals(1, Loader.loadPDF(assertNotNull(target.content)).use { it.numberOfPages })
+        assertFalse(target.isDeletedIfEmpty)
+        assertEquals(emptyList(), cache.list().orEmpty().toList())
     }
 
     @Test
-    fun `a PDF that fails leaves no file`() = runTest {
-        saveScan("100", "not a JPEG")
-        var isDeleted = false
-        val target = object : PdfTarget {
-            override fun open() = ByteArrayOutputStream()
-
-            override fun delete() {
-                isDeleted = true
-            }
-        }
+    fun `a PDF that fails does not touch the content of the chosen file`() = runTest {
+        saveScan("100", "a", "not a JPEG")
         val library = library()
+        library.only.pages.first().writeBytes(jpegOf(20, 30))
+        val target = FakePdfTarget()
         library.savePdf(library.only.pages, target)
         advanceUntilIdle()
 
         assertEquals(LibraryProblem.PdfNotSaved, library.state.value.problem)
-        assertTrue(isDeleted)
+        assertNull(target.content)
+        assertTrue(target.isDeletedIfEmpty)
+        assertEquals(emptyList(), cache.list().orEmpty().toList())
     }
 
     @Test
