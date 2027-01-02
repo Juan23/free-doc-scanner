@@ -2,7 +2,7 @@
 
 ## Local test photos
 
-Real document photos for testing the scanner on the Mac. They stay outside Git and the app bundle. They are on this Mac (`devbox.local`) in `~/.local/share/private-data/Datasets/free-doc-scanner/`.
+Real document photos for testing the scanner on the Mac. They stay outside Git and the app bundle. They are on the m5pro (`Juans-MacBook-Pro.local`) in `~/.local/share/private-data/Datasets/free-doc-scanner/`.
 
 The photos come from two sets. Both are CC BY 4.0, so credit the authors:
 
