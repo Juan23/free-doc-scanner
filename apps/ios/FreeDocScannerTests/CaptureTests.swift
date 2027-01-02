@@ -223,6 +223,17 @@ final class CaptureTests {
     #expect(app.version(of: app.scans[0].pages[0]) > 0)
   }
 
+  @Test func aResumedSaveThatFailsShowsTheCameraScreenAgain() async throws {
+    try putDraft(shot: Data("not a photo".utf8), isFinalizing: true)
+    await app.resumeScan()
+    let capture = try #require(app.capture)
+    #expect(capture.isFinishing)
+
+    await app.finishCapture()
+    #expect(capture.failure != nil)
+    #expect(!capture.isFinishing)
+  }
+
   @Test func keepShowsThePagesThatAFailedFinishHasSaved() async throws {
     try savePhotos(300)
     try put("documents/scans/1000/p1.jpg", Data("x".utf8))

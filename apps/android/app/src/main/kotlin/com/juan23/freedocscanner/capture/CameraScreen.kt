@@ -82,7 +82,8 @@ private fun ScreenStaysTurned() {
 }
 
 /**
- * The camera with our shutter. [viewfinder] draws the live picture, and only while [access] is granted.
+ * The camera with our shutter. [viewfinder] draws the live picture, and only while [access] is granted and
+ * saving has not started.
  * [isCameraReady] is true while that picture moves.
  */
 @Composable

@@ -255,7 +255,7 @@ class CaptureScreensTest {
 
         state = state.copy(isSaving = true)
         reason.assertIsDisplayed()
-        rule.onNodeWithContentDescription("Take photo").assertIsNotEnabled()
+        rule.onNodeWithContentDescription("Torch").assertDoesNotExist()
     }
 
     @Test

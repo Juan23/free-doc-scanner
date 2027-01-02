@@ -111,7 +111,7 @@ struct CameraScreen: View {
       Toggle(
         "Sound", systemImage: hasSound ? "speaker.wave.2.fill" : "speaker.slash.fill",
         isOn: Binding { hasSound } set: { capture.hasSound = $0 })
-      if capture.camera.hasTorch {
+      if capture.camera.hasTorch, capture.canChangePages {
         let isOn = capture.isTorchOn
         Toggle(
           "Torch", systemImage: isOn ? "flashlight.on.fill" : "flashlight.off.fill",
