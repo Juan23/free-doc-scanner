@@ -66,13 +66,12 @@ struct ScanFolder {
 
   /// Changes the visible order while each surviving page keeps its file.
   mutating func apply(_ edit: PageEdit, to page: URL) throws {
-    guard !hasPendingRotation else { throw StorageError("could not recover rotation") }
+    guard !hasPendingRotation else { throw StorageError("Some pages are hidden because a rotation did not finish.") }
     guard let index = pages.firstIndex(where: { $0.url == page }) else {
       throw StorageError("This page is no longer in the scan.")
     }
     switch edit {
     case .delete:
-      guard pages.count > 1 else { throw StorageError("Use Delete scan to remove the last page.") }
       removed.insert(pages.remove(at: index).number)
     case .move(let requested):
       let target = min(pages.count - 1, max(0, requested))
