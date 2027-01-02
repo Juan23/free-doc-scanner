@@ -78,7 +78,7 @@ Manual capture is the default on both phones.
 | **Save PDF** | System "Save to" screen (`CreateDocument`) | System file exporter |
 | **Save JPEG** | Gallery through `MediaStore` | Photos with add-only access |
 | **Progress** | Linear indicator with "Page 2 of 5" | `ProgressView` with "Page 2 of 5" |
-| **Saved** | Snackbar | One line above the toolbar and the success haptic |
+| **Saved** | Snackbar and the confirm haptic | One line above the toolbar and the success haptic |
 | **Could not save** | Dialog that says what failed, with Retry | Alert that says what failed, with Retry |
 
 A new one-page scan opens in the page editor with Save JPEG and Save PDF there, in place of Done.

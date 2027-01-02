@@ -15,6 +15,8 @@ data class CaptureState<out P : Photo>(
     /** True once saving has started. From then on only saving again is possible. */
     val isSaving: Boolean = false,
     val problem: CaptureProblem? = null,
+    /** True when [problem] came from a full phone. */
+    val isStorageFull: Boolean = false,
     val end: CaptureEnd? = null,
 ) {
     val isBusy: Boolean get() = activity != null || end != null

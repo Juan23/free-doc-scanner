@@ -36,7 +36,7 @@ class Exports(
 ) {
     /** Null when [problem] is not about an export. */
     fun retry(problem: LibraryProblem, state: LibraryState): (() -> Unit)? = when (problem) {
-        LibraryProblem.PdfNotSaved -> savePdfAgain
+        is LibraryProblem.PdfNotSaved -> savePdfAgain
         is LibraryProblem.JpegsNotSaved ->
             state.scans.find { it.pages.containsAll(problem.remaining) }?.let { scan -> { saveJpegs(scan, problem.remaining) } }
         else -> null
@@ -53,7 +53,7 @@ fun rememberExports(library: ScanLibrary): Exports {
     var isGalleryRefused by rememberSaveable { mutableStateOf(false) }
 
     val placeQuestion = rememberLauncherForActivityResult(CreateDocument("application/pdf")) { place ->
-        if (place != null) library.savePdf(askedPaths.map(::File), ChosenPdf(context.contentResolver, place))
+        if (place != null) library.savePdf(askedPaths.map(::File), ChosenPdf(context.contentResolver, place, context.exportsFolder))
     }
     val galleryQuestion = rememberLauncherForActivityResult(RequestPermission()) { isGranted ->
         if (!isGranted) {

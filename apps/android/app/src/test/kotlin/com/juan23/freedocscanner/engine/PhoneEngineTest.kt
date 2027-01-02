@@ -8,6 +8,8 @@ import androidx.exifinterface.media.ExifInterface
 import com.juan23.freedocscanner.scan.Filter
 import com.juan23.freedocscanner.scan.FilterKind
 import com.juan23.freedocscanner.scan.Quad
+import com.juan23.freedocscanner.scan.isStorageFull
+import java.io.File
 import java.io.IOException
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -15,6 +17,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,6 +34,17 @@ class PhoneEngineTest {
 
     private val engine = PhoneEngine()
     private val wholePage = quad(0 to 0, PAGE_WIDTH to 0, PAGE_WIDTH to PAGE_HEIGHT, 0 to PAGE_HEIGHT)
+
+    @Test
+    fun `a page that does not fit on the phone fails with the reason of the phone`() {
+        val fullDisk = File("/dev/full")
+        assumeTrue("Only Linux has a disk that is always full", fullDisk.exists())
+        val photo = textPage().saveTo(folder.newFile())
+
+        val error = assertFailsWith<IOException> { engine.clean(photo, Filter(FilterKind.CLEAN, 0.5), fullDisk) }
+
+        assertTrue(error.isStorageFull)
+    }
 
     @Test
     fun `finds a page on a dark desk`() {

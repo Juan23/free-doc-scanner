@@ -7,7 +7,11 @@ import java.io.IOException
 internal class DraftPublisher(private val scans: ScanStore, private val editor: PageEditor) {
     sealed interface Result {
         class Published(val scan: Scan) : Result
-        class Failed(val unsaved: List<DraftPage>, val unfiltered: List<DraftPage>) : Result
+        class Failed(
+            val unsaved: List<DraftPage>,
+            val unfiltered: List<DraftPage>,
+            val isStorageFull: Boolean,
+        ) : Result
     }
 
     /** False when the scan that the pages were for is gone. */
@@ -17,22 +21,25 @@ internal class DraftPublisher(private val scans: ScanStore, private val editor: 
         val folder = scans.folder(draft.scanId).apply(File::createFolder)
         val unsaved = mutableListOf<DraftPage>()
         val unfiltered = mutableListOf<DraftPage>()
+        var isStorageFull = false
         for ((index, page) in draft.pages.withIndex()) {
             onPage(index + 1)
             val saved = File(folder, "p${draft.firstFileNumber + index}.jpg")
             try {
                 if (!saved.isFile) copy(page.output, saved)
-            } catch (_: IOException) {
+            } catch (error: IOException) {
                 unsaved += page
+                isStorageFull = isStorageFull || error.isStorageFull
                 continue
             }
             try {
                 editor.applyFilter(saved, draft.filter)
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 unfiltered += page
+                isStorageFull = isStorageFull || error.isStorageFull
             }
         }
-        if (unsaved.isNotEmpty() || unfiltered.isNotEmpty()) return Result.Failed(unsaved, unfiltered)
+        if (unsaved.isNotEmpty() || unfiltered.isNotEmpty()) return Result.Failed(unsaved, unfiltered, isStorageFull)
         val scan = scans.read(draft.scanId)?.scan?.takeIf { it.pages.isNotEmpty() }
         return Result.Published(scan ?: throw IOException("Could not read the saved scan"))
     }

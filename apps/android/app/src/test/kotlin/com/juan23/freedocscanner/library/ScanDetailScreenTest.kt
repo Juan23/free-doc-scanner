@@ -44,12 +44,12 @@ class ScanDetailScreenTest {
 
     private fun names(pages: List<File>) = pages.joinToString(" ") { it.name }
 
-    private fun show(scan: Scan = this.scan) = rule.setContent {
+    private fun show(scan: Scan = this.scan, isBusy: Boolean = false) = rule.setContent {
         AppTheme {
             ScanDetailScreen(
                 scan = scan,
                 pageVersions = emptyMap(),
-                isBusy = false,
+                isBusy = isBusy,
                 onBack = { events += "back" },
                 onOpenPage = { events += "open $it" },
                 onAddPages = { events += "add" },
@@ -186,5 +186,38 @@ class ScanDetailScreenTest {
         rule.onNodeWithText("Delete").performClick()
 
         assertEquals(listOf("delete"), events)
+    }
+
+    @Test fun `a tap on a page does nothing while the app is busy, and Back still works`() {
+        show(isBusy = true)
+
+        rule.onNodeWithContentDescription("Page 2").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
+
+        assertEquals(listOf("back"), events)
+    }
+
+    @Test fun `a long press selects nothing while the app is busy`() {
+        show(isBusy = true)
+
+        rule.onNodeWithContentDescription("Page 3").performTouchInput { longClick() }
+
+        rule.onNodeWithText("1 selected").assertDoesNotExist()
+    }
+
+    @Test fun `Select starts no selection while the app is busy`() {
+        show(isBusy = true)
+
+        rule.onNodeWithText("Select").performClick()
+
+        rule.onNodeWithText("0 selected").assertDoesNotExist()
+    }
+
+    @Test fun `More opens no menu while the app is busy`() {
+        show(isBusy = true)
+
+        rule.onNodeWithContentDescription("More").performClick()
+
+        rule.onNodeWithText("Rename").assertDoesNotExist()
     }
 }

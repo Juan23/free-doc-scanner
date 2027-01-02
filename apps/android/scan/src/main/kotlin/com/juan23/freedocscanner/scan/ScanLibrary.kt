@@ -25,6 +25,8 @@ class ScanLibrary(
     private val drafts: DraftStore,
     private val defaultFilter: DefaultFilter,
     private val gallery: Gallery,
+    /** For unfinished exports. The system can empty the cache folder on a full phone, so do not give a folder in it. */
+    private val exports: File,
 ) {
     private val editor = PageEditor(engine)
     private val pdfWriter = PdfWriter(engine)
@@ -130,6 +132,7 @@ class ScanLibrary(
 
     fun applyFilter(scan: Scan, pages: List<File>, filter: Filter) = act(LibraryProblem.PagesNotFiltered(emptyList())) {
         val failed = mutableListOf<Int>()
+        var isStorageFull = false
         var changed = 0
         for ((index, page) in pages.withIndex()) {
             show(LibraryActivity.Filtering(index + 1, pages.size))
@@ -140,12 +143,13 @@ class ScanLibrary(
                 }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 failed += scan.pages.indexOf(page) + 1
+                isStorageFull = isStorageFull || error.isStorageFull
             }
         }
         if (pages.size > 1 && changed > 0) notify(Notice.PagesChanged(changed))
-        if (failed.isNotEmpty()) report(LibraryProblem.PagesNotFiltered(failed))
+        if (failed.isNotEmpty()) report(LibraryProblem.PagesNotFiltered(failed), isStorageFull)
     }
 
     /** Turns the page a quarter turn clockwise. */
@@ -159,18 +163,38 @@ class ScanLibrary(
         notify(Notice.DefaultFilterSaved)
     }
 
-    fun savePdf(pages: List<File>, target: PdfTarget) = act(LibraryProblem.PdfNotSaved) {
-        withContext(worker) {
-            try {
-                target.open().buffered().use { file ->
-                    pdfWriter.write(pages, file) { page -> show(LibraryActivity.WritingPdf(page, pages.size)) }
+    fun savePdf(pages: List<File>, target: PdfTarget) = act(LibraryProblem.PdfNotSaved()) {
+        try {
+            withContext(worker) {
+                try {
+                    writePdf(pages, target)
+                } catch (error: Exception) {
+                    try {
+                        target.deleteIfEmpty()
+                    } catch (notDeleted: Exception) {
+                        error.addSuppressed(notDeleted)
+                    }
+                    throw error
                 }
-            } catch (error: Exception) {
-                target.delete()
-                throw error
             }
+            notify(Notice.PdfSaved)
+        } catch (error: OldPdfNotKept) {
+            report(LibraryProblem.PdfNotSaved(error.oldPdf), error.isStorageFull)
         }
-        notify(Notice.PdfSaved)
+    }
+
+    /** The chosen file changes only once the whole PDF is ready. */
+    private fun writePdf(pages: List<File>, target: PdfTarget) {
+        exports.createFolder()
+        val pdf = File.createTempFile("new", null, exports)
+        try {
+            pdf.outputStream().buffered().use { file ->
+                pdfWriter.write(pages, file) { page -> show(LibraryActivity.WritingPdf(page, pages.size)) }
+            }
+            target.replaceWith(pdf)
+        } finally {
+            pdf.delete()
+        }
     }
 
     fun saveJpegs(scan: Scan, pages: List<File>) = act(LibraryProblem.JpegsNotSaved(saved = 0, pages)) {
@@ -181,8 +205,8 @@ class ScanLibrary(
                 withContext(worker) { gallery.add(page, fileName) }
             } catch (error: CancellationException) {
                 throw error
-            } catch (_: Exception) {
-                report(LibraryProblem.JpegsNotSaved(saved = index, pages.drop(index)))
+            } catch (error: Exception) {
+                report(LibraryProblem.JpegsNotSaved(saved = index, pages.drop(index)), error.isStorageFull)
                 return@act
             }
         }
@@ -244,8 +268,11 @@ class ScanLibrary(
 
     /** Null takes the scan out of the list. */
     private fun show(id: String, scan: Scan?) = mutableState.update { state ->
-        val shown = state.scans.filterNot { it.id == id } + listOfNotNull(scan?.takeIf { it.pages.isNotEmpty() })
-        state.copy(scans = shown.sortedByDescending { it.id.toLong() })
+        val shown = scan?.takeIf { it.pages.isNotEmpty() }
+        state.copy(
+            scans = (state.scans.filterNot { it.id == id } + listOfNotNull(shown)).sortedByDescending { it.id.toLong() },
+            goneIds = if (shown == null) state.goneIds + id else state.goneIds - id,
+        )
     }
 
     private fun loadPictureAgain(page: File) = mutableState.update { state ->
@@ -256,7 +283,8 @@ class ScanLibrary(
 
     private fun notify(notice: Notice) = mutableState.update { it.copy(notice = notice) }
 
-    private fun report(problem: LibraryProblem) = mutableState.update { it.copy(problem = problem) }
+    private fun report(problem: LibraryProblem, isStorageFull: Boolean = false) =
+        mutableState.update { it.copy(problem = problem, isStorageFull = isStorageFull) }
 
     /** Runs one action at a time. A press during another action does nothing. */
     private fun act(problem: LibraryProblem, action: suspend () -> Unit) {
@@ -276,8 +304,8 @@ class ScanLibrary(
             action()
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
-            report(problem)
+        } catch (error: Exception) {
+            report(problem, error.isStorageFull)
         }
     }
 }

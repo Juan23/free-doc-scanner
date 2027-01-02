@@ -7,6 +7,7 @@ import androidx.compose.ui.res.stringResource
 import com.juan23.freedocscanner.R
 import com.juan23.freedocscanner.scan.LibraryProblem
 import com.juan23.freedocscanner.scan.Notice
+import com.juan23.freedocscanner.scan.OldPdf
 import com.juan23.freedocscanner.scan.UnfinishedScan
 
 /** The line that the snackbar shows. */
@@ -39,7 +40,7 @@ internal fun problemTitle(problem: LibraryProblem): String = when (problem) {
             problem.pages.joinToString(),
         )
     LibraryProblem.DefaultFilterNotSaved -> stringResource(R.string.library_problem_default_filter_not_saved)
-    LibraryProblem.PdfNotSaved -> stringResource(R.string.library_problem_pdf_not_saved)
+    is LibraryProblem.PdfNotSaved -> stringResource(R.string.library_problem_pdf_not_saved)
     is LibraryProblem.JpegsNotSaved ->
         pluralStringResource(R.plurals.library_problem_jpegs_not_saved, problem.remaining.size, problem.remaining.size)
 }
@@ -52,6 +53,11 @@ internal fun problemDetail(problem: LibraryProblem, unfinished: UnfinishedScan?)
         is UnfinishedScan.Ready -> stringResource(R.string.library_problem_resume_or_discard)
         UnfinishedScan.TargetDeleted, UnfinishedScan.Unreadable -> stringResource(R.string.library_problem_discard_first)
         null -> null
+    }
+    is LibraryProblem.PdfNotSaved -> when (problem.oldPdf) {
+        OldPdf.KEPT -> null
+        OldPdf.UNCERTAIN -> stringResource(R.string.library_problem_old_pdf_uncertain)
+        OldPdf.LOST -> stringResource(R.string.library_problem_old_pdf_lost)
     }
     is LibraryProblem.JpegsNotSaved ->
         if (problem.saved == 0) null

@@ -18,6 +18,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -36,28 +41,39 @@ import com.juan23.freedocscanner.scan.CaptureProblem
 import com.juan23.freedocscanner.scan.CaptureState
 import com.juan23.freedocscanner.shownAfterDelay
 
-/** Covers the screen with what the capture does, after one second of it. */
+/**
+ * Covers the screen with what the capture does, after one second of it. The cover stays under the message of a problem,
+ * because the camera is bright until that message opens.
+ */
 @Composable
-fun CaptureProgress(activity: CaptureActivity?, modifier: Modifier = Modifier) {
-    val shown = shownAfterDelay(activity) ?: return
+fun CaptureProgress(activity: CaptureActivity?, hasProblem: Boolean, modifier: Modifier = Modifier) {
+    val shown = shownAfterDelay(activity)
+    var wasCovered by rememberSaveable { mutableStateOf(false) }
+    SideEffect { wasCovered = shown != null || (wasCovered && hasProblem) }
+    if (shown == null && !(wasCovered && hasProblem)) return
     val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = SCRIM_ALPHA)
     Box(
         modifier.fillMaxSize().background(scrim).pointerInput(Unit) { detectTapGestures {} },
         Alignment.Center,
     ) {
-        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-            Column(
-                Modifier.widthIn(max = 280.dp).padding(24.dp).semantics(mergeDescendants = true) {
-                    liveRegion = LiveRegionMode.Polite
-                },
-                Arrangement.spacedBy(16.dp),
-            ) {
-                Text(progressText(shown), style = MaterialTheme.typography.bodyLarge)
-                if (shown is CaptureActivity.SavingPage) {
-                    LinearProgressIndicator({ shown.page.toFloat() / shown.total }, Modifier.fillMaxWidth())
-                } else {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
+        if (shown != null) ProgressCard(shown)
+    }
+}
+
+@Composable
+private fun ProgressCard(activity: CaptureActivity) {
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(
+            Modifier.widthIn(max = 280.dp).padding(24.dp).semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+            },
+            Arrangement.spacedBy(16.dp),
+        ) {
+            Text(progressText(activity), style = MaterialTheme.typography.bodyLarge)
+            if (activity is CaptureActivity.SavingPage) {
+                LinearProgressIndicator({ activity.page.toFloat() / activity.total }, Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
     }
@@ -80,6 +96,7 @@ private fun progressText(activity: CaptureActivity): String = when (activity) {
 @Composable
 fun CaptureProblemDialog(
     problem: CaptureProblem,
+    isStorageFull: Boolean,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onClose: () -> Unit,
@@ -125,6 +142,7 @@ fun CaptureProblemDialog(
             action = R.string.camera_close to onClose
         }
     }
+    if (isStorageFull) help = listOfNotNull(help, stringResource(R.string.phone_full)).joinToString("\n")
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
