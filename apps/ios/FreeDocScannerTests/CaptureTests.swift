@@ -109,6 +109,13 @@ final class CaptureTests {
     #expect(capture.pageNumber == 1)
   }
 
+  @Test func aPhotoThatAStoppedAppLeftIsRemovedAndNothingElse() throws {
+    let other = folder.appending(path: "other.jpg")
+    for file in [Capture.newPhotoFile(in: folder), other] { try Data("x".utf8).write(to: file) }
+    Capture.removeLeftPhotos(in: folder)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["other.jpg", "photos"])
+  }
+
   @Test func changedCornersOfAnAcceptedPageAreKept() async throws {
     try savePhotos(300)
     let capture = try await openCamera()
