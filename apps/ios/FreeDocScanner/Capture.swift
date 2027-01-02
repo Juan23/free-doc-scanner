@@ -36,6 +36,8 @@ final class Capture: Identifiable {
   private(set) var stage: Stage?
   private(set) var progress: Progress?
   private(set) var isBusy = false
+  /// True from Finish to the saved scan, or to a problem. The live picture stays away.
+  private(set) var isFinishing = false
   var failure: Failure?
 
   private let capture: CaptureDraft
@@ -170,6 +172,14 @@ final class Capture: Identifiable {
 
   /// Nil when something failed. The draft stays, so finish can run again.
   func finish() async -> Scan? {
+    guard !isBusy else { return nil }
+    isFinishing = true
+    let scan = await saveScan()
+    isFinishing = scan != nil
+    return scan
+  }
+
+  private func saveScan() async -> Scan? {
     if review != nil {
       // Review turned the torch off. Leaving review would light it again.
       isTorchOn = false

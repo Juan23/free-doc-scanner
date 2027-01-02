@@ -14,12 +14,15 @@ data class CaptureState<out P : Photo>(
     val isCropping: Boolean = false,
     /** True once saving has started. From then on only saving again is possible. */
     val isSaving: Boolean = false,
+    /** True from Finish to the saved scan, or to a problem. */
+    val isFinishing: Boolean = false,
     val problem: CaptureProblem? = null,
     /** True when [problem] came from a full phone. */
     val isStorageFull: Boolean = false,
     val end: CaptureEnd? = null,
 ) {
     val isBusy: Boolean get() = activity != null || end != null
+    val isCameraClosed: Boolean get() = isFinishing || activity == CaptureActivity.ResumingReview
     val canTakePhoto: Boolean get() = !isBusy && !isCropping && !isSaving && review == null
 }
 
@@ -33,7 +36,7 @@ sealed interface CaptureActivity {
     data object FindingCorners : CaptureActivity
     data object OpeningPage : CaptureActivity
 
-    /** Opens the photo that was in corner review when the app stopped. The camera stays closed. */
+    /** Opens the photo that was in corner review when the app stopped. */
     data object ResumingReview : CaptureActivity
     data object PreparingPages : CaptureActivity
     data object Closing : CaptureActivity

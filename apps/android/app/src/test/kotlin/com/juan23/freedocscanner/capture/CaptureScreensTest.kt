@@ -163,7 +163,7 @@ class CaptureScreensTest {
     }
 
     @Test
-    fun theCameraStaysClosedUntilAPhotoThatWasInReviewIsOpen() {
+    fun theCameraStaysClosedWhileAPhotoThatWasInReviewOpensAndWhileTheScanIsSaved() {
         var state by mutableStateOf(CaptureState<Photo>(activity = CaptureActivity.ResumingReview))
         rule.setContent {
             PhotoTheme {
@@ -190,6 +190,9 @@ class CaptureScreensTest {
                 ) { Box(it.testTag("viewfinder")) }
             }
         }
+        rule.onNodeWithTag("viewfinder").assertDoesNotExist()
+
+        state = CaptureState(activity = CaptureActivity.PreparingPages, isFinishing = true)
         rule.onNodeWithTag("viewfinder").assertDoesNotExist()
 
         state = CaptureState(problem = CaptureProblem.PageNotOpened)

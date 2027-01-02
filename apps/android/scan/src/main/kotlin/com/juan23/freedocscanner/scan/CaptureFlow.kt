@@ -186,6 +186,7 @@ class CaptureFlow<P : Photo>(
     fun finish() {
         if (reviewed == null && draft.pages.isEmpty()) return
         act(CaptureActivity.PreparingPages, CaptureProblem.PageNotKept) {
+            mutableState.update { it.copy(isFinishing = true) }
             keepReviewedPage()
             attempt(CaptureProblem.ScanNotSaved) { save() }
         }
@@ -351,7 +352,7 @@ class CaptureFlow<P : Photo>(
     private fun show(activity: CaptureActivity) = mutableState.update { it.copy(activity = activity) }
 
     private fun report(problem: CaptureProblem, isStorageFull: Boolean = false) =
-        mutableState.update { it.copy(problem = problem, isStorageFull = isStorageFull) }
+        mutableState.update { it.copy(problem = problem, isStorageFull = isStorageFull, isFinishing = false) }
 
     /** Runs one action at a time. A press during another action does nothing. */
     private fun act(activity: CaptureActivity, problem: CaptureProblem, action: suspend () -> Unit) {

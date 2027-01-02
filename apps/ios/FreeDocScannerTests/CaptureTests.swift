@@ -42,6 +42,7 @@ final class CaptureTests {
     #expect(capture.pageNumber == 2)
     // Finish also keeps the page in review.
     await app.finishCapture()
+    #expect(capture.isFinishing)
     #expect(app.capture == nil)
     #expect(app.unfinishedScan == nil)
     #expect(app.scans.map(\.pages.count) == [2])
@@ -196,6 +197,7 @@ final class CaptureTests {
     await app.finishCapture()
     #expect(app.capture != nil)
     #expect(capture.failure?.message == "Could not prepare page 1.")
+    #expect(!capture.isFinishing)
     #expect(capture.queueStatus.failedPages == [1])
 
     await capture.reviewPage(at: 0)

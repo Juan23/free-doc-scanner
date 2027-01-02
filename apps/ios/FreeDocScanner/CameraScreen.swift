@@ -16,6 +16,7 @@ struct CameraScreen: View {
             .accessibilityHidden(capture.review != nil)
           if capture.review == nil { controls }
         }
+        .opacity(capture.isFinishing ? 0 : 1)
         if let review = capture.review {
           CornerReviewView(review: review, setCorners: capture.setCorners)
             .background(.black)
@@ -26,7 +27,7 @@ struct CameraScreen: View {
       .navigationTitle(capture.review == nil ? Text(verbatim: "") : Text("Page \(capture.pageNumber)"))
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
-        if capture.review == nil { cameraBar } else { reviewBar }
+        if capture.review != nil { reviewBar } else if !capture.isFinishing { cameraBar }
       }
     }
     .overlay {
