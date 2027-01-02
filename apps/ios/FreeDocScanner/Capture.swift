@@ -40,8 +40,6 @@ final class Capture: Identifiable {
 
   private let capture: CaptureDraft
   private let queue: DraftQueue
-  private static let newPhotoPrefix = "new-photo-"
-  private let newPhoto = newPhotoFile()
   private var reviewedFile: URL?
 
   init(_ capture: CaptureDraft, camera: any Camera) async {
@@ -51,16 +49,6 @@ final class Capture: Identifiable {
     queue = await DraftQueue(capture)
     queueStatus = await queue.status
     camera.onProblem = { [weak self] in self?.cameraChanged($0) }
-  }
-
-  static func newPhotoFile(in folder: URL = .temporaryDirectory) -> URL {
-    folder.appending(path: "\(newPhotoPrefix)\(UUID().uuidString).jpg")
-  }
-
-  /// A photo stays when the app stops during corner review. Call this when the app starts, never during a capture.
-  static func removeLeftPhotos(in folder: URL = .temporaryDirectory) {
-    let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-    for file in files where file.lastPathComponent.hasPrefix(newPhotoPrefix) { try? FileManager.default.removeItem(at: file) }
   }
 
   /// Once saving has started, the pages cannot change.
@@ -107,8 +95,24 @@ final class Capture: Identifiable {
       defer { stage = nil }
       let photo = try await camera.takePhoto(shutterSound: hasSound)
       stage = .findingCorners
-      try await write(photo, to: newPhoto)
-      await show(try await reviewPhoto(at: newPhoto), of: newPhoto)
+      let shot = try await capture.keepForReview(photo: photo, replacing: replacing)
+      draft = await capture.draft
+      do {
+        await show(try await reviewPhoto(at: shot), of: shot)
+      } catch {
+        await rejectReview()
+        throw error
+      }
+    }
+  }
+
+  /// Opens the photo that was in corner review when the app stopped.
+  func resumeReview() async {
+    guard let kept = draft.review else { return }
+    await perform("Could not open page") {
+      // Set first, so that a page whose photo does not open can still be retaken.
+      replacing = kept.replacing
+      await show(try await reviewPhoto(at: kept.shot), of: kept.shot)
     }
   }
 
@@ -135,6 +139,8 @@ final class Capture: Identifiable {
   /// Goes back to the camera for another photo of the same page.
   func retake() async {
     guard !isBusy else { return }
+    isBusy = true
+    defer { isBusy = false }
     await closeReview()
     await processPages()
   }
@@ -206,6 +212,8 @@ final class Capture: Identifiable {
 
   /// Returns when the work has started, so that a later pause stops it.
   func processPages() async {
+    // The photo in review is the one full-size photo in memory.
+    guard review == nil else { return }
     let run = await queue.start()
     Task {
       await run.value
@@ -220,10 +228,17 @@ final class Capture: Identifiable {
   }
 
   private func closeReview() async {
+    let file = reviewedFile
     review = nil
     reviewedFile = nil
-    try? FileManager.default.removeItem(at: newPhoto)
+    if let file, file == draft.review?.shot { await rejectReview() }
     if isTorchOn { try? await camera.setTorch(on: true) }
+  }
+
+  /// On a full phone the photo stays in the draft until the next one replaces it.
+  private func rejectReview() async {
+    try? await capture.rejectReview()
+    draft = await capture.draft
   }
 
   private func cameraChanged(_ problem: CameraError?) {
@@ -249,5 +264,3 @@ final class Capture: Identifiable {
     }
   }
 }
-
-@concurrent private func write(_ photo: Data, to file: URL) async throws { try photo.write(to: file) }

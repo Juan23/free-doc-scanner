@@ -23,7 +23,10 @@ extension AppState {
   ) async {
     await perform(failureTitle) {
       guard capture == nil, let draft = try await draft() else { return }
-      capture = await Capture(draft, camera: newCamera())
+      let opened = await Capture(draft, camera: newCamera())
+      // First, so that the camera does not show before the photo in review.
+      await opened.resumeReview()
+      capture = opened
     }
   }
 

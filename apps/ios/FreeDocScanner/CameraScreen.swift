@@ -122,7 +122,7 @@ struct CameraScreen: View {
 
   private var closeButton: some View {
     Button("Close", systemImage: "xmark") {
-      if capture.draft.pages.isEmpty { Task { await app.closeCapture() } } else { isClosing = true }
+      if capture.draft.pageCount == 0 { Task { await app.closeCapture() } } else { isClosing = true }
     }
     .disabled(capture.isBusy)
     .confirmationDialog("Keep this scan for later?", isPresented: $isClosing, titleVisibility: .visible) {
